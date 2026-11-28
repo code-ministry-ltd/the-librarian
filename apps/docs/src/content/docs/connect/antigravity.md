@@ -1,0 +1,82 @@
+---
+title: Google Antigravity
+description: Connect Google Antigravity to The Librarian — shared memory, handoffs, recent journal, and automatic capture.
+---
+
+[Google Antigravity](https://antigravity.google/) (the `agy` CLI, Antigravity App, and
+Antigravity IDE) connects to The Librarian natively over Streamable HTTP MCP. The
+in-tree plugin bundles the MCP config, three slash-command skills, session-start
+awareness and recent journal injection, and automatic transcript capture.
+
+**Before you start:** you need a running Librarian server, its **MCP URL**, and an
+**agent token** — see [Install](/start-here/install/).
+
+## The easy way
+
+```sh
+npx @the-librarian/cli install      # choose Google Antigravity
+npx @the-librarian/cli update       # later: pull the latest plugin
+```
+
+Or install straight from this repository with `agy`:
+
+```sh
+agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity
+```
+
+Once approved in Google's official Antigravity Plugin Marketplace, you can also install
+it from **Customizations → Plugins → Marketplace → The Librarian**.
+
+## Configure credentials
+
+When Antigravity prompts for the plugin's MCP variables, enter:
+
+- `LIBRARIAN_MCP_URL` — your Librarian MCP endpoint (for example `https://librarian.example.com/mcp`)
+- `LIBRARIAN_AGENT_TOKEN` — your agent bearer token (stored as a sensitive variable)
+
+To enable **automatic capture** and **session-start journal injection**, also export both
+variables in the shell profile that launches Antigravity (e.g. `~/.zshrc` or `~/.bashrc`):
+
+```sh
+export LIBRARIAN_MCP_URL="https://librarian.example.com/mcp"
+export LIBRARIAN_AGENT_TOKEN="<your-token>"
+```
+
+Antigravity injects the plugin's `mcp_config.json` `variables` into the MCP connection
+(so all 8 tools, the primer, and the slash commands work immediately), but passes only
+`PLUGIN_ROOT` and `PLUGIN_DATA` into hook scripts. If the shell variables are not set,
+hooks fail soft and your turns are never blocked.
+
+## Plain MCP only (no plugin)
+
+If you only want the 8 MCP tools without slash commands or hooks:
+
+```sh
+agy mcp add --type http --header "Authorization: Bearer $LIBRARIAN_AGENT_TOKEN" \
+  librarian "$LIBRARIAN_MCP_URL"
+```
+
+## What you get
+
+- **Eight memory, handoff and journal tools** — `recall`, `remember`, `flag_memory`,
+  `store_handoff`, `list_handoffs`, `claim_handoff`, `search_references`, and `journal`.
+- **Three slash-command skills** — `/handoff`, `/takeover`, and the local-only
+  `/toggle-private`.
+- **Automatic capture** — a fail-soft `Stop` hook tails Antigravity's `transcript.jsonl`
+  from a byte-offset cursor (`$PLUGIN_DATA/cursors/<conversationId>`), keeps unwrapped user
+  and assistant prose only, skips [private mode](/guides/private-mode/) turns forward-only,
+  and respects `LIBRARIAN_AUTO_SAVE=false`.
+- **Awareness banner & recent journal** — `SessionStart` hooks inject the awareness banner
+  and recent [journal](/guides/journal/) window (capped at 9,500 characters; opt out with
+  `LIBRARIAN_JOURNAL=off`).
+- **History backfill** — `librarian import --harness antigravity` reads past Antigravity
+  transcripts from `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/`.
+
+## Check it worked
+
+```sh
+agy plugin list
+```
+
+You should see `the-librarian` listed with 3 skills (`handoff`, `takeover`,
+`toggle-private`), 1 MCP server (`librarian`), and 1 hook group (`librarian`).
