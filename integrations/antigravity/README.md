@@ -29,10 +29,15 @@ agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/
 
 Or install from the **Antigravity Plugin Marketplace** once listed (`Customizations → Plugins → Marketplace → The Librarian`).
 
-When Antigravity prompts for the plugin's two MCP variables, enter:
+When installed via `agy plugin install` or `librarian install`, Antigravity leaves the
+plugin **disabled** (`enabled: false`) until you fill in its two MCP variables. Open
+`/plugin` in Antigravity, enter:
 
 - `LIBRARIAN_MCP_URL` — your Librarian MCP URL (e.g. `https://librarian.example.com/mcp`)
 - `LIBRARIAN_AGENT_TOKEN` — your agent bearer token (marked `sensitive: true`)
+
+and then enable `the-librarian`. (Do not enable it before filling in those variables, or
+Antigravity will pass literal `${LIBRARIAN_MCP_URL}` placeholders.)
 
 > **Important: MCP variables vs. hook environment variables.** Antigravity injects the plugin's
 > `mcp_config.json` `variables` into the MCP connection (so all 8 tools, the primer, and the

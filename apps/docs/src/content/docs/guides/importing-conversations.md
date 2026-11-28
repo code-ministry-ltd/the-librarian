@@ -70,7 +70,7 @@ over the following hours.
 | Flag | What it does |
 |---|---|
 | `--only memories` / `--only journal` | Run just one step. If you've used The Librarian for a while, `--only journal` fills in the journal for your earlier conversations. |
-| `--harness claude,pi` | Only read these harnesses. The default is all five. |
+| `--harness claude,pi` | Only read these harnesses. The default is all six. |
 | `--dry-run` | Show the server's plan and send nothing. Only conversation ids and end times go to the server; no text. |
 | `--yes` | Don't ask before sending. |
 
@@ -86,6 +86,7 @@ without reading anything. If one is off, it warns you and imports into the other
 | OpenCode | `~/.local/share/opencode/opencode.db` | No automatic deletion |
 | Pi | `~/.pi/agent/sessions/` | No automatic deletion |
 | Hermes | `~/.hermes/state.db` | Kept unless `sessions.auto_prune` is on |
+| Google Antigravity | `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/` | No automatic deletion (note: transcripts do not record workspace `cwd`, so imported entries carry no project label) |
 
 Claude Code deletes conversations older than 30 days by default. You can raise
 `cleanupPeriodDays` in Claude Code's settings if you want to keep more, at the cost

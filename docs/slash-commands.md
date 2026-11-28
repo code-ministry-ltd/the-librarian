@@ -56,7 +56,7 @@ Separately from the slash commands above, supported harnesses can capture conver
 - **`LIBRARIAN_AUTO_SAVE=false` — the per-machine kill-switch.** Set it in the shell that launches the harness and the capture hook ships **nothing** and buffers nothing on that machine. Anything other than the literal `false` (unset, `true`, …) is default-on. This is local; it does not touch the server.
 - **`curator.intake.enabled` / `curator.journal.enabled` — the server-authoritative gate.** The server accepts and buffers a delta only while intake **or** the journal is enabled (both toggled in the dashboard); with both off it refuses and buffers nothing — no raw text at rest for a dead pipeline. Each settled conversation is mined for memories only while intake is on, and journalled only while the journal is on.
 
-When capture is disabled (either gate), the Claude **SessionStart banner** warns the agent, naming the reason and the fix. The full per-harness status — which harnesses can capture, and what gates each — is in the [harness-capture capability matrix](./harness-capture-capability.md).
+When capture is disabled (either gate), the Claude and Antigravity **SessionStart banners** warn the agent, naming the reason and the fix. The full per-harness status — which harnesses can capture, and what gates each — is in the [harness-capture capability matrix](./harness-capture-capability.md).
 
 ## Boundaries
 

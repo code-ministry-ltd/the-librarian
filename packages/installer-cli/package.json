@@ -6,7 +6,7 @@
     "access": "public"
   },
   "type": "module",
-  "description": "The Librarian CLI: self-host the server and install it into your AI coding agents (Claude Code, Codex, OpenCode, Hermes, Pi).",
+  "description": "The Librarian CLI: self-host the server and install it into your AI coding agents (Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity).",
   "homepage": "https://github.com/code-ministry-ltd/the-librarian/tree/main/packages/installer-cli",
   "repository": {
     "type": "git",

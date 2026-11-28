@@ -29,10 +29,14 @@ it from **Customizations → Plugins → Marketplace → The Librarian**.
 
 ## Configure credentials
 
-When Antigravity prompts for the plugin's MCP variables, enter:
+Because the plugin declares MCP `variables`, Antigravity installs it **disabled**
+(`enabled: false`) until you supply those values. Open `/plugin` in Antigravity, fill in:
 
 - `LIBRARIAN_MCP_URL` — your Librarian MCP endpoint (for example `https://librarian.example.com/mcp`)
 - `LIBRARIAN_AGENT_TOKEN` — your agent bearer token (stored as a sensitive variable)
+
+and then enable `the-librarian`. (Do not enable the plugin before filling in the variables,
+or Antigravity will pass literal `${LIBRARIAN_MCP_URL}` placeholders.)
 
 To enable **automatic capture** and **session-start journal injection**, also export both
 variables in the shell profile that launches Antigravity (e.g. `~/.zshrc` or `~/.bashrc`):
@@ -75,8 +79,8 @@ agy mcp add --type http --header "Authorization: Bearer $LIBRARIAN_AGENT_TOKEN" 
 ## Check it worked
 
 ```sh
-agy plugin list
+agy plugin list --json
 ```
 
-You should see `the-librarian` listed with 3 skills (`handoff`, `takeover`,
-`toggle-private`), 1 MCP server (`librarian`), and 1 hook group (`librarian`).
+You should see `the-librarian` listed with `"enabled": true`, 3 skills (`handoff`,
+`takeover`, `toggle-private`), 1 MCP server (`librarian`), and 1 hook group (`librarian`).

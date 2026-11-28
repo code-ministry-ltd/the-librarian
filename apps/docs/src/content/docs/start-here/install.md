@@ -64,9 +64,9 @@ npx @the-librarian/cli install
 ```
 
 With no arguments this opens an interactive menu: choose which of your tools to
-connect (Claude Code, Codex, OpenCode, Hermes, Pi), then paste the **MCP URL** and
-**agent token** from step 1 when prompted. The command edits each tool's own
-configuration for you, so you do not have to hand-edit five different config
+connect (Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity), then paste
+the **MCP URL** and **agent token** from step 1 when prompted. The command edits each
+tool's own configuration for you, so you do not have to hand-edit six different config
 files.
 
 When you add a new tool or want the latest version of an integration, run it
