@@ -28,7 +28,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22.17.1"
+          node-version: "22"
 
       - name: Enable corepack (pnpm)
         run: |
@@ -97,7 +97,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22.17.1"
+          node-version: "22"
 
       # Every PR must bump the root version and file a dated CHANGELOG entry for
       # it (no `[Unreleased]`). On a PR branch we hand the guard the base-main
@@ -149,7 +149,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22.17.1"
+          node-version: "22"
 
       - name: Enable corepack (pnpm)
         run: |
@@ -209,7 +209,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22.17.1"
+          node-version: "22"
 
       - name: Enable corepack (pnpm)
         run: |
@@ -262,7 +262,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22.17.1"
+          node-version: "22"
 
       - name: Enable corepack (pnpm)
         run: |
