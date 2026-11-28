@@ -1,0 +1,117 @@
+import { describe, expect, it, vi } from "vitest";
+import { registerCommands } from "../src/commands.js";
+import {
+  PRIVATE_OFF_MARKER,
+  PRIVATE_ON_MARKER,
+  PrivateModeRegistry,
+  scanPrivateMarker,
+} from "../src/private-mode.js";
+import type {
+  CordisAgent,
+  CordisCommandDefinition,
+  CordisCommandRuntime,
+  CordisUserMessage,
+} from "../src/types.js";
+
+function makeHarness() {
+  const registered = new Map<string, CordisCommandDefinition>();
+  const runtime: CordisCommandRuntime = {
+    register(def) {
+      registered.set(def.name, def);
+      return () => {
+        registered.delete(def.name);
+      };
+    },
+  };
+  const followups: CordisUserMessage[] = [];
+  const injected: CordisUserMessage[] = [];
+  const agent: CordisAgent = {
+    session: { id: "sess-1" },
+    followup: vi.fn((msg) => followups.push(msg)),
+    inject: vi.fn((msg) => injected.push(msg)),
+  };
+  const invoke = (name: string, rawInput = "") => {
+    const def = registered.get(name);
+    if (!def) throw new Error(`command not registered: ${name}`);
+    return def.handler({
+      commandId: "cmd-1",
+      agent,
+      rawInput,
+      attachments: [],
+      signal: new AbortController().signal,
+    });
+  };
+  return { registered, runtime, agent, followups, injected, invoke };
+}
+
+describe("PrivateModeRegistry and marker scanning", () => {
+  it("tracks last marker seen in text (last wins)", () => {
+    expect(scanPrivateMarker("ordinary text")).toBeNull();
+    expect(scanPrivateMarker(`hello ${PRIVATE_ON_MARKER}`)).toBe("on");
+    expect(scanPrivateMarker(`${PRIVATE_ON_MARKER} then ${PRIVATE_OFF_MARKER}`)).toBe("off");
+    expect(scanPrivateMarker(`${PRIVATE_OFF_MARKER} then ${PRIVATE_ON_MARKER}`)).toBe("on");
+  });
+
+  it("toggles per session independently and cleans up on delete", () => {
+    const reg = new PrivateModeRegistry();
+    expect(reg.isPrivate("a")).toBe(false);
+    expect(reg.toggle("a")).toBe(true);
+    expect(reg.isPrivate("a")).toBe(true);
+    expect(reg.isPrivate("b")).toBe(false);
+    expect(reg.toggle("a")).toBe(false);
+    reg.delete("a");
+    expect(reg.isPrivate("a")).toBe(false);
+  });
+});
+
+describe("Cordis slash commands", () => {
+  it("registers /handoff, /takeover, and /toggle-private and disposes cleanly", () => {
+    const { registered, runtime } = makeHarness();
+    const dispose = registerCommands(runtime, new PrivateModeRegistry());
+    expect([...registered.keys()].sort()).toEqual(["handoff", "takeover", "toggle-private"]);
+    dispose();
+    expect(registered.size).toBe(0);
+  });
+
+  it("/handoff queues a canonical five-section handoff prompt via agent.followup", async () => {
+    const { runtime, followups, invoke } = makeHarness();
+    registerCommands(runtime, new PrivateModeRegistry());
+    const result = await invoke("handoff", " focus on migration risks");
+    expect(result.kind).toBe("success");
+    expect(followups).toHaveLength(1);
+    const text = followups[0]?.content[0]?.text ?? "";
+    expect(text).toContain("Start & intent");
+    expect(text).toContain("Open questions");
+    expect(text).toContain("store_handoff");
+    expect(text).toContain("focus on migration risks");
+    expect(followups[0]?.role).toBe("user");
+    expect(followups[0]?.source.kind).toBe("user");
+  });
+
+  it("/takeover queues list_handoffs + claim_handoff flow via agent.followup", async () => {
+    const { runtime, followups, invoke } = makeHarness();
+    registerCommands(runtime, new PrivateModeRegistry());
+    const result = await invoke("takeover", " h-123");
+    expect(result.kind).toBe("success");
+    const text = followups[0]?.content[0]?.text ?? "";
+    expect(text).toContain("list_handoffs");
+    expect(text).toContain("claim_handoff");
+    expect(text).toContain("h-123");
+  });
+
+  it("/toggle-private flips session privacy state and injects the canonical marker", async () => {
+    const { runtime, injected, invoke } = makeHarness();
+    const priv = new PrivateModeRegistry();
+    registerCommands(runtime, priv);
+
+    const onRes = await invoke("toggle-private");
+    expect(onRes.kind).toBe("success");
+    expect(priv.isPrivate("sess-1")).toBe(true);
+    expect(injected[0]?.content[0]?.text).toContain(PRIVATE_ON_MARKER);
+
+    const offRes = await invoke("toggle-private");
+    expect(offRes.kind).toBe("success");
+    expect(priv.isPrivate("sess-1")).toBe(false);
+    expect(injected[1]?.content[0]?.text).toContain(PRIVATE_OFF_MARKER);
+  });
+});
