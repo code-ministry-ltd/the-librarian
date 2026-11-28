@@ -9,6 +9,16 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.53.0] — 2026-11-28
+
+### Changed
+
+- **Dependency updates (Dependabot roll-up: #523, #524, #525, #527):**
+  - Bump `astro` from `7.3.8` to `7.4.7` in `apps/docs` (and update `.github/workflows/ci.yml`
+    from pinned Node `22.17.1` to `22` to satisfy Astro `7.4.7`'s `>=22.23.4` requirement).
+  - Bump `next` from `15.5.28` to `15.5.29` in `apps/dashboard`.
+  - Bump `vitest` from `4.1.10` to `4.1.12` (catalog `^4.1.11`).
+
 ## [1.52.0] — 2026-11-28
 
 ### Added
@@ -5618,6 +5628,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.53.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.52.0...v1.53.0
 [1.52.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.1...v1.52.0
 [1.51.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.0...v1.51.1
 [1.51.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.50.2...v1.51.0
