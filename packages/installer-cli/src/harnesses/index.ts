@@ -5,6 +5,7 @@
 // The next wave swaps the stub modules for real implementations without
 // touching this file.
 
+import { antigravity } from "./antigravity.js";
 import { claude } from "./claude.js";
 import { codex } from "./codex.js";
 import { hermes } from "./hermes.js";
@@ -19,10 +20,18 @@ export const registry: Record<HarnessId, HarnessModule> = {
   opencode,
   hermes,
   pi,
+  antigravity,
 };
 
 /** The harness ids in canonical display order. */
-export const HARNESS_IDS: readonly HarnessId[] = ["claude", "codex", "opencode", "hermes", "pi"];
+export const HARNESS_IDS: readonly HarnessId[] = [
+  "claude",
+  "codex",
+  "opencode",
+  "hermes",
+  "pi",
+  "antigravity",
+];
 
 /** All harness modules in canonical display order. */
 export const allHarnesses: readonly HarnessModule[] = HARNESS_IDS.map((id) => registry[id]);

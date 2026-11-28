@@ -15,4 +15,5 @@ export const HARNESS_CLI: Record<HarnessId, string | null> = {
   opencode: null,
   hermes: null,
   pi: "pi",
+  antigravity: "agy",
 };

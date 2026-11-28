@@ -7,8 +7,8 @@
 // this file is the stable contract the stubs (and that wave) implement
 // against.
 
-/** The five supported harness ids. */
-export type HarnessId = "claude" | "codex" | "opencode" | "hermes" | "pi";
+/** The six supported harness ids. */
+export type HarnessId = "claude" | "codex" | "opencode" | "hermes" | "pi" | "antigravity";
 
 /** The config a harness needs to wire The Librarian into itself. */
 export interface HarnessConfig {
