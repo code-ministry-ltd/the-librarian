@@ -65,7 +65,7 @@ function isSessionEnd(hook) {
  *          transcript_path?:string, agentId?:string, agent_id?:string, cwd?:string,
  *          hookEventName?:string, hook_event_name?:string}} hook
  * @param {Record<string,string|undefined>} env
- * @param {{post?: typeof postDelta, resolveProject?: (dataDir:string, cwd?:string) => string|null}} [deps]
+ * @param {{post?: typeof postDelta}} [deps]
  * @returns {Promise<{posted:boolean, skipped?:string, ack?:{ok:boolean,status:number,buffered?:number}}>}
  */
 export async function runCapture(hook, env, deps = {}) {
@@ -177,11 +177,7 @@ export async function runCapture(hook, env, deps = {}) {
     }
 
     const seq = prior.seq + 1;
-    const project = deps.resolveProject
-      ? deps.resolveProject(dataDir, h.cwd)
-      : serverSupportsJournal(dataDir)
-        ? deriveProject(h.cwd)
-        : null;
+    const project = serverSupportsJournal(dataDir) ? deriveProject(h.cwd) : null;
     const payload = buildPayload({ conversationId, seq, turns: kept, ended, project });
 
     let ack;
