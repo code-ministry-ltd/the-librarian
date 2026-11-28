@@ -3,6 +3,7 @@
 // capture-gate status enter the conversation cleanly.
 
 import fs from "node:fs";
+import path from "node:path";
 import { cursorsDir } from "./cursor.mjs";
 
 /**
@@ -39,6 +40,7 @@ export function deriveHealthzUrl(mcpUrl) {
 
 /**
  * Probe `/healthz` for capture status. Never throws; bounded to 2 s timeout.
+ * `/healthz` is unauthenticated, so no bearer token is sent (mirrors journal.mjs).
  *
  * @param {Record<string,string|undefined>} env
  * @param {{fetch?: typeof globalThis.fetch}} [deps]
@@ -49,12 +51,10 @@ export async function probeStatus(env, deps = {}) {
   const doFetch = deps.fetch ?? globalThis.fetch;
   const url = deriveHealthzUrl(env && env.LIBRARIAN_MCP_URL);
   if (!url || typeof doFetch !== "function") return { reachable: false };
-  const token = env.LIBRARIAN_AGENT_TOKEN;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2_000);
   try {
-    const headers = token ? { authorization: `Bearer ${token}` } : {};
-    const response = await doFetch(url, { headers, redirect: "error", signal: controller.signal });
+    const response = await doFetch(url, { redirect: "error", signal: controller.signal });
     if (!response.ok) return { reachable: false };
     const json = await response.json();
     const isObject = Boolean(json && typeof json === "object");
@@ -75,7 +75,8 @@ export async function probeStatus(env, deps = {}) {
 }
 
 /**
- * Check whether this client has ever written a capture cursor under `$PLUGIN_DATA`.
+ * Check whether this client has ever received a 2xx ack from `/transcript`
+ * (at least one cursor file under `$PLUGIN_DATA/cursors/` with `seq > 0`).
  *
  * @param {string} dataDir
  * @param {{fs?: typeof import("node:fs")}} [deps]
@@ -84,9 +85,25 @@ export async function probeStatus(env, deps = {}) {
 export function probeShipping(dataDir, deps = {}) {
   const fsDep = deps.fs ?? fs;
   try {
-    const names = fsDep.readdirSync(cursorsDir(dataDir));
-    const real = names.filter((n) => n && !n.startsWith(".") && !n.includes(".tmp-"));
-    return { everShipped: real.length > 0 };
+    const dir = cursorsDir(dataDir);
+    const names = fsDep.readdirSync(dir);
+    for (const name of names) {
+      if (!name || name.startsWith(".") || name.includes(".tmp-")) continue;
+      try {
+        const parsed = JSON.parse(fsDep.readFileSync(path.join(dir, name), "utf8"));
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          Number.isInteger(parsed.seq) &&
+          parsed.seq > 0
+        ) {
+          return { everShipped: true };
+        }
+      } catch {
+        // Ignore corrupt/unreadable cursor files
+      }
+    }
+    return { everShipped: false };
   } catch {
     return { everShipped: false };
   }
@@ -108,6 +125,11 @@ export const AWARENESS_LINE =
 export function isAutoSaveOff(env) {
   const v = env && env.LIBRARIAN_AUTO_SAVE;
   return typeof v === "string" && v.trim().toLowerCase() === "false";
+}
+
+function hasAgentToken(env) {
+  const token = env && env.LIBRARIAN_AGENT_TOKEN;
+  return typeof token === "string" && token.trim().length > 0;
 }
 
 /**
@@ -139,6 +161,17 @@ export function buildBanner({ status, env, shipping }) {
     return lines.join("\n\n");
   }
 
+  // /healthz is unauthenticated, so reachable does not prove the hook has a bearer token.
+  if (!hasAgentToken(e)) {
+    lines.push(
+      "⚠ Automatic capture and session-start journal are inactive: LIBRARIAN_AGENT_TOKEN " +
+        "is not exported in this shell environment (Antigravity does not pass plugin MCP " +
+        "variables into hooks). Export LIBRARIAN_MCP_URL and LIBRARIAN_AGENT_TOKEN in your " +
+        "shell profile and restart Antigravity, or `remember` durable facts explicitly.",
+    );
+    return lines.join("\n\n");
+  }
+
   if (s.captureEnabled && s.intakeEnabled === false) {
     lines.push(
       "Automatic capture is on for the journal only: your conversations are kept as a " +
@@ -149,7 +182,7 @@ export function buildBanner({ status, env, shipping }) {
     if (shipping && shipping.everShipped === false) {
       lines.push(
         "⚠ The Librarian server's capture is ON, but this client has not shipped " +
-          "any transcript yet (no capture cursors under $PLUGIN_DATA). If capture " +
+          "any transcript yet (no acked capture cursors under $PLUGIN_DATA). If capture " +
           "does not begin after a turn or two, verify LIBRARIAN_MCP_URL and " +
           "LIBRARIAN_AGENT_TOKEN are exported in your shell and check capture.log. " +
           "Until confirmed, `remember` durable facts explicitly so they are not lost.",

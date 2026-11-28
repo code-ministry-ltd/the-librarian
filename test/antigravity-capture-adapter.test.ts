@@ -112,6 +112,85 @@ describe("antigravity transcript parser", () => {
     ]);
   });
 
+  it("preserves quoted metadata tags inside <USER_REQUEST>, drops unknown trailing tags, and skips non-DONE statuses", () => {
+    const raw = [
+      `${JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: "2026-11-28T20:00:00Z",
+        content:
+          "<USER_REQUEST>\nQuoted <ADDITIONAL_METADATA>inside prose</ADDITIONAL_METADATA> stays.\n</USER_REQUEST>\n<UNKNOWN_CONTEXT_TAG>\nshould not leak\n</UNKNOWN_CONTEXT_TAG>",
+      })}\n`,
+      `${JSON.stringify({
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "CANCELED",
+        created_at: "2026-11-28T20:00:01Z",
+        content: "Canceled partial reply",
+      })}\n`,
+      `${JSON.stringify({
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "ERROR",
+        created_at: "2026-11-28T20:00:02Z",
+        content: "Errored reply",
+      })}\n`,
+    ].join("");
+
+    expect(transcript.entriesToTurns(transcript.parseEntries(raw))).toEqual([
+      {
+        role: "user",
+        text: "Quoted <ADDITIONAL_METADATA>inside prose</ADDITIONAL_METADATA> stays.",
+        ts: "2026-11-28T20:00:00Z",
+      },
+    ]);
+  });
+
+  it("fails closed when truncated_fields includes content so an elided private toggle never leaks", () => {
+    const raw = [
+      userLine("Public turn before"),
+      `${JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: "2026-11-28T20:01:00Z",
+        content: "<USER_REQUEST>\nhead\n<truncated 500 bytes>\ntail\n</USER_REQUEST>",
+        truncated_fields: ["content"],
+      })}\n`,
+      userLine("Subsequent turn after truncated message"),
+      assistantLine("[librarian:private=off]"),
+      userLine("Public after explicit off"),
+    ].join("");
+
+    const turns = transcript.entriesToTurns(transcript.parseEntries(raw));
+    const filtered = transcript.filterPrivateSpans(turns, { startPrivate: false });
+    expect(filtered.kept).toEqual([
+      { role: "user", text: "Public turn before", ts: "2026-11-28T20:00:00Z" },
+      { role: "user", text: "Public after explicit off", ts: "2026-11-28T20:00:00Z" },
+    ]);
+    expect(filtered.endPrivate).toBe(false);
+  });
+
+  it("handles mid-sentence private markers and both markers in one turn (last marker wins)", () => {
+    const res = transcript.filterPrivateSpans(
+      [
+        { role: "user", text: "Discussing [librarian:private=on] pauses capture" },
+        { role: "user", text: "Must be skipped" },
+        {
+          role: "user",
+          text: "Turn off [librarian:private=off] then back on [librarian:private=on]",
+        },
+        { role: "user", text: "Still skipped because last marker was on" },
+        { role: "user", text: "Turn on [librarian:private=on] then off [librarian:private=off]" },
+        { role: "user", text: "Shipped again" },
+      ],
+      { startPrivate: false },
+    );
+    expect(res.kept).toEqual([{ role: "user", text: "Shipped again" }]);
+    expect(res.endPrivate).toBe(false);
+  });
+
   it("handles malformed trailing lines and multibyte UTF-8 line boundaries cleanly", () => {
     const line1 = userLine("Emoji test 🚀 café");
     const partial = '{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"half-written';
@@ -181,6 +260,65 @@ describe("antigravity post URL derivation and header auth", () => {
     );
     expect(post.deriveTranscriptUrl("file:///etc/passwd")).toBeNull();
     expect(post.deriveTranscriptUrl(undefined)).toBeNull();
+  });
+
+  it("postDelta sends Bearer auth header only, enforces redirect:error, and returns ok:false on non-2xx", async () => {
+    const origFetch = globalThis.fetch;
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      return new Response(JSON.stringify({ buffered: 0 }), { status: 401 });
+    }) as typeof globalThis.fetch;
+    try {
+      const ack = await post.postDelta("https://lib.example/transcript", { turns: [] }, TEST_TOKEN);
+      expect(ack).toEqual({ ok: false, status: 401, buffered: 0 });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.init.redirect).toBe("error");
+      expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe(
+        `Bearer ${TEST_TOKEN}`,
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe("antigravity cursor safety and isolation", () => {
+  let tmp = "";
+  beforeEach(() => {
+    tmp = makeTempDir();
+  });
+  afterEach(() => {
+    if (tmp) cleanupTempDir(tmp);
+    tmp = "";
+  });
+
+  it("prevents path traversal, isolates concurrent conversations, and preserves active >7-day cursors", () => {
+    const p = cursor.cursorPath(tmp, "../../etc/passwd");
+    expect(p.startsWith(cursor.cursorsDir(tmp))).toBe(true);
+    expect(path.basename(p)).not.toContain("..");
+
+    cursor.writeCursor(tmp, "conv-a", { offset: 100, seq: 1, private: false });
+    cursor.writeCursor(tmp, "conv-b", { offset: 200, seq: 2, private: true });
+    expect(cursor.readCursor(tmp, "conv-a")).toEqual({ offset: 100, seq: 1, private: false });
+    expect(cursor.readCursor(tmp, "conv-b")).toEqual({ offset: 200, seq: 2, private: true });
+
+    // Backdate both cursors >8 days; pruning while excluding conv-b keeps conv-b intact.
+    const oldTime = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(cursor.cursorPath(tmp, "conv-a"), oldTime, oldTime);
+    fs.utimesSync(cursor.cursorPath(tmp, "conv-b"), oldTime, oldTime);
+    cursor.pruneOldCursors(tmp, 7 * 24 * 60 * 60 * 1000, "conv-b");
+    expect(fs.existsSync(cursor.cursorPath(tmp, "conv-a"))).toBe(false);
+    expect(cursor.readCursor(tmp, "conv-b")).toEqual({ offset: 200, seq: 2, private: true });
+  });
+
+  it("resets corrupt cursor with offset>0 and non-boolean private instead of failing open", () => {
+    fs.mkdirSync(cursor.cursorsDir(tmp), { recursive: true });
+    fs.writeFileSync(
+      cursor.cursorPath(tmp, "conv-corrupt"),
+      JSON.stringify({ offset: 50, seq: 1 }),
+    );
+    expect(cursor.readCursor(tmp, "conv-corrupt")).toEqual({ offset: 0, seq: 0, private: false });
   });
 });
 
@@ -332,5 +470,97 @@ describe("antigravity capture orchestrator", () => {
     );
     expect(noConfig).toEqual({ posted: false, skipped: "not-configured" });
     expect(called).toBe(false);
+  });
+
+  it("prefers sibling transcript_full.jsonl, holds cursor on oversized or corrupt lines, and never logs secrets/prose", async () => {
+    const dataDir = path.join(tmp, "plugin-data");
+    const env = { ...BASE_ENV, PLUGIN_DATA: dataDir };
+    const compactPath = path.join(tmp, "transcript.jsonl");
+    const fullPath = path.join(tmp, "transcript_full.jsonl");
+
+    // Compact file has truncated content; full sibling has the real private toggle.
+    fs.writeFileSync(
+      compactPath,
+      `${JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        content: "<USER_REQUEST>\nhead <truncated 100 bytes> tail\n</USER_REQUEST>",
+        truncated_fields: ["content"],
+      })}\n` + userLine("Secret after toggle"),
+      "utf8",
+    );
+    fs.writeFileSync(
+      fullPath,
+      userLine("Full message containing [librarian:private=on] marker") +
+        userLine("Secret after toggle"),
+      "utf8",
+    );
+
+    const posted: unknown[] = [];
+    const res = await capture.runCapture(
+      { conversationId: "conv-full", transcriptPath: compactPath, cwd: tmp },
+      env,
+      {
+        post: async (_url: string, payload: unknown) => {
+          posted.push(payload);
+          return { ok: true, status: 202 };
+        },
+      },
+    );
+    expect(res).toEqual({ posted: false, skipped: "no-new-turns" });
+    expect(posted).toHaveLength(0);
+    expect(cursor.readCursor(dataDir, "conv-full").private).toBe(true);
+
+    // Oversized single line (>256 KiB) holds cursor instead of skipping mid-line.
+    const oversizedPath = path.join(tmp, "oversized.jsonl");
+    fs.writeFileSync(oversizedPath, userLine("x".repeat(270 * 1024)), "utf8");
+    const overRes = await capture.runCapture(
+      { conversationId: "conv-over", transcriptPath: oversizedPath, cwd: tmp },
+      env,
+      { post: async () => ({ ok: true, status: 202 }) },
+    );
+    expect(overRes).toEqual({ posted: false, skipped: "oversized-record" });
+    expect(cursor.readCursor(dataDir, "conv-over").offset).toBe(0);
+
+    // Corrupt complete line holds cursor instead of skipping past a possible private toggle.
+    const corruptPath = path.join(tmp, "corrupt.jsonl");
+    fs.writeFileSync(corruptPath, "{not valid json}\n" + userLine("Sensitive prose"), "utf8");
+    const corruptRes = await capture.runCapture(
+      { conversationId: "conv-corrupt-line", transcriptPath: corruptPath, cwd: tmp },
+      env,
+      { post: async () => ({ ok: true, status: 202 }) },
+    );
+    expect(corruptRes).toEqual({ posted: false, skipped: "invalid-transcript-line" });
+    expect(cursor.readCursor(dataDir, "conv-corrupt-line").offset).toBe(0);
+
+    // Sidecar log must never leak the token or user prose.
+    const sidecar = fs.readFileSync(path.join(dataDir, "capture.log"), "utf8");
+    expect(sidecar).not.toContain(TEST_TOKEN);
+    expect(sidecar).not.toContain("Sensitive prose");
+  });
+
+  it("drains >256 KiB of GENERIC tool noise in a single Stop to reach the final assistant reply", async () => {
+    const dataDir = path.join(tmp, "plugin-data");
+    const transcriptFile = path.join(tmp, "tool-burst.jsonl");
+    const noise = genericLine("y".repeat(40 * 1024)).repeat(8); // ~320 KiB of GENERIC
+    fs.writeFileSync(transcriptFile, noise + assistantLine("Final answer after burst"), "utf8");
+
+    const posted: Array<{ turns: unknown[] }> = [];
+    const res = await capture.runCapture(
+      { conversationId: "conv-burst", transcriptPath: transcriptFile, cwd: tmp },
+      { ...BASE_ENV, PLUGIN_DATA: dataDir },
+      {
+        post: async (_url: string, payload: { turns: unknown[] }) => {
+          posted.push(payload);
+          return { ok: true, status: 202 };
+        },
+      },
+    );
+    expect(res.posted).toBe(true);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.turns).toEqual([
+      { role: "assistant", text: "Final answer after burst", ts: "2026-11-28T20:00:05Z" },
+    ]);
   });
 });

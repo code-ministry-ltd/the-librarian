@@ -1,7 +1,8 @@
 // Antigravity `Stop` adapter — capture orchestrator (fail-soft, testable).
-// Tails `transcriptPath` from a per-conversation byte-offset cursor, skips
-// `[librarian:private=on]` spans forward-only, and advances the cursor only on
-// a 2xx server ack.
+// Tails `transcriptPath` (preferring sibling `transcript_full.jsonl` when
+// present so long messages are never middle-truncated) from a per-conversation
+// byte-offset cursor, skips `[librarian:private=on]` spans forward-only, and
+// advances the cursor only on a 2xx server ack.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -13,11 +14,14 @@ import {
   completeLineBytes,
   entriesToTurns,
   filterPrivateSpans,
-  parseEntries,
+  parseCompleteEntries,
 } from "./transcript.mjs";
 
 const PRUNE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SHIP_BYTES = 256 * 1024;
+// Allow draining through consecutive tool-output-only (GENERIC) windows in a
+// single Stop so heavy tool bursts don't strand the assistant's final reply.
+const MAX_EMPTY_WINDOWS = 16;
 
 /**
  * Resolve the plugin data dir: `${PLUGIN_DATA:-$HOME/.librarian/antigravity-plugin-data}`.
@@ -43,6 +47,24 @@ export function isAutoSaveOff(env) {
   return typeof raw === "string" && raw.trim().toLowerCase() === "false";
 }
 
+/**
+ * Prefer sibling `transcript_full.jsonl` when Antigravity passes `transcript.jsonl`
+ * so >4 KiB turns are read untruncated and private markers cannot be elided.
+ *
+ * @param {string} transcriptPath
+ * @returns {string}
+ */
+export function resolveTranscriptPath(transcriptPath) {
+  if (path.basename(transcriptPath) !== "transcript.jsonl") return transcriptPath;
+  const fullPath = path.join(path.dirname(transcriptPath), "transcript_full.jsonl");
+  try {
+    if (fs.statSync(fullPath).isFile()) return fullPath;
+  } catch {
+    // Fall back to transcript.jsonl (parser still fails closed on truncated_fields).
+  }
+  return transcriptPath;
+}
+
 function logSidecar(dataDir, conversationId, message) {
   try {
     fs.mkdirSync(dataDir, { recursive: true });
@@ -58,12 +80,20 @@ function isSessionEnd(hook) {
   return name === "SessionEnd";
 }
 
+function isSubagentHook(hook) {
+  return Boolean(
+    hook &&
+    (hook.agentId || hook.agent_id || hook.parentConversationId || hook.parent_conversation_id),
+  );
+}
+
 /**
  * Run one capture pass for an Antigravity `Stop` hook invocation.
  *
  * @param {{conversationId?:string, conversation_id?:string, transcriptPath?:string,
- *          transcript_path?:string, agentId?:string, agent_id?:string, cwd?:string,
- *          hookEventName?:string, hook_event_name?:string}} hook
+ *          transcript_path?:string, agentId?:string, agent_id?:string,
+ *          parentConversationId?:string, parent_conversation_id?:string,
+ *          cwd?:string, hookEventName?:string, hook_event_name?:string}} hook
  * @param {Record<string,string|undefined>} env
  * @param {{post?: typeof postDelta}} [deps]
  * @returns {Promise<{posted:boolean, skipped?:string, ack?:{ok:boolean,status:number,buffered?:number}}>}
@@ -78,11 +108,11 @@ export async function runCapture(hook, env, deps = {}) {
     return { posted: false, skipped: "disabled" };
   }
 
-  if (h.agentId || h.agent_id) {
+  if (isSubagentHook(h)) {
     return { posted: false, skipped: "subagent" };
   }
 
-  pruneOldCursors(dataDir, PRUNE_MAX_AGE_MS);
+  pruneOldCursors(dataDir, PRUNE_MAX_AGE_MS, conversationId);
 
   try {
     if (!conversationId) {
@@ -101,12 +131,13 @@ export async function runCapture(hook, env, deps = {}) {
       return { posted: false, skipped: "not-configured" };
     }
 
-    const transcriptPath = h.transcriptPath || h.transcript_path;
-    if (!transcriptPath) {
+    const rawTranscriptPath = h.transcriptPath || h.transcript_path;
+    if (!rawTranscriptPath) {
       logSidecar(dataDir, conversationId, "skip: no transcriptPath on hook input");
       return { posted: false, skipped: "no-transcript" };
     }
 
+    const transcriptPath = resolveTranscriptPath(rawTranscriptPath);
     let size;
     try {
       size = fs.statSync(transcriptPath).size;
@@ -116,93 +147,114 @@ export async function runCapture(hook, env, deps = {}) {
     }
 
     const prior = readCursor(dataDir, conversationId);
-    const start = prior.offset <= size ? prior.offset : 0;
+    const rotated = prior.offset > size;
+    let start = rotated ? 0 : prior.offset;
+    let currentPrivate = rotated ? false : prior.private;
 
-    let buf = Buffer.alloc(0);
-    const readLen = Math.min(size - start, MAX_SHIP_BYTES);
-    if (readLen > 0) {
-      let fd;
-      try {
-        fd = fs.openSync(transcriptPath, "r");
-        buf = Buffer.alloc(readLen);
-        const bytesRead = fs.readSync(fd, buf, 0, readLen, start);
-        if (bytesRead < readLen) buf = buf.subarray(0, bytesRead);
-      } catch {
-        logSidecar(dataDir, conversationId, "skip: transcript read failed");
-        return { posted: false, skipped: "no-transcript" };
-      } finally {
-        if (fd !== undefined) {
-          try {
-            fs.closeSync(fd);
-          } catch {
-            // ignore
+    for (let windowCount = 0; windowCount < MAX_EMPTY_WINDOWS; windowCount += 1) {
+      let buf = Buffer.alloc(0);
+      const readLen = Math.min(size - start, MAX_SHIP_BYTES);
+      if (readLen > 0) {
+        let fd;
+        try {
+          fd = fs.openSync(transcriptPath, "r");
+          buf = Buffer.alloc(readLen);
+          const bytesRead = fs.readSync(fd, buf, 0, readLen, start);
+          if (bytesRead < readLen) buf = buf.subarray(0, bytesRead);
+        } catch {
+          logSidecar(dataDir, conversationId, "skip: transcript read failed");
+          return { posted: false, skipped: "no-transcript" };
+        } finally {
+          if (fd !== undefined) {
+            try {
+              fs.closeSync(fd);
+            } catch {
+              // ignore
+            }
           }
         }
       }
+
+      const consumed = completeLineBytes(buf);
+      const windowIsFull = readLen === MAX_SHIP_BYTES && buf.length === MAX_SHIP_BYTES;
+      if (consumed === 0 && windowIsFull) {
+        // Hold the cursor rather than advancing into the middle of an oversized line
+        // that could contain a `[librarian:private=on]` toggle.
+        logSidecar(
+          dataDir,
+          conversationId,
+          `skip: a single line exceeds MAX_SHIP_BYTES (${MAX_SHIP_BYTES}); cursor held`,
+        );
+        return { posted: false, skipped: "oversized-record" };
+      }
+
+      const completeBytes = buf.subarray(0, consumed);
+      const chunk = completeBytes.toString("utf8");
+      const nextOffset = start + consumed;
+
+      const { entries, invalidLines } = parseCompleteEntries(chunk);
+      if (invalidLines > 0) {
+        // Hold the cursor on corrupt complete lines so a private toggle is never skipped.
+        logSidecar(
+          dataDir,
+          conversationId,
+          `skip: ${invalidLines} unparseable complete JSONL line(s); cursor held`,
+        );
+        return { posted: false, skipped: "invalid-transcript-line" };
+      }
+
+      const allTurns = entriesToTurns(entries);
+      const { kept, endPrivate } = filterPrivateSpans(allTurns, { startPrivate: currentPrivate });
+
+      const drainedToEof = nextOffset >= size;
+      const ended = isSessionEnd(h) && drainedToEof;
+
+      if (kept.length === 0 && !ended) {
+        if (nextOffset > start || endPrivate !== currentPrivate) {
+          writeCursor(dataDir, conversationId, {
+            offset: nextOffset,
+            seq: prior.seq,
+            private: endPrivate,
+          });
+        }
+        start = nextOffset;
+        currentPrivate = endPrivate;
+        if (drainedToEof || consumed === 0) {
+          return { posted: false, skipped: "no-new-turns" };
+        }
+        continue;
+      }
+
+      const seq = prior.seq + 1;
+      const project = serverSupportsJournal(dataDir) ? deriveProject(h.cwd) : null;
+      const payload = buildPayload({ conversationId, seq, turns: kept, ended, project });
+
+      let ack;
+      try {
+        ack = await post(url, payload, token);
+      } catch (error) {
+        logSidecar(
+          dataDir,
+          conversationId,
+          `ship failed (transient, will retry): ${(error && error.message) || "network error"}`,
+        );
+        return { posted: false, skipped: "post-failed" };
+      }
+
+      if (!ack || !ack.ok) {
+        logSidecar(
+          dataDir,
+          conversationId,
+          `ship not acked (status ${ack ? ack.status : "?"}); cursor held, will retry`,
+        );
+        return { posted: false, skipped: "not-acked", ack };
+      }
+
+      writeCursor(dataDir, conversationId, { offset: nextOffset, seq, private: endPrivate });
+      return { posted: true, ack };
     }
 
-    const consumed = completeLineBytes(buf);
-    const windowIsFull = readLen === MAX_SHIP_BYTES && buf.length === MAX_SHIP_BYTES;
-    if (consumed === 0 && windowIsFull) {
-      logSidecar(
-        dataDir,
-        conversationId,
-        `skip: a single line exceeds MAX_SHIP_BYTES (${MAX_SHIP_BYTES}); advancing past window`,
-      );
-      writeCursor(dataDir, conversationId, {
-        offset: start + buf.length,
-        seq: prior.seq,
-        private: prior.private,
-      });
-      return { posted: false, skipped: "oversized-line" };
-    }
-
-    const completeBytes = buf.subarray(0, consumed);
-    const chunk = completeBytes.toString("utf8");
-    const nextOffset = start + consumed;
-
-    const allTurns = entriesToTurns(parseEntries(chunk));
-    const { kept, endPrivate } = filterPrivateSpans(allTurns, { startPrivate: prior.private });
-
-    const drainedToEof = nextOffset >= size;
-    const ended = isSessionEnd(h) && drainedToEof;
-
-    if (kept.length === 0 && !ended) {
-      writeCursor(dataDir, conversationId, {
-        offset: nextOffset,
-        seq: prior.seq,
-        private: endPrivate,
-      });
-      return { posted: false, skipped: "no-new-turns" };
-    }
-
-    const seq = prior.seq + 1;
-    const project = serverSupportsJournal(dataDir) ? deriveProject(h.cwd) : null;
-    const payload = buildPayload({ conversationId, seq, turns: kept, ended, project });
-
-    let ack;
-    try {
-      ack = await post(url, payload, token);
-    } catch (error) {
-      logSidecar(
-        dataDir,
-        conversationId,
-        `ship failed (transient, will retry): ${(error && error.message) || "network error"}`,
-      );
-      return { posted: false, skipped: "post-failed" };
-    }
-
-    if (!ack || !ack.ok) {
-      logSidecar(
-        dataDir,
-        conversationId,
-        `ship not acked (status ${ack ? ack.status : "?"}); cursor held, will retry`,
-      );
-      return { posted: false, skipped: "not-acked", ack };
-    }
-
-    writeCursor(dataDir, conversationId, { offset: nextOffset, seq, private: endPrivate });
-    return { posted: true, ack };
+    return { posted: false, skipped: "no-new-turns" };
   } catch (error) {
     logSidecar(
       dataDir,

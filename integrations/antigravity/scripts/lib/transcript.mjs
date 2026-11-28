@@ -1,12 +1,15 @@
 // Antigravity `Stop` adapter — transcript parsing + filtering (pure, testable).
 //
-// Node stdlib only (no deps). Parses Antigravity's append-only `transcript.jsonl`:
+// Node stdlib only (no deps). Parses Antigravity's append-only `transcript.jsonl`
+// (or sibling `transcript_full.jsonl`):
 //   - `source: "USER_EXPLICIT"`, `type: "USER_INPUT"` -> user prose (unwrapping
-//     `<USER_REQUEST>...</USER_REQUEST>` and dropping `<ADDITIONAL_METADATA>` /
-//     `<USER_SETTINGS_CHANGE>`).
+//     `<USER_REQUEST>...</USER_REQUEST>` first so quoted tags inside user text
+//     survive intact).
 //   - `source: "MODEL"`, `type: "PLANNER_RESPONSE"` with non-empty `content` ->
 //     assistant prose (`thinking` and `tool_calls` are dropped).
-//   - `GENERIC` (tool results), `SYSTEM_MESSAGE`, and malformed lines are skipped.
+//   - `GENERIC` (tool results), `SYSTEM_MESSAGE`, and non-`DONE` steps are skipped.
+//   - Entries whose `content` is listed in `truncated_fields` fail closed: their
+//     private state cannot be established, so they enter private mode and never ship.
 
 /** The private-mode markers (AGENTS.md: never bypass private mode). */
 export const PRIVATE_ON = "[librarian:private=on]";
@@ -28,75 +31,99 @@ export function completeLineBytes(buf) {
 }
 
 /**
- * Parse a chunk of append-only JSONL into entry objects. Malformed or partial
- * lines are silently skipped rather than thrown.
+ * Parse a complete-line chunk of append-only JSONL, counting invalid lines so
+ * callers can hold the cursor rather than skipping past a corrupted private toggle.
+ *
+ * @param {string} chunk
+ * @returns {{entries: Array<Record<string, unknown>>, invalidLines: number}}
+ */
+export function parseCompleteEntries(chunk) {
+  const entries = [];
+  let invalidLines = 0;
+  for (const line of chunk.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        entries.push(parsed);
+      } else {
+        invalidLines += 1;
+      }
+    } catch {
+      invalidLines += 1;
+    }
+  }
+  return { entries, invalidLines };
+}
+
+/**
+ * Convenience wrapper returning only parsed entries.
  *
  * @param {string} chunk
  * @returns {Array<Record<string, unknown>>}
  */
 export function parseEntries(chunk) {
-  const entries = [];
-  for (const line of chunk.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      entries.push(JSON.parse(trimmed));
-    } catch {
-      // Partial trailing line mid-write or corrupt JSON — skip fail-soft.
-    }
-  }
-  return entries;
+  return parseCompleteEntries(chunk).entries;
 }
 
 /**
- * Extract clean user prose from an Antigravity `USER_INPUT` content string:
- * strip harness-injected `<ADDITIONAL_METADATA>` and `<USER_SETTINGS_CHANGE>`
- * blocks, then unwrap outer `<USER_REQUEST>...</USER_REQUEST>` tags if present.
+ * Extract clean user prose from an Antigravity `USER_INPUT` content string.
+ * Unwraps `<USER_REQUEST>...</USER_REQUEST>` BEFORE stripping metadata so user
+ * prose that quotes `<ADDITIONAL_METADATA>` is preserved and any unknown trailing
+ * harness tags after `</USER_REQUEST>` are dropped cleanly.
  *
  * @param {string} raw
  * @returns {string}
  */
 export function extractUserText(raw) {
-  let cleaned = raw
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("<USER_REQUEST>")) {
+    const endIdx = trimmed.lastIndexOf("</USER_REQUEST>");
+    if (endIdx !== -1) {
+      return trimmed.slice("<USER_REQUEST>".length, endIdx).trim();
+    }
+  }
+  return trimmed
     .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
     .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
     .trim();
+}
 
-  if (cleaned.startsWith("<USER_REQUEST>") && cleaned.endsWith("</USER_REQUEST>")) {
-    cleaned = cleaned.slice("<USER_REQUEST>".length, -"</USER_REQUEST>".length).trim();
-  }
-  return cleaned;
+function hasTruncatedContent(entry) {
+  return Array.isArray(entry.truncated_fields) && entry.truncated_fields.includes("content");
 }
 
 /**
  * Map parsed Antigravity JSONL entries to prose-only user/assistant turns.
+ * Entries with `truncated_fields` containing `"content"` emit a `truncated: true`
+ * sentinel so `filterPrivateSpans` fails closed (never ships unverified turns).
  *
  * @param {Array<Record<string, unknown>>} entries
- * @returns {Array<{role:"user"|"assistant", text:string, ts?:string}>}
+ * @returns {Array<{role:"user"|"assistant", text:string, ts?:string, truncated?:boolean}>}
  */
 export function entriesToTurns(entries) {
   const turns = [];
   for (const e of entries) {
     if (!e || typeof e !== "object") continue;
+    if (typeof e.status === "string" && e.status !== "DONE") continue;
 
-    let role = null;
-    let text = "";
-    if (e.source === "USER_EXPLICIT" && e.type === "USER_INPUT" && typeof e.content === "string") {
-      role = "user";
-      text = extractUserText(e.content);
-    } else if (
-      e.source === "MODEL" &&
-      e.type === "PLANNER_RESPONSE" &&
-      typeof e.content === "string"
-    ) {
-      role = "assistant";
-      text = e.content.trim();
-    } else {
+    const isUser = e.source === "USER_EXPLICIT" && e.type === "USER_INPUT";
+    const isAssistant = e.source === "MODEL" && e.type === "PLANNER_RESPONSE";
+    if (!isUser && !isAssistant) continue;
+
+    // Fail closed if Antigravity middle-truncated `content` — a `[librarian:private=on]`
+    // marker could have been elided in the missing middle bytes.
+    if (hasTruncatedContent(e)) {
+      turns.push({ role: isUser ? "user" : "assistant", text: "", truncated: true });
       continue;
     }
 
+    if (typeof e.content !== "string") continue;
+    const text = isUser ? extractUserText(e.content) : e.content.trim();
     if (!text) continue;
-    const turn = { role, text };
+
+    const turn = { role: isUser ? "user" : "assistant", text };
     if (typeof e.created_at === "string") turn.ts = e.created_at;
     turns.push(turn);
   }
@@ -105,9 +132,10 @@ export function entriesToTurns(entries) {
 
 /**
  * Forward-only private-span filter. Any turn while a `[librarian:private=on]`
- * span is open — plus the toggle-marker turns themselves — is skipped.
+ * span is open — plus toggle-marker turns and truncated-content turns (fail-closed)
+ * — is skipped.
  *
- * @param {Array<{role:string,text:string,ts?:string}>} turns
+ * @param {Array<{role:string,text:string,ts?:string,truncated?:boolean}>} turns
  * @param {{startPrivate:boolean}} opts
  * @returns {{kept:Array<{role:string,text:string,ts?:string}>, endPrivate:boolean}}
  */
@@ -115,6 +143,11 @@ export function filterPrivateSpans(turns, { startPrivate }) {
   let priv = Boolean(startPrivate);
   const kept = [];
   for (const turn of turns) {
+    if (turn.truncated) {
+      // Cannot establish whether the elided middle toggled private mode: fail closed.
+      priv = true;
+      continue;
+    }
     const text = turn.text;
     const hasOn = text.includes(PRIVATE_ON);
     const hasOff = text.includes(PRIVATE_OFF);

@@ -26,6 +26,8 @@ export function cursorPath(dataDir, conversationId) {
 
 /**
  * Read a conversation's cursor. Missing or corrupt files default to a fresh start.
+ * If `offset > 0` without a valid boolean `private` flag, reset to byte 0 so
+ * private state is re-established safely rather than failing open.
  *
  * @param {string} dataDir
  * @param {string} conversationId
@@ -36,11 +38,11 @@ export function readCursor(dataDir, conversationId) {
   try {
     const raw = fs.readFileSync(cursorPath(dataDir, conversationId), "utf8");
     const parsed = JSON.parse(raw);
-    return {
-      offset: Number.isInteger(parsed.offset) && parsed.offset >= 0 ? parsed.offset : 0,
-      seq: Number.isInteger(parsed.seq) && parsed.seq >= 0 ? parsed.seq : 0,
-      private: parsed.private === true,
-    };
+    if (!parsed || typeof parsed !== "object") return fresh;
+    const offset = Number.isInteger(parsed.offset) && parsed.offset >= 0 ? parsed.offset : 0;
+    const seq = Number.isInteger(parsed.seq) && parsed.seq >= 0 ? parsed.seq : 0;
+    if (offset > 0 && typeof parsed.private !== "boolean") return fresh;
+    return { offset, seq, private: parsed.private === true };
   } catch {
     return fresh;
   }
@@ -75,12 +77,19 @@ export function writeCursor(dataDir, conversationId, state) {
 }
 
 /**
- * Age-based cursor pruning (~7 days default). Never clears live sibling cursors.
+ * Age-based cursor pruning (~7 days default). Never clears live sibling cursors
+ * and never deletes the active conversation's cursor when `excludeConversationId`
+ * is provided.
  *
  * @param {string} dataDir
  * @param {number} [maxAgeMs]
+ * @param {string} [excludeConversationId]
  */
-export function pruneOldCursors(dataDir, maxAgeMs = 7 * 24 * 60 * 60 * 1000) {
+export function pruneOldCursors(
+  dataDir,
+  maxAgeMs = 7 * 24 * 60 * 60 * 1000,
+  excludeConversationId = undefined,
+) {
   const dir = cursorsDir(dataDir);
   let names;
   try {
@@ -88,8 +97,10 @@ export function pruneOldCursors(dataDir, maxAgeMs = 7 * 24 * 60 * 60 * 1000) {
   } catch {
     return;
   }
+  const keepName = excludeConversationId ? safeSegment(excludeConversationId) : null;
   const cutoff = Date.now() - maxAgeMs;
   for (const name of names) {
+    if (keepName && name === keepName) continue;
     const file = path.join(dir, name);
     try {
       const stat = fs.statSync(file);

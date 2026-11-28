@@ -9,7 +9,9 @@ Claim a handoff stored via `/handoff` and continue the work. Atomic — the row 
 
 ## List
 
-Call `list_handoffs` with the caller's `project_key` and `cwd`. If empty, broaden by dropping filters in this order: drop `harness`, then `cwd`, then `project_key`. Stop at the first non-empty result. If still empty after dropping everything, tell the user "no handoffs available for this context."
+If the user provided a specific handoff id (e.g. `/takeover hdo_xyz`), skip listing and go straight to **Claim** with that `handoff_id`.
+
+Otherwise, call `list_handoffs` with the caller's `project_key` and `cwd`. If empty, broaden by dropping filters in this order: drop `harness`, then `cwd`, then `project_key`. Stop at the first non-empty result. If still empty after dropping everything, tell the user "no handoffs available for this context."
 
 ## Present
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Antigravity `Stop` hook entry — thin fail-soft shell over `runCapture`.
-// Always emits `{}` on stdout and exits 0 so the agent loop is never blocked.
+// Always emits `{"decision":"allow"}` (hooks.md required `decision` field) and
+// exits 0 so the agent loop is never blocked.
 
 import process from "node:process";
 import { runCapture } from "./lib/capture.mjs";
@@ -50,6 +51,6 @@ main()
     // Absolute backstop: never propagate.
   })
   .finally(() => {
-    process.stdout.write("{}\n");
+    process.stdout.write('{"decision":"allow"}\n');
     process.exit(0);
   });
