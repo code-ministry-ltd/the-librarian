@@ -68,6 +68,14 @@ export const antigravity: HarnessModule = {
     if (res.code !== 0) {
       throw new Error(`agy plugin install failed: ${oneLine(res.stderr || res.stdout)}`);
     }
+    // Antigravity installs plugins declaring MCP variables in a disabled state so
+    // placeholders are never sent unconfigured. Surface the next step clearly.
+    process.stderr.write(
+      "\nThe Antigravity plugin installs disabled until its MCP variables are filled in.\n" +
+        "Open /plugin in Antigravity, enter LIBRARIAN_MCP_URL and LIBRARIAN_AGENT_TOKEN, " +
+        "then enable the-librarian.\n" +
+        "(Do not enable it before filling in those variables.)\n",
+    );
   },
 
   async uninstall() {

@@ -45,7 +45,10 @@ export function stampPackageJson(raw, rootVersion) {
  * mis-reports the installed Pi extension (a static label semver-ranks ABOVE
  * a newer pre-release).
  */
-export const EXTRA_MANIFESTS = ["integrations/pi/package.json"];
+export const EXTRA_MANIFESTS = [
+  "integrations/pi/package.json",
+  "integrations/antigravity/plugin.json",
+];
 
 /**
  * Stamp every public package under `packages/` PLUS the public integration

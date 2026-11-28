@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetRunner, setRunner } from "../src/exec.js";
 import { antigravity } from "../src/harnesses/antigravity.js";
 import { FakeRunner } from "./helpers.js";
@@ -49,11 +49,60 @@ describe("antigravity harness", () => {
     await expect(antigravity.detect()).resolves.toEqual({ installed: true });
   });
 
-  it("install: runs `agy plugin install` against the in-tree GitHub plugin URL", async () => {
+  it("detect: returns not installed on non-zero exit or invalid JSON", async () => {
+    setRunner(
+      new FakeRunner().withWhich("agy").onRun("agy", ["plugin", "list", "--json"], {
+        code: 1,
+        stderr: "failed",
+      }),
+    );
+    await expect(antigravity.detect()).resolves.toEqual({ installed: false });
+
+    setRunner(
+      new FakeRunner().withWhich("agy").onRun("agy", ["plugin", "list", "--json"], {
+        stdout: "not-json",
+      }),
+    );
+    await expect(antigravity.detect()).resolves.toEqual({ installed: false });
+  });
+
+  it("install: runs `agy plugin install` and prints disabled-until-configured activation hint", async () => {
     const r = new FakeRunner().withWhich("agy");
     setRunner(r);
-    await antigravity.install(CFG);
-    expect(r.ran("agy", ["plugin", "install", PLUGIN_URL])).toBe(true);
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await antigravity.install(CFG);
+      expect(r.ran("agy", ["plugin", "install", PLUGIN_URL])).toBe(true);
+      const hint = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+      expect(hint).toContain("/plugin");
+      expect(hint).toContain("LIBRARIAN_MCP_URL");
+    } finally {
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it("install: surfaces CLI error on non-zero exit", async () => {
+    setRunner(
+      new FakeRunner().withWhich("agy").onRun("agy", ["plugin", "install", PLUGIN_URL], {
+        code: 1,
+        stderr: "network unreachable",
+      }),
+    );
+    await expect(antigravity.install(CFG)).rejects.toThrow(
+      /agy plugin install failed: network unreachable/,
+    );
+  });
+
+  it("update: re-runs `agy plugin install` idempotently", async () => {
+    const r = new FakeRunner().withWhich("agy");
+    setRunner(r);
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await antigravity.update(CFG);
+      expect(r.ran("agy", ["plugin", "install", PLUGIN_URL])).toBe(true);
+    } finally {
+      stderrSpy.mockRestore();
+    }
   });
 
   it("install: throws a friendly error when `agy` is not on PATH", async () => {
