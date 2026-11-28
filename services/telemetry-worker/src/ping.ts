@@ -5,7 +5,16 @@
 // and nothing about the request: no IP, no headers, no exact time (just the ISO week). Anything
 // that doesn't match exactly is rejected, so the stored data can't grow fields by accident.
 
-export const HARNESSES = ["claude", "codex", "opencode", "hermes", "pi", "antigravity"] as const;
+export const HARNESSES = [
+  "claude",
+  "codex",
+  "opencode",
+  "hermes",
+  "pi",
+  "antigravity",
+  "aeven",
+  "deepseek-harness",
+] as const;
 export const MEMORY_BUCKETS = ["<100", "<1k", "<10k", "10k+"] as const;
 export const RUNTIMES = ["docker", "node"] as const;
 export const MAX_BODY_BYTES = 2048;

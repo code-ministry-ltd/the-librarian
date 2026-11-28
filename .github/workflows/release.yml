@@ -354,8 +354,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the CLI
-        run: pnpm --filter @the-librarian/cli build
+      - name: Build the CLI and Cordis plugin
+        run: |
+          pnpm --filter @the-librarian/cli build
+          pnpm --filter @the-librarian/cordis-plugin build
 
       # Trusted publishing: in CI, `npm publish` (npm >= 11.5) fetches a GHA
       # ID token (audience npm:registry.npmjs.org — needs the id-token: write
@@ -375,7 +377,7 @@ jobs:
           # into every public workspace package immediately before publication.
           node scripts/stamp-version.mjs
           V="$(node -p "require('./package.json').version")"
-          for SPEC in "@the-librarian/cli:packages/installer-cli" "@the-librarian/pi-extension:integrations/pi"; do
+          for SPEC in "@the-librarian/cli:packages/installer-cli" "@the-librarian/pi-extension:integrations/pi" "@the-librarian/cordis-plugin:integrations/cordis"; do
             PKG="${SPEC%%:*}"
             DIR="${SPEC#*:}"
             if npm view "${PKG}@${V}" version >/dev/null 2>&1; then
