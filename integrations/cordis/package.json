@@ -1,0 +1,78 @@
+{
+  "name": "@the-librarian/cordis-plugin",
+  "version": "1.52.0",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "description": "Cordis plugin bundle for Aeven and DeepSeek Harness: native Streamable HTTP MCP wiring, primer and journal injection, /handoff /takeover /toggle-private slash commands, and fail-soft automatic transcript capture for The Librarian.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "author": {
+    "name": "Jim Sangwine",
+    "email": "jim@sangwine.net"
+  },
+  "homepage": "https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/cordis",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/code-ministry-ltd/the-librarian.git",
+    "directory": "integrations/cordis"
+  },
+  "keywords": [
+    "cordis",
+    "aeven",
+    "deepseek-harness",
+    "dsh",
+    "avn",
+    "memory",
+    "handoff",
+    "mcp",
+    "librarian",
+    "cross-harness"
+  ],
+  "avn": {
+    "bundle": {
+      "patch": "./cordis.avn.patch.yml"
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.dsh.patch.yml"
+    }
+  },
+  "files": [
+    "dist",
+    "cordis.avn.patch.yml",
+    "cordis.dsh.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test:vitest": "vitest run",
+    "test": "pnpm run test:vitest"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.0",
+    "@deepseek-ai/schemastery": "^3.0.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.1.0",
+    "@deepseek-ai/schemastery": "^3.19.0",
+    "@librarian/core": "workspace:*",
+    "@librarian/mcp-server": "workspace:*",
+    "@types/node": "^26.2.0",
+    "js-yaml": "^4.1.1",
+    "@types/js-yaml": "^4.0.9",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "references": [{ "path": "../../packages/mcp-server" }, { "path": "../../packages/core" }],
+  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.ts"]
+}
