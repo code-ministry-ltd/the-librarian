@@ -33,8 +33,10 @@ One version — the root `package.json` — covers the whole tree:
 | OpenCode | `integrations/opencode` | README config block — nothing to ship |
 | Hermes | `integrations/hermes` | Python adapter installed by copy/script into the Hermes `plugins/` dir; users re-copy on upgrade |
 | Pi | `integrations/pi` | npm package (`@the-librarian/pi-extension`) published by hand from the workspace |
+| Google Antigravity | `integrations/antigravity` | Installed via `agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`, `npx @the-librarian/cli install`, or Google's Antigravity Plugin Marketplace once approved |
 
-Keep `.claude-plugin/marketplace.json`'s `plugins[].version` and
+Keep `.claude-plugin/marketplace.json`'s `plugins[].version`,
+`integrations/antigravity/plugin.json`'s `version`, and
 `integrations/pi/package.json` in step with the root version when the change
 touches those surfaces (the release-guard checks the root version; the
 integration version files ride the same PR by convention).
@@ -129,6 +131,13 @@ is a clean no-op.
   a republish.
 - **Hermes** — nothing publishes; the adapter installs by copy. Make sure
   `integrations/hermes` pytest is green in CI (`.github/workflows/hermes-tests.yml`).
+- **Google Antigravity** — users can install immediately from the GitHub subfolder
+  (`agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`)
+  or via `npx @the-librarian/cli install`. To list or refresh the plugin in Google's
+  free official Antigravity Plugin Marketplace (`antigravity-plugins-official`):
+  1. Run `agy plugin validate --strict integrations/antigravity` and confirm 0 errors and 0 warnings.
+  2. Confirm `integrations/antigravity/plugin.json` version matches root `package.json`, `assets/logo.svg` is present, and `README.md` is current.
+  3. Submit the repository subfolder URL (`https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`) via Google's official Antigravity Marketplace submission workflow (`https://antigravity.google/docs/plugins`).
 - **Breaking MCP changes** — name the change explicitly in the CHANGELOG
   (`### Removed` / `### Changed`) and state what un-updated clients will see
   (retired verbs return tool-not-found; the adapters fail soft).

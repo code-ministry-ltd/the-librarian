@@ -94,6 +94,7 @@ export default defineConfig({
             { slug: "connect/opencode" },
             { slug: "connect/hermes" },
             { slug: "connect/pi" },
+            { slug: "connect/antigravity" },
           ],
         },
         {
