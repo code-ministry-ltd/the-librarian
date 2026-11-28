@@ -7,7 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runImport } from "../src/import/command.js";
-import { readClaude, readCodex, readHermes, readOpenCode, readPi } from "../src/import/readers.js";
+import {
+  readAntigravity,
+  readClaude,
+  readCodex,
+  readHarness,
+  readHermes,
+  readOpenCode,
+  readPi,
+} from "../src/import/readers.js";
 
 let home = "";
 beforeEach(() => {
@@ -102,6 +110,94 @@ describe("readClaude", () => {
       { type: "user", timestamp: T1, message: { role: "user", content: "hello?" } },
     ]);
     expect(readClaude(home).conversations).toEqual([]);
+  });
+});
+
+describe("readAntigravity", () => {
+  it("reads CLI and App brain transcripts, unwrapping <USER_REQUEST> and dropping metadata/tools/private spans", async () => {
+    write(
+      path.join(
+        home,
+        ".gemini",
+        "antigravity-cli",
+        "brain",
+        "agy-conv-1",
+        ".system_generated",
+        "logs",
+        "transcript.jsonl",
+      ),
+      [
+        {
+          source: "USER_EXPLICIT",
+          type: "USER_INPUT",
+          created_at: T1,
+          content:
+            "<USER_REQUEST>\nSwitch cache to Redis.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nlocal time\n</ADDITIONAL_METADATA>",
+        },
+        {
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          created_at: T2,
+          thinking: "private reasoning",
+          tool_calls: [{ name: "read_file" }],
+        },
+        {
+          source: "MODEL",
+          type: "GENERIC",
+          created_at: T2,
+          content: "tool output",
+        },
+        {
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          created_at: T2,
+          content: "Switched cache to Redis.",
+        },
+        {
+          source: "USER_EXPLICIT",
+          type: "USER_INPUT",
+          created_at: T3,
+          content: "<USER_REQUEST>\n[librarian:private=on] secret note\n</USER_REQUEST>",
+        },
+        {
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          created_at: T3,
+          content: "Private reply.",
+        },
+      ],
+    );
+    write(path.join(home, ".gemini", "antigravity", "brain", "agy-conv-2", "transcript.jsonl"), [
+      { source: "USER_EXPLICIT", type: "USER_INPUT", created_at: T1, content: "Plain prompt" },
+      { source: "MODEL", type: "PLANNER_RESPONSE", created_at: T2, content: "Plain reply" },
+    ]);
+
+    const res = await readHarness("antigravity", home);
+    expect(res.problems).toEqual([]);
+    expect(res.conversations).toEqual([
+      {
+        harness: "antigravity",
+        convId: "agy-conv-1",
+        endedAt: T2,
+        turns: [
+          { role: "user", text: "Switch cache to Redis.", ts: T1 },
+          { role: "assistant", text: "Switched cache to Redis.", ts: T2 },
+        ],
+      },
+      {
+        harness: "antigravity",
+        convId: "agy-conv-2",
+        endedAt: T2,
+        turns: [
+          { role: "user", text: "Plain prompt", ts: T1 },
+          { role: "assistant", text: "Plain reply", ts: T2 },
+        ],
+      },
+    ]);
+  });
+
+  it("returns empty when no Antigravity history exists", () => {
+    expect(readAntigravity(home)).toEqual({ conversations: [], problems: [], source: null });
   });
 });
 

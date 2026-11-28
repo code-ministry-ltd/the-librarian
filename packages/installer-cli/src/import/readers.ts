@@ -17,13 +17,14 @@ import path from "node:path";
 /** The environment variables the readers honour (XDG_DATA_HOME, HERMES_HOME). */
 export type Env = Record<string, string | undefined>;
 
-export type HarnessId = "claude" | "codex" | "opencode" | "pi" | "hermes";
+export type HarnessId = "claude" | "codex" | "opencode" | "pi" | "hermes" | "antigravity";
 export const IMPORT_HARNESSES: readonly HarnessId[] = [
   "claude",
   "codex",
   "opencode",
   "pi",
   "hermes",
+  "antigravity",
 ];
 
 export interface Turn {
@@ -454,6 +455,75 @@ export async function readHermes(home: string, env: Env = {}): Promise<ReadResul
   return { conversations, problems, source: file };
 }
 
+// ── Google Antigravity: ~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/<id> ──
+
+const ANTIGRAVITY_PRODUCTS = ["antigravity-cli", "antigravity", "antigravity-ide"] as const;
+
+function unwrapAntigravityUserText(raw: string): string {
+  let cleaned = raw
+    .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
+    .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
+    .trim();
+  if (cleaned.startsWith("<USER_REQUEST>") && cleaned.endsWith("</USER_REQUEST>")) {
+    cleaned = cleaned.slice("<USER_REQUEST>".length, -"</USER_REQUEST>".length).trim();
+  }
+  return cleaned;
+}
+
+export function readAntigravity(home: string): ReadResult {
+  const roots = ANTIGRAVITY_PRODUCTS.map((p) => path.join(home, ".gemini", p, "brain")).filter(
+    (dir) => fs.existsSync(dir),
+  );
+  if (roots.length === 0) return { conversations: [], problems: [], source: null };
+
+  const conversations: Conversation[] = [];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+
+  for (const root of roots) {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch (error) {
+      problems.push(`${root}: ${(error as Error).message}`);
+      continue;
+    }
+    for (const dirent of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!dirent.isDirectory()) continue;
+      const convId = dirent.name;
+      if (seen.has(convId)) continue;
+      const convDir = path.join(root, convId);
+      const nested = path.join(convDir, ".system_generated", "logs", "transcript.jsonl");
+      const direct = path.join(convDir, "transcript.jsonl");
+      const file = fs.existsSync(nested) ? nested : fs.existsSync(direct) ? direct : null;
+      if (!file) continue;
+      seen.add(convId);
+
+      try {
+        const turns: Turn[] = [];
+        for (const raw of jsonLines(file)) {
+          if (!isRecord(raw)) continue;
+          const ts = toIso(raw.created_at);
+          if (!ts || typeof raw.content !== "string") continue;
+          if (raw.source === "USER_EXPLICIT" && raw.type === "USER_INPUT") {
+            const text = unwrapAntigravityUserText(raw.content);
+            if (text) turns.push({ role: "user", text, ts });
+          } else if (raw.source === "MODEL" && raw.type === "PLANNER_RESPONSE") {
+            const text = raw.content.trim();
+            if (text) turns.push({ role: "assistant", text, ts });
+          }
+        }
+        const c = finish("antigravity", convId, turns, undefined);
+        if (c) conversations.push(c);
+      } catch (error) {
+        problems.push(`${file}: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  return { conversations, problems, source: roots.join(", ") };
+}
+
 export async function readHarness(
   harness: HarnessId,
   home: string,
@@ -470,5 +540,7 @@ export async function readHarness(
       return readOpenCode(home, env);
     case "hermes":
       return readHermes(home, env);
+    case "antigravity":
+      return readAntigravity(home);
   }
 }
