@@ -8,11 +8,11 @@
 //      NOT a repo-local `.claude/commands/` copy. A duplicate set makes it
 //      ambiguous which surface is firing, so the repo-local copy must stay
 //      absent (along with the retired `lib-session-*` / `lib-toggle-private`).
-//   2. The `integrations/` directory carries exactly the five in-tree
-//      harness surfaces (rethink T14–T16, D14): claude, codex, hermes,
-//      opencode, pi. The standalone plugin repos are being archived —
-//      this is the inverse of the pre-rethink rule, which pinned
-//      `integrations/` absent.
+//   2. The `integrations/` directory carries exactly the six in-tree
+//      harness surfaces (rethink T14–T16, D14, plus Antigravity): antigravity,
+//      claude, codex, hermes, opencode, pi. The standalone plugin repos are
+//      being archived — this is the inverse of the pre-rethink rule, which
+//      pinned `integrations/` absent.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -59,18 +59,18 @@ describe("repo structure", () => {
     }
   });
 
-  it("integrations/ carries exactly the five in-tree harness surfaces (rethink D14)", () => {
+  it("integrations/ carries exactly the six in-tree harness surfaces (rethink D14 + Antigravity)", () => {
     const integrationsDir = path.join(REPO_ROOT, "integrations");
     expect(
       fs.existsSync(integrationsDir),
-      "integrations/ must exist — the five harness surfaces live in-tree (rethink D14)",
+      "integrations/ must exist — the six harness surfaces live in-tree (rethink D14 + Antigravity)",
     ).toBe(true);
     const harnesses = fs
       .readdirSync(integrationsDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-    expect(harnesses).toEqual(["claude", "codex", "hermes", "opencode", "pi"]);
+    expect(harnesses).toEqual(["antigravity", "claude", "codex", "hermes", "opencode", "pi"]);
     // Every harness ships its README — the per-harness install contract
     // (spec §13: README is the contract).
     for (const harness of harnesses) {

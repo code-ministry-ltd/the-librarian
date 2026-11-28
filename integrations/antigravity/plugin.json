@@ -1,0 +1,13 @@
+{
+  "name": "the-librarian",
+  "displayName": "The Librarian",
+  "version": "1.52.0",
+  "description": "Durable memory and cross-harness handoffs for Google Antigravity, backed by your Librarian MCP server: 8 MCP tools, three slash-command skills, session-start awareness and journal injection, and automatic transcript capture.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Jim Sangwine",
+    "url": "https://github.com/code-ministry-ltd/the-librarian"
+  },
+  "homepage": "https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity",
+  "repository": "https://github.com/code-ministry-ltd/the-librarian"
+}

@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "librarian": {
+      "url": "${LIBRARIAN_MCP_URL}",
+      "headers": {
+        "Authorization": "Bearer ${LIBRARIAN_AGENT_TOKEN}"
+      },
+      "variables": [
+        {
+          "name": "LIBRARIAN_MCP_URL",
+          "description": "Your Librarian Streamable HTTP MCP endpoint URL (for example https://librarian.example.com/mcp)",
+          "required": true
+        },
+        {
+          "name": "LIBRARIAN_AGENT_TOKEN",
+          "description": "Your Librarian agent bearer token (sent in the Authorization header only)",
+          "sensitive": true,
+          "required": true
+        }
+      ]
+    }
+  }
+}
