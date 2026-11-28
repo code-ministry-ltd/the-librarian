@@ -16,4 +16,6 @@ export const HARNESS_CLI: Record<HarnessId, string | null> = {
   hermes: null,
   pi: "pi",
   antigravity: "agy",
+  aeven: "avn",
+  "deepseek-harness": "dsh",
 };

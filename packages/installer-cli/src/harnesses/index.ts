@@ -8,6 +8,7 @@
 import { antigravity } from "./antigravity.js";
 import { claude } from "./claude.js";
 import { codex } from "./codex.js";
+import { aeven, deepseekHarness } from "./cordis.js";
 import { hermes } from "./hermes.js";
 import { opencode } from "./opencode.js";
 import { pi } from "./pi.js";
@@ -21,6 +22,8 @@ export const registry: Record<HarnessId, HarnessModule> = {
   hermes,
   pi,
   antigravity,
+  aeven,
+  "deepseek-harness": deepseekHarness,
 };
 
 /** The harness ids in canonical display order. */
@@ -31,6 +34,8 @@ export const HARNESS_IDS: readonly HarnessId[] = [
   "hermes",
   "pi",
   "antigravity",
+  "aeven",
+  "deepseek-harness",
 ];
 
 /** All harness modules in canonical display order. */
