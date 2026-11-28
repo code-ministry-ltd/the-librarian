@@ -17,7 +17,7 @@ The bump-size rule and full per-PR mechanics are in
 ## One repo, one version
 
 Since the rethink (D14, [`docs/adr/0007-the-rethink.md`](./adr/0007-the-rethink.md))
-everything lives in this monorepo — server, dashboard, CLI, and all five
+everything lives in this monorepo — server, dashboard, CLI, and all six
 harness surfaces under `integrations/`. The old five-plugin-repo family and
 its coordinated cross-repo release dance are gone; the external repos
 (`the-librarian-{claude,codex,opencode,hermes}-plugin`,
@@ -138,6 +138,11 @@ is a clean no-op.
   1. Run `agy plugin validate --strict integrations/antigravity` and confirm 0 errors and 0 warnings.
   2. Confirm `integrations/antigravity/plugin.json` version matches root `package.json`, `assets/logo.svg` is present, and `README.md` is current.
   3. Submit the repository subfolder URL (`https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`) via Google's official Antigravity Marketplace submission workflow (`https://antigravity.google/docs/plugins`).
+- **Telemetry worker (`services/telemetry-worker`)** — deployed manually with
+  `wrangler deploy` from `services/telemetry-worker/` (not automated by
+  `release.yml`). Whenever a new harness is added to `HARNESSES`, deploy the
+  updated worker **before or alongside** releasing the server so pings carrying
+  the new harness are accepted instead of rejected with HTTP 400.
 - **Breaking MCP changes** — name the change explicitly in the CHANGELOG
   (`### Removed` / `### Changed`) and state what un-updated clients will see
   (retired verbs return tool-not-found; the adapters fail soft).
@@ -146,7 +151,8 @@ is a clean no-op.
 
 - [ ] In your feature PR, bump the root `package.json` — PATCH / MINOR / MAJOR
 - [ ] Add `## [X.Y.Z] — YYYY-MM-DD` at the top of `CHANGELOG.md` + its `[X.Y.Z]:` compare-link (no `[Unreleased]`)
-- [ ] Touched `integrations/claude` or `integrations/pi`? Bump their version fields in the same PR
+- [ ] Touched `integrations/claude`, `integrations/pi`, or `integrations/antigravity`? Bump their version fields in the same PR (or run `pnpm sync:versions`)
+- [ ] Added a harness to `services/telemetry-worker/src/ping.ts`? Redeploy `services/telemetry-worker` via `wrangler deploy` before/alongside merge
 - [ ] `node scripts/check-release.mjs` passes locally (also enforced by the **release-guard** CI job)
 - [ ] CI green → merge. `release.yml` tags, verifies the image, then publishes the GitHub release automatically
 - [ ] Verify the release digest receipt matches `vX.Y.Z` and `latest`

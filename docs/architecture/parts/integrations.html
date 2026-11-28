@@ -139,14 +139,15 @@
 
       <h2>Session start teaches the agent; a guard stops a competing memory</h2>
       <p>
-        In Claude Code, <code>SessionStart</code> prints an awareness banner and injects the recent
-        journal, and it fires again after a compaction. A <code>PreToolUse</code> guard blocks
-        writes to Claude's native memory store and tells the agent to use <code>remember</code>. The
-        guard allows the write on any error of its own.
+        In Claude Code and Google Antigravity, <code>SessionStart</code> emits an awareness banner
+        and injects the recent journal (re-firing after compaction in Claude Code). In Claude Code,
+        a <code>PreToolUse</code> guard also blocks writes to Claude's native memory store and tells
+        the agent to use <code>remember</code>, allowing the write on any error of its own.
       </p>
       <p class="note">
         Source: <code>integrations/claude/scripts/on-session-start.mjs</code>,
-        <code>on-session-start-journal.mjs</code>, <code>block-memory-write.mjs</code>.
+        <code>on-session-start-journal.mjs</code>, <code>block-memory-write.mjs</code>,
+        <code>integrations/antigravity/scripts/on-session-start.mjs</code>.
       </p>
 
       <h2>Private mode is enforced twice</h2>
@@ -160,9 +161,9 @@
 
       <h2>Known limits</h2>
       <p class="note">
-        Live capture has been confirmed end to end only for Claude Code; live checks for the other
-        harnesses are still on the maintainer's TODO. Transcripts exclude tool output, thinking and
-        subagents for the Claude adapter.
+        Live capture has been confirmed end to end for Claude Code and against a live local server
+        for Google Antigravity; live checks for Codex, OpenCode, and Pi are still pending.
+        Transcripts exclude tool output, thinking, and subagents.
       </p>
     </main>
 
@@ -171,8 +172,8 @@
       <div id="why-body"></div>
     </dialog>
 
-    <footer data-commit="50ccd711">
-      Describes commit 50ccd711 · 2026-11-08. Not yet checked by someone who knows this system.
+    <footer data-commit="1.52.0">
+      Updated for 1.52.0 · 2026-11-28 (Google Antigravity integration added).
     </footer>
     <script src="../site.js"></script>
   </body>

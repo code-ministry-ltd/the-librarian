@@ -6,9 +6,9 @@ your AI agents** (installs/updates the integration for each harness, across all
 your machines) and **self-hosts the server** they talk to (`server up` /
 `update`). Think of it as the package manager for your Librarian setup: one tool
 you keep, driving each harness's **native** install path rather than hand-editing
-five config formats.
+six config formats.
 
-Harnesses it manages: **Claude Code, Codex, OpenCode, Hermes, Pi.** For the
+Harnesses it manages: **Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity.** For the
 server side, see [Self-host the server](#self-host-the-server).
 
 ## Install
@@ -58,7 +58,7 @@ librarian server down|status|logs  Stop / inspect / tail the running server
 
 Useful flags: `--mcp-url <url>`, `--token <token>` (never printed),
 `--shell <bash|zsh|fish>` to override shell detection, `-h/--help`,
-`-v/--version`. Harness ids: `claude`, `codex`, `opencode`, `hermes`, `pi`. A
+`-v/--version`. Harness ids: `claude`, `codex`, `opencode`, `hermes`, `pi`, `antigravity`. A
 harness whose CLI isn't installed is reported `not-detected` and skipped — not
 an error.
 

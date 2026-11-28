@@ -23,7 +23,9 @@ changes from this point forward are catalogued here.
   submission.
 - **`@the-librarian/cli` and telemetry support for Google Antigravity.** `librarian install`,
   `update`, `uninstall`, `status`, `doctor`, and `librarian import` now cover `antigravity`, and
-  the server and telemetry worker recognise `"antigravity"` as a known harness family.
+  the server and telemetry worker recognise `"antigravity"` as a known harness family. (Maintainer
+  note: redeploy `services/telemetry-worker` via `wrangler deploy` before/alongside release so
+  live pings containing `"antigravity"` are accepted.)
 
 ## [1.51.1] — 2026-11-08
 
