@@ -159,7 +159,7 @@ function bucket(count: number): TelemetryPayload["memories"] {
 }
 
 /**
- * Harness families that have written memories, from the memories' agent names. Only the five
+ * Harness families that have written memories, from the memories' agent names. Only the six
  * known families are reported; any other name (which an operator may have chosen themselves) is
  * dropped, never sent.
  */

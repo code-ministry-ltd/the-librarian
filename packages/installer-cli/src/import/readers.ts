@@ -456,18 +456,66 @@ export async function readHermes(home: string, env: Env = {}): Promise<ReadResul
 }
 
 // ── Google Antigravity: ~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/<id> ──
+//
+// Platform notes:
+//   - Prefers `transcript_full.jsonl` over `transcript.jsonl` because Antigravity
+//     middle-truncates `content` >4 KiB in `transcript.jsonl`. Any remaining
+//     `USER_INPUT` / `PLANNER_RESPONSE` entry with `"content"` in `truncated_fields`
+//     fails closed by injecting `[librarian:private=on]` so an elided private toggle
+//     can never leak subsequent turns.
+//   - Antigravity stores subagents in sibling `brain/<uuid>/` directories whose
+//     initial prompt is `source: "SYSTEM", type: "SYSTEM_MESSAGE"` (no `USER_EXPLICIT`
+//     `USER_INPUT`), so `finish()` drops them cleanly.
+//   - Antigravity does not persist workspace `cwd` inside `transcript.jsonl`, so
+//     imported Antigravity conversations carry no `project` label (unlike live `Stop`
+//     capture, which receives `cwd` on the hook payload).
 
 const ANTIGRAVITY_PRODUCTS = ["antigravity-cli", "antigravity", "antigravity-ide"] as const;
 
 function unwrapAntigravityUserText(raw: string): string {
-  let cleaned = raw
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("<USER_REQUEST>")) {
+    const endIdx = trimmed.lastIndexOf("</USER_REQUEST>");
+    if (endIdx !== -1) {
+      return trimmed.slice("<USER_REQUEST>".length, endIdx).trim();
+    }
+  }
+  return trimmed
     .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/g, "")
     .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/g, "")
     .trim();
-  if (cleaned.startsWith("<USER_REQUEST>") && cleaned.endsWith("</USER_REQUEST>")) {
-    cleaned = cleaned.slice("<USER_REQUEST>".length, -"</USER_REQUEST>".length).trim();
+}
+
+function isNonEmptyFile(file: string): boolean {
+  try {
+    const stat = fs.statSync(file);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
   }
-  return cleaned;
+}
+
+function findAntigravityTranscript(convDir: string): string | null {
+  const candidates = [
+    path.join(convDir, ".system_generated", "logs", "transcript_full.jsonl"),
+    path.join(convDir, ".system_generated", "logs", "transcript.jsonl"),
+    path.join(convDir, "transcript_full.jsonl"),
+    path.join(convDir, "transcript.jsonl"),
+  ];
+  for (const candidate of candidates) {
+    if (isNonEmptyFile(candidate)) return candidate;
+  }
+  // If a candidate exists as a file but stat/read fails later, return it so problems[] reports it.
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        return candidate;
+      }
+    }
+  }
+  return null;
 }
 
 export function readAntigravity(home: string): ReadResult {
@@ -492,29 +540,34 @@ export function readAntigravity(home: string): ReadResult {
       if (!dirent.isDirectory()) continue;
       const convId = dirent.name;
       if (seen.has(convId)) continue;
-      const convDir = path.join(root, convId);
-      const nested = path.join(convDir, ".system_generated", "logs", "transcript.jsonl");
-      const direct = path.join(convDir, "transcript.jsonl");
-      const file = fs.existsSync(nested) ? nested : fs.existsSync(direct) ? direct : null;
+      const file = findAntigravityTranscript(path.join(root, convId));
       if (!file) continue;
-      seen.add(convId);
 
       try {
         const turns: Turn[] = [];
         for (const raw of jsonLines(file)) {
           if (!isRecord(raw)) continue;
+          if (typeof raw.status === "string" && raw.status !== "DONE") continue;
+          const isUser = raw.source === "USER_EXPLICIT" && raw.type === "USER_INPUT";
+          const isAssistant = raw.source === "MODEL" && raw.type === "PLANNER_RESPONSE";
+          if (!isUser && !isAssistant) continue;
           const ts = toIso(raw.created_at);
-          if (!ts || typeof raw.content !== "string") continue;
-          if (raw.source === "USER_EXPLICIT" && raw.type === "USER_INPUT") {
-            const text = unwrapAntigravityUserText(raw.content);
-            if (text) turns.push({ role: "user", text, ts });
-          } else if (raw.source === "MODEL" && raw.type === "PLANNER_RESPONSE") {
-            const text = raw.content.trim();
-            if (text) turns.push({ role: "assistant", text, ts });
+          if (!ts) continue;
+
+          if (Array.isArray(raw.truncated_fields) && raw.truncated_fields.includes("content")) {
+            // Fail closed: elided middle bytes could contain `[librarian:private=on]`.
+            turns.push({ role: isUser ? "user" : "assistant", text: PRIVATE_ON, ts });
+            continue;
           }
+          if (typeof raw.content !== "string") continue;
+          const text = isUser ? unwrapAntigravityUserText(raw.content) : raw.content.trim();
+          if (text) turns.push({ role: isUser ? "user" : "assistant", text, ts });
         }
         const c = finish("antigravity", convId, turns, undefined);
-        if (c) conversations.push(c);
+        if (c) {
+          seen.add(convId);
+          conversations.push(c);
+        }
       } catch (error) {
         problems.push(`${file}: ${(error as Error).message}`);
       }

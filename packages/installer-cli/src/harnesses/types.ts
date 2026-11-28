@@ -1,9 +1,9 @@
 // The harness-module contract.
 //
-// Every harness (claude, codex, opencode, hermes, pi) is a module that
-// implements this interface. The installer CLI is a thin orchestrator: it
+// Every harness (claude, codex, opencode, hermes, pi, antigravity) is a module
+// that implements this interface. The installer CLI is a thin orchestrator: it
 // drives each harness's *native* install path rather than hand-editing
-// five config formats. The real per-harness logic lands in a later wave;
+// per-harness config formats. The real per-harness logic lands in a later wave;
 // this file is the stable contract the stubs (and that wave) implement
 // against.
 

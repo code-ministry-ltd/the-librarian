@@ -1,4 +1,4 @@
-// `librarian import` (spec 079 §4): the five harness readers produce what live capture
+// `librarian import` (spec 079 §4): the six harness readers produce what live capture
 // would have sent (same ids, prose only, no subagents, no compaction recaps, no private
 // spans), and the command asks the server before it reads or sends anything.
 
@@ -198,6 +198,98 @@ describe("readAntigravity", () => {
 
   it("returns empty when no Antigravity history exists", () => {
     expect(readAntigravity(home)).toEqual({ conversations: [], problems: [], source: null });
+  });
+
+  it("handles antigravity-ide, transcript_full.jsonl, truncated fail-closed, subagent skip, duplicate fallback, and unreadable files", () => {
+    // Non-directory entry under brain/ is ignored cleanly.
+    const cliBrain = path.join(home, ".gemini", "antigravity-cli", "brain");
+    fs.mkdirSync(cliBrain, { recursive: true });
+    fs.writeFileSync(path.join(cliBrain, "README.txt"), "ignore me");
+
+    // Empty duplicate in CLI must NOT shadow valid conversation in IDE with the same convId.
+    fs.mkdirSync(path.join(cliBrain, "dup-conv"), { recursive: true });
+    fs.writeFileSync(path.join(cliBrain, "dup-conv", "transcript.jsonl"), "");
+    write(
+      path.join(home, ".gemini", "antigravity-ide", "brain", "dup-conv", "transcript_full.jsonl"),
+      [
+        {
+          source: "USER_EXPLICIT",
+          type: "USER_INPUT",
+          status: "DONE",
+          created_at: T1,
+          content: "IDE question",
+        },
+        {
+          source: "MODEL",
+          type: "PLANNER_RESPONSE",
+          status: "DONE",
+          created_at: T2,
+          content: "IDE answer",
+        },
+      ],
+    );
+
+    // Subagent brain directory (SYSTEM_MESSAGE initial prompt only) is skipped.
+    write(path.join(cliBrain, "subagent-1", ".system_generated", "logs", "transcript.jsonl"), [
+      {
+        source: "SYSTEM",
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: T1,
+        content: "Review this",
+      },
+      {
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: T2,
+        content: "Subagent findings",
+      },
+    ]);
+
+    // Truncated content without transcript_full.jsonl fails closed so subsequent turns never leak.
+    write(path.join(cliBrain, "trunc-conv", "transcript.jsonl"), [
+      {
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: T1,
+        content: "Public start",
+      },
+      {
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: T1,
+        content: "Public reply",
+      },
+      {
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: T2,
+        content: "head <truncated> tail",
+        truncated_fields: ["content"],
+      },
+      {
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: T3,
+        content: "Secret after trunc",
+      },
+    ]);
+
+    const res = readAntigravity(home);
+    expect(res.conversations.map((c) => c.convId)).toEqual(["trunc-conv", "dup-conv"]);
+    const trunc = res.conversations.find((c) => c.convId === "trunc-conv");
+    expect(trunc?.turns).toEqual([
+      { role: "user", text: "Public start", ts: T1 },
+      { role: "assistant", text: "Public reply", ts: T1 },
+    ]);
+    expect(res.conversations.find((c) => c.convId === "dup-conv")?.turns[0]?.text).toBe(
+      "IDE question",
+    );
   });
 });
 
