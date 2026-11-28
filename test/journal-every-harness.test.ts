@@ -21,6 +21,7 @@ import { cleanupTempDir, makeTempDir, startHttpServer } from "./helpers.js";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INTEGRATIONS = path.join(REPO_ROOT, "integrations");
 const CLAUDE_LIB = path.join(INTEGRATIONS, "claude", "scripts", "lib", "journal.mjs");
+const ANTIGRAVITY_LIB = path.join(INTEGRATIONS, "antigravity", "scripts", "lib", "journal.mjs");
 const CODEX_SCRIPTS = path.join(INTEGRATIONS, "codex", "scripts");
 const CODEX_LIB = path.join(CODEX_SCRIPTS, "lib", "journal.mjs");
 const OPENCODE_LIB_DIR = path.join(INTEGRATIONS, "opencode", "plugin", "lib");
@@ -67,9 +68,9 @@ afterEach(() => {
 });
 
 describe("the shared journal lib", () => {
-  it("ships byte-identical copies in the Codex and OpenCode integrations", () => {
+  it("ships byte-identical copies in the Antigravity, Codex and OpenCode integrations", () => {
     const source = fs.readFileSync(CLAUDE_LIB, "utf8");
-    for (const copy of [CODEX_LIB, OPENCODE_LIB]) {
+    for (const copy of [ANTIGRAVITY_LIB, CODEX_LIB, OPENCODE_LIB]) {
       expect(
         fs.readFileSync(copy, "utf8"),
         `${path.relative(REPO_ROOT, copy)} has drifted from the Claude lib — copy it over again`,

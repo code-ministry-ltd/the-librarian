@@ -1,0 +1,23 @@
+{
+  "librarian": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/on-session-start.mjs",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "node ./scripts/on-session-start-journal.mjs",
+        "timeout": 10
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/on-stop.mjs",
+        "timeout": 30
+      }
+    ]
+  }
+}
