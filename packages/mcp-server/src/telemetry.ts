@@ -38,7 +38,16 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 const REQUEST_TIMEOUT_MS = 5_000;
 
-const HARNESS_FAMILIES = ["claude", "codex", "opencode", "hermes", "pi", "antigravity"] as const;
+const HARNESS_FAMILIES = [
+  "claude",
+  "codex",
+  "opencode",
+  "hermes",
+  "pi",
+  "antigravity",
+  "aeven",
+  "deepseek-harness",
+] as const;
 export type HarnessFamily = (typeof HARNESS_FAMILIES)[number];
 
 export interface TelemetryPayload {
@@ -159,7 +168,7 @@ function bucket(count: number): TelemetryPayload["memories"] {
 }
 
 /**
- * Harness families that have written memories, from the memories' agent names. Only the six
+ * Harness families that have written memories, from the memories' agent names. Only the eight
  * known families are reported; any other name (which an operator may have chosen themselves) is
  * dropped, never sent.
  */

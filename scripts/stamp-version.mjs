@@ -48,6 +48,7 @@ export function stampPackageJson(raw, rootVersion) {
 export const EXTRA_MANIFESTS = [
   "integrations/pi/package.json",
   "integrations/antigravity/plugin.json",
+  "integrations/cordis/package.json",
 ];
 
 /**

@@ -37,9 +37,12 @@ describe("parsePing", () => {
     expect(parsePing(valid)).toEqual(valid);
   });
 
-  it("accepts antigravity as a known harness", () => {
-    const withAgy = { ...valid, harnesses: ["claude", "antigravity"] };
-    expect(parsePing(withAgy)).toEqual(withAgy);
+  it("accepts antigravity, aeven, and deepseek-harness as known harnesses", () => {
+    const withNew = {
+      ...valid,
+      harnesses: ["claude", "antigravity", "aeven", "deepseek-harness"],
+    };
+    expect(parsePing(withNew)).toEqual(withNew);
   });
 
   it.each([

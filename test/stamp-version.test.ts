@@ -37,9 +37,10 @@ describe("stampPackageJson", () => {
 });
 
 describe("stampAll — also syncs public integration manifests", () => {
-  it("includes the Pi extension and Antigravity plugin in EXTRA_MANIFESTS", () => {
+  it("includes the Pi extension, Antigravity plugin, and Cordis plugin in EXTRA_MANIFESTS", () => {
     expect(EXTRA_MANIFESTS).toContain("integrations/pi/package.json");
     expect(EXTRA_MANIFESTS).toContain("integrations/antigravity/plugin.json");
+    expect(EXTRA_MANIFESTS).toContain("integrations/cordis/package.json");
   });
 
   it("stamps a public integration manifest (the Pi extension) to the root version", () => {

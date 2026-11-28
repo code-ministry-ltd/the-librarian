@@ -113,10 +113,21 @@ describe("the payload", () => {
         "hermes",
         "pi",
         "antigravity-cli",
+        "aeven",
+        "deepseek-harness",
         "jims-secret-bot",
         7,
       ]),
-    ).toEqual(["claude", "codex", "opencode", "hermes", "pi", "antigravity"]);
+    ).toEqual([
+      "claude",
+      "codex",
+      "opencode",
+      "hermes",
+      "pi",
+      "antigravity",
+      "aeven",
+      "deepseek-harness",
+    ]);
     expect(harnessFamilies(["pipeline", "api-client"])).toEqual([]);
   });
 });
