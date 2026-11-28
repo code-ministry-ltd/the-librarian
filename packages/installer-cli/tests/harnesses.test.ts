@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, allHarnesses, isHarnessId, registry } from "../src/harnesses/index.js";
 
 describe("harness registry", () => {
-  it("lists exactly the six spec'd harness ids", () => {
+  it("lists exactly the eight spec'd harness ids", () => {
     expect([...HARNESS_IDS]).toEqual([
       "claude",
       "codex",
@@ -10,6 +10,8 @@ describe("harness registry", () => {
       "hermes",
       "pi",
       "antigravity",
+      "aeven",
+      "deepseek-harness",
     ]);
   });
 
