@@ -80,16 +80,30 @@ describe("antigravity hooks.json and fail-soft entry contracts", () => {
     expect(parsed.librarian.Stop[0].command).toContain("./scripts/on-stop.mjs");
   });
 
-  it("on-stop.mjs emits {} and exits 0 on malformed stdin or unreachable server", async () => {
+  it('on-stop.mjs emits {"decision":"allow"} and exits 0 on malformed stdin or unreachable server', async () => {
     const bad = await runEntry(ON_STOP, { stdin: "{not json" });
     expect(bad.code).toBe(0);
     expect(bad.stderr).toBe("");
-    expect(JSON.parse(bad.stdout)).toEqual({});
+    expect(JSON.parse(bad.stdout)).toEqual({ decision: "allow" });
+
+    // Create a real transcript so postDelta actually attempts the unreachable endpoint.
+    const transcriptFile = path.join(tmp, "real-transcript.jsonl");
+    fs.writeFileSync(
+      transcriptFile,
+      `${JSON.stringify({
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        status: "DONE",
+        created_at: "2026-11-28T20:45:00Z",
+        content: "<USER_REQUEST>\nTest unreachable server.\n</USER_REQUEST>",
+      })}\n`,
+      "utf8",
+    );
 
     const unreachable = await runEntry(ON_STOP, {
       stdin: JSON.stringify({
         conversationId: "conv-unreachable",
-        transcriptPath: path.join(tmp, "missing.jsonl"),
+        transcriptPath: transcriptFile,
         cwd: tmp,
         hookEventName: "Stop",
       }),
@@ -100,7 +114,11 @@ describe("antigravity hooks.json and fail-soft entry contracts", () => {
     });
     expect(unreachable.code).toBe(0);
     expect(unreachable.stderr).toBe("");
-    expect(JSON.parse(unreachable.stdout)).toEqual({});
+    expect(JSON.parse(unreachable.stdout)).toEqual({ decision: "allow" });
+    const log = fs.readFileSync(path.join(tmp, "plugin-data", "capture.log"), "utf8");
+    expect(log).toContain("ship failed");
+    expect(log).not.toContain(TEST_TOKEN);
+    expect(log).not.toContain("Test unreachable server.");
   });
 
   it("on-stop.mjs does not hang if stdin stays open", async () => {
@@ -128,7 +146,7 @@ describe("antigravity hooks.json and fail-soft entry contracts", () => {
       // Deliberately do NOT end child.stdin
     });
     expect(res.code).toBe(0);
-    expect(JSON.parse(res.stdout)).toEqual({});
+    expect(JSON.parse(res.stdout)).toEqual({ decision: "allow" });
     expect(Date.now() - start).toBeLessThan(6_000);
   });
 });
@@ -218,7 +236,7 @@ describe("antigravity hooks end-to-end against a live local Librarian server", (
       });
       expect(stopRes.code).toBe(0);
       expect(stopRes.stderr).toBe("");
-      expect(JSON.parse(stopRes.stdout)).toEqual({});
+      expect(JSON.parse(stopRes.stdout)).toEqual({ decision: "allow" });
 
       // Verify the live server buffered the delta under harness "antigravity" + project "demo-repo"
       const harnessMarker = JSON.parse(
