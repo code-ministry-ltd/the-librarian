@@ -26,8 +26,8 @@ gives it history; nothing is locked in a database.
 Practically, that makes it a portable **memory + handoff layer for AI agents**:
 served to any harness over MCP as **8 verbs**, taught to agents by one ≤2KB
 **primer**, with an explicit **cross-harness handoff surface** so work started
-in one harness (Claude Code, Codex, Hermes, OpenCode, Pi) can be packaged into a
-single document and picked up cleanly in another.
+in one harness (Claude Code, Codex, Hermes, OpenCode, Pi, Google Antigravity)
+can be packaged into a single document and picked up cleanly in another.
 
 It runs as a small self-hosted server, reachable locally or over the network.
 
@@ -82,9 +82,9 @@ for the two-command lifecycle.
 
 Once your server is running, the `librarian` CLI wires The Librarian into your
 harnesses and keeps them up to date — the package-manager-style tool you keep.
-It covers all five harnesses (Claude Code, Codex, OpenCode, Hermes, Pi), drives
-each one's native install path, and wires automatic capture where supported. Any
-harness already has Node, so one command does it:
+It covers all six harnesses (Claude Code, Codex, OpenCode, Hermes, Pi, Google
+Antigravity), drives each one's native install path, and wires automatic capture
+where supported. Any harness already has Node, so one command does it:
 
 ```sh
 npx @the-librarian/cli install      # wire your harnesses; prompts for the MCP URL + token
@@ -96,7 +96,7 @@ npx @the-librarian/cli update       # later: bring every installed integration u
 
 Already have months of agent conversations on disk? `librarian import` sends the
 ones from before you set up The Librarian through memory intake and the journal.
-It covers all five harnesses, never imports a conversation twice, and stays within
+It covers all six harnesses, never imports a conversation twice, and stays within
 limits you set on the dashboard. See
 [Import past conversations](apps/docs/src/content/docs/guides/importing-conversations.md).
 
@@ -105,22 +105,22 @@ full command reference and what it writes to your environment.
 
 ## Harness integrations
 
-`librarian install` above wires all five for you; this section is the manual
+`librarian install` above wires all six for you; this section is the manual
 reference for each. Run the server, then add one config block per harness. Claude
-Code, Codex, and OpenCode need **no plugin code at all** — the MCP config (plus,
-for OpenCode, one `instructions` line pointing at the server's `GET /primer.md`)
-is a full integration. Hermes and Pi get thin in-tree adapters. Each harness's
-exact config and install steps live in its README:
+Code, Codex, OpenCode, and Google Antigravity speak MCP natively; Hermes and Pi
+get thin in-tree adapters. Each harness's exact config and install steps live in
+its README:
 
 | Harness | Integration | Shape |
 |---|---|---|
-| Claude Code | [`integrations/claude`](./integrations/claude) | MCP config; optional plugin adds 4 slash commands |
-| Codex | [`integrations/codex`](./integrations/codex) | MCP config block in `~/.codex/config.toml` — no code |
-| OpenCode | [`integrations/opencode`](./integrations/opencode) | MCP config + one remote-URL `instructions` line — no code |
+| Claude Code | [`integrations/claude`](./integrations/claude) | MCP config; optional plugin adds 3 slash commands + capture hooks |
+| Codex | [`integrations/codex`](./integrations/codex) | MCP config block in `~/.codex/config.toml` + capture hooks |
+| OpenCode | [`integrations/opencode`](./integrations/opencode) | MCP config + one remote-URL `instructions` line + capture plugin |
 | Hermes | [`integrations/hermes`](./integrations/hermes) | Python MemoryProvider (stdlib-only) proxying the 8 verbs |
 | Pi | [`integrations/pi`](./integrations/pi) | Pi extension: primer hook + 8 native tool proxies |
+| Google Antigravity | [`integrations/antigravity`](./integrations/antigravity) | Native Antigravity plugin: Streamable HTTP MCP, 3 slash-command skills, `SessionStart` banner/journal, and `Stop` auto-capture |
 
-All five teach the model the same protocols: the primer rides each harness's
+All six teach the model the same protocols: the primer rides each harness's
 thinnest native channel (MCP `instructions` where honored, a one-hook adapter
 where not), and the 8 tools carry protocol-bearing descriptions that render in
 every harness.

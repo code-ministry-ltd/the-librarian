@@ -9,6 +9,22 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.52.0] — 2026-11-28
+
+### Added
+
+- **Google Antigravity plugin (`integrations/antigravity/`).** Native Streamable HTTP MCP config
+  with declared credential variables (`LIBRARIAN_MCP_URL`, sensitive `LIBRARIAN_AGENT_TOKEN`),
+  SVG logo, three slash-command skills (`/handoff`, `/takeover`, `/toggle-private`), fail-soft
+  `SessionStart` awareness banner and recent journal injection (`injectSteps`, 9,500-char cap),
+  and `Stop` automatic transcript capture (unwrapping `<USER_REQUEST>` prose, dropping metadata,
+  `thinking`, `tool_calls`, and forward-only `[librarian:private=on|off]` spans). Passes
+  `agy plugin validate --strict` with zero warnings and is ready for Antigravity Marketplace
+  submission.
+- **`@the-librarian/cli` and telemetry support for Google Antigravity.** `librarian install`,
+  `update`, `uninstall`, `status`, `doctor`, and `librarian import` now cover `antigravity`, and
+  the server and telemetry worker recognise `"antigravity"` as a known harness family.
+
 ## [1.51.1] — 2026-11-08
 
 ### Added
@@ -5600,6 +5616,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.52.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.1...v1.52.0
 [1.51.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.0...v1.51.1
 [1.51.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.50.2...v1.51.0
 [1.50.2]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.50.1...v1.50.2
