@@ -2,8 +2,15 @@ import { describe, expect, it } from "vitest";
 import { HARNESS_IDS, allHarnesses, isHarnessId, registry } from "../src/harnesses/index.js";
 
 describe("harness registry", () => {
-  it("lists exactly the five spec'd harness ids", () => {
-    expect([...HARNESS_IDS]).toEqual(["claude", "codex", "opencode", "hermes", "pi"]);
+  it("lists exactly the six spec'd harness ids", () => {
+    expect([...HARNESS_IDS]).toEqual([
+      "claude",
+      "codex",
+      "opencode",
+      "hermes",
+      "pi",
+      "antigravity",
+    ]);
   });
 
   it("registry keys match the id field of each module", () => {
