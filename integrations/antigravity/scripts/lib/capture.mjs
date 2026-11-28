@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { cursorPath, pruneOldCursors, readCursor, writeCursor } from "./cursor.mjs";
+import { deriveProject, serverSupportsJournal } from "./journal.mjs";
 import { deriveTranscriptUrl, postDelta } from "./post.mjs";
 import {
   buildPayload,
@@ -176,7 +177,11 @@ export async function runCapture(hook, env, deps = {}) {
     }
 
     const seq = prior.seq + 1;
-    const project = deps.resolveProject ? deps.resolveProject(dataDir, h.cwd) : null;
+    const project = deps.resolveProject
+      ? deps.resolveProject(dataDir, h.cwd)
+      : serverSupportsJournal(dataDir)
+        ? deriveProject(h.cwd)
+        : null;
     const payload = buildPayload({ conversationId, seq, turns: kept, ended, project });
 
     let ack;
