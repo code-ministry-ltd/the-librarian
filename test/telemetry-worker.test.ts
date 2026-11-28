@@ -37,6 +37,11 @@ describe("parsePing", () => {
     expect(parsePing(valid)).toEqual(valid);
   });
 
+  it("accepts antigravity as a known harness", () => {
+    const withAgy = { ...valid, harnesses: ["claude", "antigravity"] };
+    expect(parsePing(withAgy)).toEqual(withAgy);
+  });
+
   it.each([
     ["an extra field", { ...valid, hostname: "box" }],
     ["a missing field", { ...valid, os: undefined }],

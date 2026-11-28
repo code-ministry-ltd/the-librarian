@@ -38,7 +38,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 const REQUEST_TIMEOUT_MS = 5_000;
 
-const HARNESS_FAMILIES = ["claude", "codex", "opencode", "hermes", "pi"] as const;
+const HARNESS_FAMILIES = ["claude", "codex", "opencode", "hermes", "pi", "antigravity"] as const;
 export type HarnessFamily = (typeof HARNESS_FAMILIES)[number];
 
 export interface TelemetryPayload {

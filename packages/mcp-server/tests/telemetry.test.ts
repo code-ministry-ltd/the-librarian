@@ -112,10 +112,11 @@ describe("the payload", () => {
         "opencode",
         "hermes",
         "pi",
+        "antigravity-cli",
         "jims-secret-bot",
         7,
       ]),
-    ).toEqual(["claude", "codex", "opencode", "hermes", "pi"]);
+    ).toEqual(["claude", "codex", "opencode", "hermes", "pi", "antigravity"]);
     expect(harnessFamilies(["pipeline", "api-client"])).toEqual([]);
   });
 });
