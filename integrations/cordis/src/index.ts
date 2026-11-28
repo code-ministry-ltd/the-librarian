@@ -1,0 +1,109 @@
+// Cordis plugin entrypoint for Aeven and DeepSeek Harness.
+//
+// Mounts optionally against whatever Cordis services the active profile provides:
+// - `systemPrompt`: awareness banner, recent journal window, and optional primer
+// - `commands`: `/handoff`, `/takeover`, and `/toggle-private`
+// - `session/event` & `session/disposed`: in-process fail-soft transcript capture
+//
+// The 8 MCP tools are bridged natively by `@aeven/mcp-client` (via
+// `cordis.avn.patch.yml`) or `@deepseek-ai/dsh-mcp-client` (via
+// `cordis.dsh.patch.yml`), keeping zero schema duplication and zero runtime
+// dependencies on harness-specific packages.
+
+import type { Context } from "@deepseek-ai/cordis";
+import { createCaptureController } from "./capture.js";
+import { registerCommands } from "./commands.js";
+import { Config, resolveRuntimeConfig } from "./config.js";
+import { buildPromptState, registerPromptSection, type PromptState } from "./prompt.js";
+import { PrivateModeRegistry } from "./private-mode.js";
+import type {
+  CordisCommandRuntime,
+  CordisSession,
+  CordisSessionEvent,
+  CordisSystemPromptService,
+} from "./types.js";
+
+export {
+  Config,
+  resolveRuntimeConfig,
+  type CordisHarnessId,
+  type RuntimeConfig,
+} from "./config.js";
+export { createCaptureController, deriveProject, extractProse } from "./capture.js";
+export { registerCommands } from "./commands.js";
+export { buildPromptState, FALLBACK_PRIMER, fitJournal, registerPromptSection } from "./prompt.js";
+export {
+  PRIVATE_OFF_MARKER,
+  PRIVATE_ON_MARKER,
+  PrivateModeRegistry,
+  scanPrivateMarker,
+} from "./private-mode.js";
+export type * from "./types.js";
+
+export const name = "the-librarian";
+
+interface CordisDynamicContext {
+  inject(deps: readonly string[], callback: (ctx: Record<string, unknown>) => void): unknown;
+  on(event: string, listener: (...args: unknown[]) => void): () => void;
+  effect(callback: () => () => void): () => void;
+}
+
+export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
+  const parsed = Config(rawConfig);
+  const runtime = resolveRuntimeConfig(parsed);
+  const privateMode = new PrivateModeRegistry();
+  const host = ctx as unknown as CordisDynamicContext;
+
+  let promptState: PromptState = {
+    health: { reachable: false, captureEnabled: false, journalSupported: false },
+    text: "",
+  };
+  let disposed = false;
+
+  if (runtime.configured) {
+    void buildPromptState(runtime)
+      .then((next) => {
+        if (!disposed) promptState = next;
+      })
+      .catch(() => {
+        // Fail-soft: keep empty/degraded state without throwing.
+      });
+  }
+
+  host.inject(["systemPrompt"], (promptCtx) => {
+    const systemPrompt = promptCtx.systemPrompt as CordisSystemPromptService | undefined;
+    if (!systemPrompt || typeof systemPrompt.section !== "function") return;
+    registerPromptSection(systemPrompt, runtime, () => promptState.text);
+  });
+
+  host.inject(["commands"], (commandCtx) => {
+    const commands = commandCtx.commands as CordisCommandRuntime | undefined;
+    if (!commands || typeof commands.register !== "function") return;
+    registerCommands(commands, privateMode);
+  });
+
+  const capture = createCaptureController(
+    runtime,
+    privateMode,
+    () => promptState.health.journalSupported,
+  );
+
+  host.on("session/event", (session, event) => {
+    capture.onSessionEvent(session as CordisSession, event as CordisSessionEvent);
+  });
+
+  host.on("session/disposed", (session) => {
+    capture.onSessionDisposed(session as CordisSession);
+  });
+
+  host.effect(() => () => {
+    disposed = true;
+    capture.dispose();
+  });
+}
+
+export default {
+  name,
+  Config,
+  apply,
+};
