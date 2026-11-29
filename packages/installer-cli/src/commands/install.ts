@@ -204,15 +204,29 @@ async function chooseHarnesses(
     return valid;
   }
 
-  // Default set: harnesses whose CLI is on PATH, plus file-based ones.
+  // Default set: harnesses whose CLI is on PATH, plus file-based / Desktop-capable ones.
   const available: HarnessModule[] = [];
+  const unavailable: string[] = [];
   for (const harness of allHarnesses) {
     const cli = HARNESS_CLI[harness.id];
-    if (cli === null || (await which(cli))) available.push(harness);
+    if (cli === null || (await which(cli))) {
+      available.push(harness);
+    } else {
+      const extra =
+        harness.id === "aeven"
+          ? " — or install @the-librarian/cordis-plugin in Aeven Desktop's Plugins UI"
+          : "";
+      unavailable.push(`${harness.displayName} (\`${cli}\`${extra})`);
+    }
   }
   if (available.length === 0) {
     lines.push("No harness CLIs detected on PATH.");
     return [];
+  }
+  if (unavailable.length > 0) {
+    const note = `Not shown (CLI not on PATH): ${unavailable.join(", ")}`;
+    lines.push(note);
+    if (process.stdout.isTTY) process.stderr.write(`${note}\n`);
   }
 
   const selectedIds = await deps.prompter.selectHarnesses(

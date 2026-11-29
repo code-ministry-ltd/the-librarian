@@ -113,3 +113,11 @@ export function hermesPluginDir(home?: string): string {
 export function hermesConfigPath(home?: string): string {
   return path.join(hermesHomeDir(home), "config.json");
 }
+
+/**
+ * `~/.gemini/config/plugins/the-librarian` — where Antigravity Desktop discovers
+ * global plugins when the `agy` CLI is not installed on PATH.
+ */
+export function antigravityPluginDir(home?: string): string {
+  return path.join(homeDir(home), ".gemini", "config", "plugins", "the-librarian");
+}
