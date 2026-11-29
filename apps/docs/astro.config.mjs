@@ -95,6 +95,8 @@ export default defineConfig({
             { slug: "connect/hermes" },
             { slug: "connect/pi" },
             { slug: "connect/antigravity" },
+            { slug: "connect/aeven" },
+            { slug: "connect/deepseek-harness" },
           ],
         },
         {
