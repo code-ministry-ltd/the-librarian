@@ -137,6 +137,16 @@ the whole monorepo, what publishes where, integration-surface notes)
 is at [`docs/release-runbook.md`](./docs/release-runbook.md). Read
 those before you pick a version.
 
+- **Hermes Plugin Catalog (`NousResearch/hermes-agent/plugin-catalog/librarian.yaml`):**
+  The Hermes plugin code lives only in `integrations/hermes/librarian/`; the
+  catalog entry in `NousResearch/hermes-agent` is a pointer pinned to an exact
+  40-character `main` commit SHA. Do **not** bump it on unrelated releases —
+  only after a change to `integrations/hermes/librarian/` merges to `main`,
+  align `version` in `plugin.yaml` + `__init__.py` and open a follow-up PR to
+  `NousResearch/hermes-agent` bumping `sha` and `version` in
+  `plugin-catalog/librarian.yaml` (validated with `hermes plugins validate`
+  and `scripts/validate_plugin_catalog.py`).
+
 ### Tests are part of the change
 
 Bug fix? Write a regression test first that fails, then make it pass.
