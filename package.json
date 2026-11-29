@@ -1,6 +1,6 @@
 {
   "name": "the-librarian",
-  "version": "1.54.3",
+  "version": "1.54.4",
   "description": "A portable, agent-agnostic memory system for AI agents.",
   "private": true,
   "type": "module",
