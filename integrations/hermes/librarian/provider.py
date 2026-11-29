@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -164,6 +165,48 @@ def _read_secret(name: str, env: Mapping[str, str] | None) -> str | None:
         return get_secret(name)
     except Exception:  # noqa: BLE001 - fail-closed under multiplexing, never fall back to os.environ
         return None
+
+
+def _resolve_cwd() -> str:
+    """Resolve the active conversation's workspace directory.
+
+    Under Hermes Desktop / multi-session gateways, ``os.getcwd()`` is the
+    shared server process directory rather than the active session's workspace,
+    so prefer ``agent.runtime_cwd.resolve_agent_cwd()`` when available.
+    """
+    try:
+        from agent.runtime_cwd import resolve_agent_cwd
+    except ImportError:
+        return os.getcwd()
+    try:
+        cwd = resolve_agent_cwd()
+        return str(cwd) if cwd else os.getcwd()
+    except Exception:  # noqa: BLE001 - fail-soft
+        return os.getcwd()
+
+
+def _read_raw_config(hermes_home: str) -> dict[str, Any]:
+    """Read the non-secret JSON config dict, returning ``{}`` on missing/corrupt files."""
+    path = _config_path(hermes_home)
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return {}
+    return values if isinstance(values, dict) else {}
+
+
+def _validate_endpoint_url(endpoint: str) -> None:
+    """Validate an HTTP(S) Librarian endpoint without embedded credentials."""
+    split = urllib.parse.urlsplit(endpoint)
+    if split.scheme not in ("https", "http") or not split.netloc:
+        raise ValueError(
+            "Librarian MCP endpoint must be an http:// or https:// URL "
+            "(e.g. https://librarian.example.com/mcp)"
+        )
+    if split.username or split.password:
+        raise ValueError(
+            "Librarian endpoint must not embed credentials; set LIBRARIAN_AGENT_TOKEN instead"
+        )
 
 
 def load_config(
@@ -448,11 +491,85 @@ class LibrarianProvider(_Base):
                 self._config = load_config(hermes_home, self._env)
         return self._config is not None
 
+    def unavailable_reason(self) -> str:
+        """User-facing hint for the dashboard / CLI when unconfigured."""
+        if self.is_available():
+            return ""
+        hermes_home = self._resolve_hermes_home()
+        raw = _read_raw_config(hermes_home) if hermes_home else {}
+        has_endpoint = isinstance(raw.get("endpoint"), str) and bool(raw.get("endpoint"))
+        has_token = bool(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env))
+        if not has_endpoint and not has_token:
+            return (
+                "Configure your Librarian /mcp endpoint and set LIBRARIAN_AGENT_TOKEN "
+                "(run `hermes memory setup` or edit provider settings)."
+            )
+        if not has_endpoint:
+            return (
+                "Configure your Librarian /mcp endpoint "
+                "(run `hermes memory setup` or edit provider settings)."
+            )
+        return "Set LIBRARIAN_AGENT_TOKEN in your Hermes profile environment."
+
     def get_config_schema(self) -> list[dict[str, Any]]:
         return config_schema()
 
     def save_config(self, values: dict[str, Any], hermes_home: str) -> None:
         save_config(values, hermes_home)
+
+    def read_config_fields(self, hermes_home: str) -> dict[str, Any]:
+        """Dashboard config panel reader (``storage=STORAGE_PROVIDER``).
+
+        Returns non-secret stored values from ``$HERMES_HOME/librarian-plugin/config.json``.
+        ``LIBRARIAN_AGENT_TOKEN`` is read from the profile env store by Hermes core
+        via ``env_key`` in ``config_schema.py`` and is never returned here.
+        """
+        raw = _read_raw_config(hermes_home)
+        values: dict[str, Any] = {}
+        for key in ("endpoint", "agent_id", "project_key", "timeout_ms"):
+            if key in raw and raw[key] is not None:
+                values[key] = raw[key]
+        return {"values": values, "placeholders": {}}
+
+    def write_config_fields(self, values: dict[str, Any], hermes_home: str) -> None:
+        """Dashboard config panel writer (``storage=STORAGE_PROVIDER``).
+
+        Merges submitted non-secret fields (``None`` clears a key) into
+        ``$HERMES_HOME/librarian-plugin/config.json``. Raises ``ValueError``
+        on invalid values so the dashboard surfaces a 400. Never writes
+        ``token`` to disk — Hermes core persists ``LIBRARIAN_AGENT_TOKEN`` to
+        the profile ``.env`` once this method returns.
+        """
+        merged = _read_raw_config(hermes_home)
+        if "endpoint" in values:
+            endpoint = values["endpoint"]
+            if endpoint is None:
+                merged.pop("endpoint", None)
+            else:
+                if not isinstance(endpoint, str):
+                    raise ValueError("Librarian MCP endpoint must be a string URL")
+                cleaned = endpoint.strip()
+                _validate_endpoint_url(cleaned)
+                merged["endpoint"] = cleaned
+        for key in ("agent_id", "project_key"):
+            if key in values:
+                val = values[key]
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    merged.pop(key, None)
+                else:
+                    merged[key] = str(val).strip()
+        if "timeout_ms" in values:
+            timeout = values["timeout_ms"]
+            if timeout is None:
+                merged.pop("timeout_ms", None)
+            else:
+                if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+                    raise ValueError("timeout_ms must be a positive integer (milliseconds)")
+                timeout_int = int(timeout)
+                if timeout_int <= 0:
+                    raise ValueError("timeout_ms must be greater than 0")
+                merged["timeout_ms"] = timeout_int
+        save_config(merged, hermes_home)
 
     # ---- lifecycle ----
 
@@ -568,7 +685,7 @@ class LibrarianProvider(_Base):
                 self._journal_supported = self._client.journal_supported()
             if not self._journal_supported:
                 return None
-            return _journal.derive_project(os.getcwd())
+            return _journal.derive_project(_resolve_cwd())
         except Exception as err:  # noqa: BLE001 - a label must never cost a capture
             self._log("warn", f"librarian: project label skipped (fail-soft): {err}")
             self._journal_supported = False

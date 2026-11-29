@@ -29,7 +29,7 @@ from typing import Any
 # file clean; at runtime register() always runs inside the package, so the
 # relative imports resolve normally.
 
-__version__ = "1.54.2"
+__version__ = "1.54.3"
 
 __all__ = ["__version__", "register"]
 

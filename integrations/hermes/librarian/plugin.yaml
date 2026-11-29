@@ -6,9 +6,19 @@
 #
 # `hermes plugins install` names the install dir from `name` below, so this
 # lands at ~/.hermes/plugins/librarian/ regardless of where it was copied from.
+manifest_version: 2
 name: librarian
-version: "1.54.2"
+label: The Librarian
+version: "1.54.3"
 requires_hermes: ">=0.21.6"
+author: Code Ministry Ltd
+homepage: https://librarian-docs.codeministry.net/connect/hermes/
+license: Apache-2.0
+tags:
+  - memory
+  - mcp
+  - journal
+  - handoff
 description: Memory Provider backed by The Librarian — the 8-verb surface (recall, remember, flag_memory, store_handoff, list_handoffs, claim_handoff, search_references, journal) plus the operator-editable primer and the recent journal window in the system prompt.
 # kind: standalone is REQUIRED here even though we're a memory provider. Without
 # it, Hermes auto-coerces any user-installed plugin whose __init__.py mentions

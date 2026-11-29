@@ -142,3 +142,86 @@ def test_load_config_fails_closed_when_secret_scope_raises(tmp_path, monkeypatch
     monkeypatch.setitem(sys.modules, "agent.secret_scope", fake_scope)
 
     assert load_config(str(tmp_path)) is None
+
+
+def test_read_and_write_config_fields_round_trip(tmp_path) -> None:
+    """Dashboard STORAGE_PROVIDER hooks merge non-secret fields, clear None keys,
+    and never write token to disk."""
+    p = LibrarianProvider(env={})
+    p.write_config_fields(
+        {
+            "endpoint": "https://librarian.example.com/mcp",
+            "token": "should-never-hit-disk",
+            "agent_id": "hermes-1",
+            "project_key": "proj-a",
+            "timeout_ms": 20000,
+        },
+        str(tmp_path),
+    )
+
+    cfg_path = tmp_path / "librarian-plugin" / "config.json"
+    on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert "token" not in on_disk
+    assert on_disk == {
+        "endpoint": "https://librarian.example.com/mcp",
+        "agent_id": "hermes-1",
+        "project_key": "proj-a",
+        "timeout_ms": 20000,
+    }
+
+    read = p.read_config_fields(str(tmp_path))
+    assert read == {"values": on_disk, "placeholders": {}}
+
+    # Partial update + clearing optional fields with None preserves untouched keys.
+    p.write_config_fields({"agent_id": None, "timeout_ms": None}, str(tmp_path))
+    read_after = p.read_config_fields(str(tmp_path))
+    assert read_after["values"] == {
+        "endpoint": "https://librarian.example.com/mcp",
+        "project_key": "proj-a",
+    }
+
+
+def test_write_config_fields_rejects_invalid_endpoint_and_timeout(tmp_path) -> None:
+    import pytest
+
+    p = LibrarianProvider(env={})
+    with pytest.raises(ValueError, match="http:// or https://"):
+        p.write_config_fields({"endpoint": "ftp://bad.example.com/mcp"}, str(tmp_path))
+    with pytest.raises(ValueError, match="embed credentials"):
+        p.write_config_fields({"endpoint": "https://user:pass@example.com/mcp"}, str(tmp_path))
+    with pytest.raises(ValueError, match="greater than 0"):
+        p.write_config_fields({"timeout_ms": 0}, str(tmp_path))
+
+
+def test_unavailable_reason_explains_missing_config(tmp_path) -> None:
+    assert "endpoint" in LibrarianProvider(env={"HERMES_HOME": str(tmp_path)}).unavailable_reason()
+    assert (
+        "LIBRARIAN_AGENT_TOKEN"
+        in LibrarianProvider(env={"HERMES_HOME": str(tmp_path)}).unavailable_reason()
+    )
+
+    save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
+    missing_tok = LibrarianProvider(env={"HERMES_HOME": str(tmp_path)}).unavailable_reason()
+    assert "LIBRARIAN_AGENT_TOKEN" in missing_tok
+    assert "endpoint" not in missing_tok
+
+    ready = LibrarianProvider(
+        env={"HERMES_HOME": str(tmp_path), "LIBRARIAN_AGENT_TOKEN": "tok"}
+    ).unavailable_reason()
+    assert ready == ""
+
+
+def test_resolve_cwd_prefers_hermes_runtime_cwd(monkeypatch, tmp_path) -> None:
+    import sys
+    import types
+
+    from librarian.provider import _resolve_cwd
+
+    fake_rcwd = types.ModuleType("agent.runtime_cwd")
+    fake_rcwd.resolve_agent_cwd = lambda: str(tmp_path)  # type: ignore[attr-defined]
+    fake_agent = types.ModuleType("agent")
+    fake_agent.runtime_cwd = fake_rcwd  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent", fake_agent)
+    monkeypatch.setitem(sys.modules, "agent.runtime_cwd", fake_rcwd)
+
+    assert _resolve_cwd() == str(tmp_path)

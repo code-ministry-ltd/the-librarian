@@ -9,6 +9,19 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.3] — 2026-11-29
+
+### Added
+
+- **Hermes Manifest v2 & Dashboard Config Panel (`integrations/hermes/librarian/`).**
+  Upgraded `plugin.yaml` to `manifest_version: 2` (`label`, `author`, `homepage`, `license`,
+  `tags`), added `config_schema.py` (`ProviderConfigSchema` with `storage=STORAGE_PROVIDER`)
+  plus `read_config_fields()` / `write_config_fields()` on `LibrarianProvider` so the Hermes
+  web dashboard renders an inline + modal settings panel for The Librarian, added
+  `unavailable_reason()` for clear unconfigured status hints, and switched journal project
+  detection to `agent.runtime_cwd.resolve_agent_cwd()` for multi-session Desktop/gateway
+  workspaces.
+
 ## [1.54.2] — 2026-11-29
 
 ### Changed
@@ -5679,6 +5692,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.3]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.2...v1.54.3
 [1.54.2]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.1...v1.54.2
 [1.54.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.0...v1.54.1
 [1.54.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.53.0...v1.54.0
