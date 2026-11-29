@@ -119,3 +119,21 @@ The suite is network-free (injected transports stand in for the HTTP server)
 and includes a parity test that checks the advertised tool schemas against the
 server's source of truth in `packages/mcp-server/src/mcp/tools/`. CI runs it
 via `.github/workflows/hermes-tests.yml`.
+
+### Updating the Hermes Plugin Catalog
+
+The plugin code lives only in `integrations/hermes/librarian/` here;
+`NousResearch/hermes-agent/plugin-catalog/librarian.yaml` is a pointer file
+pinned to an exact commit SHA on `main`. You do **not** need to update it on
+unrelated monorepo releases — only when `integrations/hermes/librarian/`
+itself changes and you want `hermes plugins install librarian` /
+`hermes plugins update librarian` users to receive the update:
+
+1. Align `version` in `integrations/hermes/librarian/plugin.yaml` and
+   `integrations/hermes/librarian/__init__.py` with the release version and
+   merge your PR to `main`.
+2. Open a PR against `NousResearch/hermes-agent` updating `sha` (the full
+   40-character commit SHA on `main`) and `version` in
+   `plugin-catalog/librarian.yaml` (and `requires_hermes` / `capabilities` if
+   changed). Validate with `scripts/validate_plugin_catalog.py` and
+   `hermes plugins validate` before opening the PR.
