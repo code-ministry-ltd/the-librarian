@@ -31,7 +31,7 @@ def test_load_and_save_round_trip(tmp_path) -> None:
 
 def test_token_is_never_written_to_disk(tmp_path) -> None:
     save_config({"endpoint": "https://e/mcp", "token": "super-secret"}, str(tmp_path))
-    path = tmp_path / "librarian-plugin" / "config.json"
+    path = tmp_path / "librarian" / "config.json"
     on_disk = path.read_text(encoding="utf-8")
     assert "super-secret" not in on_disk
     assert "token" not in json.loads(on_disk)
@@ -39,7 +39,7 @@ def test_token_is_never_written_to_disk(tmp_path) -> None:
 
 def test_config_file_and_dir_permissions_are_tight(tmp_path) -> None:
     save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
-    path = tmp_path / "librarian-plugin" / "config.json"
+    path = tmp_path / "librarian" / "config.json"
     assert oct(os.stat(path).st_mode & 0o777) == "0o600"
     assert oct(os.stat(path.parent).st_mode & 0o777) == "0o700"
 
@@ -55,7 +55,7 @@ def test_load_config_returns_none_when_endpoint_missing(tmp_path) -> None:
 
 
 def test_load_config_returns_none_on_corrupt_json(tmp_path) -> None:
-    path = Path(tmp_path) / "librarian-plugin" / "config.json"
+    path = Path(tmp_path) / "librarian" / "config.json"
     path.parent.mkdir(parents=True)
     path.write_text("{not json", encoding="utf-8")
     assert load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"}) is None
@@ -98,7 +98,7 @@ def test_initialize_wires_client_from_hermes_home_kwarg(tmp_path) -> None:
 
 def test_provider_save_config_delegates(tmp_path) -> None:
     LibrarianProvider(env={}).save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
-    assert (tmp_path / "librarian-plugin" / "config.json").exists()
+    assert (tmp_path / "librarian" / "config.json").exists()
 
 
 def test_load_config_reads_token_from_hermes_secret_scope(tmp_path, monkeypatch) -> None:
@@ -159,7 +159,7 @@ def test_read_and_write_config_fields_round_trip(tmp_path) -> None:
         str(tmp_path),
     )
 
-    cfg_path = tmp_path / "librarian-plugin" / "config.json"
+    cfg_path = tmp_path / "librarian" / "config.json"
     on_disk = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert "token" not in on_disk
     assert on_disk == {
@@ -225,3 +225,45 @@ def test_resolve_cwd_prefers_hermes_runtime_cwd(monkeypatch, tmp_path) -> None:
     monkeypatch.setitem(sys.modules, "agent.runtime_cwd", fake_rcwd)
 
     assert _resolve_cwd() == str(tmp_path)
+
+
+def test_legacy_librarian_plugin_config_is_read_as_fallback_and_migrated_on_save(
+    tmp_path,
+) -> None:
+    """Existing installs with $HERMES_HOME/librarian-plugin/config.json still load
+    cleanly, and saving writes to $HERMES_HOME/librarian/config.json which takes
+    precedence thereafter."""
+    legacy = tmp_path / "librarian-plugin" / "config.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(
+        json.dumps({"endpoint": "https://legacy.example.com/mcp", "agent_id": "old-id"}),
+        encoding="utf-8",
+    )
+
+    cfg = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"})
+    assert cfg is not None
+    assert cfg.endpoint == "https://legacy.example.com/mcp"
+    assert cfg.agent_id == "old-id"
+
+    p = LibrarianProvider(env={})
+    assert p.read_config_fields(str(tmp_path))["values"] == {
+        "endpoint": "https://legacy.example.com/mcp",
+        "agent_id": "old-id",
+    }
+
+    # Saving writes to the canonical $HERMES_HOME/librarian/config.json path,
+    # preserving untouched fields from the legacy file.
+    p.write_config_fields({"project_key": "proj-1"}, str(tmp_path))
+    canonical = tmp_path / "librarian" / "config.json"
+    assert canonical.exists()
+    assert json.loads(canonical.read_text(encoding="utf-8")) == {
+        "endpoint": "https://legacy.example.com/mcp",
+        "agent_id": "old-id",
+        "project_key": "proj-1",
+    }
+
+    # Once canonical exists, it takes precedence over legacy.
+    p.write_config_fields({"endpoint": "https://new.example.com/mcp"}, str(tmp_path))
+    cfg2 = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"})
+    assert cfg2 is not None
+    assert cfg2.endpoint == "https://new.example.com/mcp"

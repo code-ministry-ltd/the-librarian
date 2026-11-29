@@ -87,7 +87,7 @@ hermes plugins enable librarian
 ## Configure
 
 `hermes memory setup` collects (non-secret values land in
-`$HERMES_HOME/librarian-plugin/config.json`, mode 0600):
+`$HERMES_HOME/librarian/config.json`, mode 0600):
 
 | Field | Required | Notes |
 | --- | --- | --- |
