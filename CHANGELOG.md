@@ -9,6 +9,17 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.5] — 2026-11-29
+
+### Fixed
+
+- **Hermes Web Dashboard config sync (`integrations/hermes/librarian/`).**
+  Moved the canonical config file from `$HERMES_HOME/librarian-plugin/config.json`
+  to `$HERMES_HOME/librarian/config.json` (Hermes's standard per-provider store) so
+  both Hermes Desktop and the Hermes Web Dashboard read and write the same settings
+  and report `ready` once configured. Existing `$HERMES_HOME/librarian-plugin/config.json`
+  files continue to load as a read fallback and migrate automatically on the next save.
+
 ## [1.54.4] — 2026-11-29
 
 ### Changed
@@ -5699,6 +5710,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.5]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.4...v1.54.5
 [1.54.4]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.3...v1.54.4
 [1.54.3]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.2...v1.54.3
 [1.54.2]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.1...v1.54.2

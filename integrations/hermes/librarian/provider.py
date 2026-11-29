@@ -78,8 +78,10 @@ _PRUNE_MAX_AGE_S = 7 * 24 * 60 * 60
 
 
 # ---------------------------------------------------------------------------
-# Config — non-secret values in $HERMES_HOME/librarian-plugin/config.json,
-# the bearer token ONLY from the LIBRARIAN_AGENT_TOKEN env var.
+# Config — non-secret values in $HERMES_HOME/librarian/config.json (matching
+# Hermes's standard per-provider store so both Desktop and Web Dashboard see
+# the same file; legacy $HERMES_HOME/librarian-plugin/config.json is still read
+# as a fallback), the bearer token ONLY from LIBRARIAN_AGENT_TOKEN.
 # ---------------------------------------------------------------------------
 
 
@@ -132,6 +134,10 @@ def config_schema() -> list[dict[str, Any]]:
 
 
 def _config_path(hermes_home: str) -> Path:
+    return Path(hermes_home) / _PROVIDER_NAME / _CONFIG_FILENAME
+
+
+def _legacy_config_path(hermes_home: str) -> Path:
     return Path(hermes_home) / "librarian-plugin" / _CONFIG_FILENAME
 
 
@@ -186,8 +192,11 @@ def _resolve_cwd() -> str:
 
 
 def _read_raw_config(hermes_home: str) -> dict[str, Any]:
-    """Read the non-secret JSON config dict, returning ``{}`` on missing/corrupt files."""
-    path = _config_path(hermes_home)
+    """Read the non-secret JSON config dict, falling back to the legacy
+    ``librarian-plugin/config.json`` path when ``librarian/config.json`` does
+    not exist yet. Returns ``{}`` on missing/corrupt files."""
+    primary = _config_path(hermes_home)
+    path = primary if primary.exists() else _legacy_config_path(hermes_home)
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, json.JSONDecodeError, UnicodeDecodeError):
@@ -214,7 +223,8 @@ def load_config(
 ) -> LibrarianConfig | None:
     """Load config (non-secret from hermes_home, token from Hermes secret scope
     or injected env). Returns None if not fully configured."""
-    path = _config_path(hermes_home)
+    primary = _config_path(hermes_home)
+    path = primary if primary.exists() else _legacy_config_path(hermes_home)
     values: dict[str, Any] = {}
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
@@ -520,9 +530,10 @@ class LibrarianProvider(_Base):
     def read_config_fields(self, hermes_home: str) -> dict[str, Any]:
         """Dashboard config panel reader (``storage=STORAGE_PROVIDER``).
 
-        Returns non-secret stored values from ``$HERMES_HOME/librarian-plugin/config.json``.
-        ``LIBRARIAN_AGENT_TOKEN`` is read from the profile env store by Hermes core
-        via ``env_key`` in ``config_schema.py`` and is never returned here.
+        Returns non-secret stored values from ``$HERMES_HOME/librarian/config.json``
+        (or legacy ``librarian-plugin/config.json``). ``LIBRARIAN_AGENT_TOKEN`` is
+        read from the profile env store by Hermes core via ``env_key`` in
+        ``config_schema.py`` and is never returned here.
         """
         raw = _read_raw_config(hermes_home)
         values: dict[str, Any] = {}
@@ -535,7 +546,7 @@ class LibrarianProvider(_Base):
         """Dashboard config panel writer (``storage=STORAGE_PROVIDER``).
 
         Merges submitted non-secret fields (``None`` clears a key) into
-        ``$HERMES_HOME/librarian-plugin/config.json``. Raises ``ValueError``
+        ``$HERMES_HOME/librarian/config.json``. Raises ``ValueError``
         on invalid values so the dashboard surfaces a 400. Never writes
         ``token`` to disk — Hermes core persists ``LIBRARIAN_AGENT_TOKEN`` to
         the profile ``.env`` once this method returns.
