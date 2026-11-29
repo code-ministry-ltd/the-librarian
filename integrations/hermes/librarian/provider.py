@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -149,9 +149,28 @@ def save_config(values: dict[str, Any], hermes_home: str) -> None:
     path.chmod(0o600)
 
 
-def load_config(hermes_home: str, env: dict[str, str]) -> LibrarianConfig | None:
-    """Load config (non-secret from hermes_home, token from env). Returns None if
-    not fully configured."""
+def _read_secret(name: str, env: Mapping[str, str] | None) -> str | None:
+    """Resolve an env var through Hermes's profile-scoped secret API when
+    running inside Hermes (never leak another profile's key from os.environ
+    under multiplexing). When *env* is explicitly injected (unit tests), read
+    from *env* instead; outside Hermes, fall back to os.environ."""
+    if env is not None:
+        return env.get(name)
+    try:
+        from agent.secret_scope import get_secret
+    except ImportError:
+        return os.environ.get(name)
+    try:
+        return get_secret(name)
+    except Exception:  # noqa: BLE001 - fail-closed under multiplexing, never fall back to os.environ
+        return None
+
+
+def load_config(
+    hermes_home: str, env: Mapping[str, str] | None = None
+) -> LibrarianConfig | None:
+    """Load config (non-secret from hermes_home, token from Hermes secret scope
+    or injected env). Returns None if not fully configured."""
     path = _config_path(hermes_home)
     values: dict[str, Any] = {}
     try:
@@ -163,7 +182,7 @@ def load_config(hermes_home: str, env: dict[str, str]) -> LibrarianConfig | None
     if not isinstance(values, dict):
         return None
     endpoint = values.get("endpoint")
-    token = env.get("LIBRARIAN_AGENT_TOKEN")
+    token = _read_secret("LIBRARIAN_AGENT_TOKEN", env)
     if not isinstance(endpoint, str) or not endpoint or not token:
         return None
     timeout = values.get("timeout_ms")
@@ -393,12 +412,14 @@ class LibrarianProvider(_Base):
         client: LibrarianClient | None = None,
         config: LibrarianConfig | None = None,
         logger: LogFn | None = None,
-        env: dict[str, str] | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> None:
         self._client = client
         self._config = config
         self._log: LogFn = logger or (lambda _level, _msg: None)
-        self._env = env if env is not None else dict(os.environ)
+        # Keep None when uninjected so runtime reads go through Hermes's
+        # profile-scoped agent.secret_scope.get_secret() on demand.
+        self._env: Mapping[str, str] | None = env
         # Session-scoped primer cache; only a successful fetch is cached, so a
         # transient failure retries on the next call instead of going dark.
         self._primer: str | None = None
@@ -518,7 +539,10 @@ class LibrarianProvider(_Base):
     def _journal_block(self) -> str:
         """The journal window for the current session, fetched once per session
         id. ``LIBRARIAN_JOURNAL=off`` skips it; every failure is ""."""
-        if self._client is None or _journal.is_journal_injection_off(self._env):
+        journal_flag = _read_secret("LIBRARIAN_JOURNAL", self._env) or ""
+        if self._client is None or _journal.is_journal_injection_off(
+            {"LIBRARIAN_JOURNAL": journal_flag}
+        ):
             return ""
         key = self._session_id or ""
         if key in self._journal_windows:
@@ -555,7 +579,8 @@ class LibrarianProvider(_Base):
     def _auto_save_enabled(self) -> bool:
         """Default-ON; the user opts OUT with ``LIBRARIAN_AUTO_SAVE=false``
         (case-insensitive). Any other value (unset, "true", "1", "") stays on."""
-        return self._env.get("LIBRARIAN_AUTO_SAVE", "").strip().lower() != _AUTO_SAVE_OFF
+        val = _read_secret("LIBRARIAN_AUTO_SAVE", self._env) or ""
+        return val.strip().lower() != _AUTO_SAVE_OFF
 
     def sync_turn(
         self,
@@ -721,8 +746,8 @@ class LibrarianProvider(_Base):
     # ---- helpers ----
 
     def _resolve_hermes_home(self) -> str | None:
-        home = self._env.get("HERMES_HOME")
+        home = _read_secret("HERMES_HOME", self._env)
         if home:
             return home
-        user_home = self._env.get("HOME")
+        user_home = _read_secret("HOME", self._env)
         return str(Path(user_home) / ".hermes") if user_home else None

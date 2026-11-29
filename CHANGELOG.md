@@ -9,6 +9,18 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.2] — 2026-11-29
+
+### Changed
+
+- **Hermes plugin catalog readiness (`integrations/hermes/librarian/`).**
+  Read `LIBRARIAN_AGENT_TOKEN` (and `LIBRARIAN_AUTO_SAVE` / `LIBRARIAN_JOURNAL`) through
+  Hermes's profile-scoped `agent.secret_scope.get_secret()` API when running inside Hermes
+  (failing closed under multi-profile multiplexing rather than falling back to bare
+  `os.environ`), declare `requires_hermes: ">=0.21.6"` and aligned version `1.54.2` in
+  `plugin.yaml` and `__init__.py`, and add `integrations/hermes/librarian/README.md` with
+  the security and privacy disclosures required for the Hermes Plugin Catalog.
+
 ## [1.54.1] — 2026-11-29
 
 ### Fixed
@@ -5667,6 +5679,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.2]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.1...v1.54.2
 [1.54.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.0...v1.54.1
 [1.54.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.53.0...v1.54.0
 [1.53.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.52.0...v1.53.0
