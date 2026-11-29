@@ -5,12 +5,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runImport } from "../src/import/command.js";
 import {
+  readAeven,
   readAntigravity,
   readClaude,
   readCodex,
+  readDeepseekHarness,
   readHarness,
   readHermes,
   readOpenCode,
@@ -290,6 +293,191 @@ describe("readAntigravity", () => {
     expect(res.conversations.find((c) => c.convId === "dup-conv")?.turns[0]?.text).toBe(
       "IDE question",
     );
+  });
+});
+
+describe("readAeven & readDeepseekHarness", () => {
+  it("reads Aeven plain session.jsonl with cwd project, rewind, private markers, and skips subagents", async () => {
+    const proj = repo("gamma");
+    const sessDir = path.join(home, ".aeven", "sessions", "--gamma--", "avn-1");
+    write(path.join(sessDir, "session.jsonl"), [
+      { type: "session", version: 0, id: "avn-1", createdAt: Date.parse(T1), cwd: proj },
+      {
+        seq: 0,
+        time: Date.parse(T1),
+        type: "user/message",
+        data: {
+          content: [{ type: "text", text: "Rewound draft" }],
+          source: { kind: "user" },
+        },
+      },
+      { seq: 1, time: Date.parse(T1), type: "session/rewind", data: { seq: 0 } },
+      {
+        seq: 2,
+        time: Date.parse(T1),
+        type: "user/message",
+        data: {
+          content: [{ type: "text", text: "Adopt Cordis dual patches." }],
+          source: { kind: "user" },
+        },
+      },
+      {
+        seq: 3,
+        time: Date.parse(T2),
+        type: "assistant/message",
+        data: {
+          turn: 1,
+          step: 1,
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", text: "scratchpad" },
+              { type: "text", text: "Done, both harnesses use one package." },
+            ],
+          },
+        },
+      },
+      {
+        seq: 4,
+        time: Date.parse(T2),
+        type: "user/message",
+        data: {
+          content: [{ type: "text", text: "Private mode ON. [librarian:private=on]" }],
+          source: { kind: "plugin", plugin: "the-librarian" },
+        },
+      },
+      {
+        seq: 5,
+        time: Date.parse(T3),
+        type: "user/message",
+        data: {
+          content: [{ type: "text", text: "Private secret turn" }],
+          source: { kind: "user" },
+        },
+      },
+    ]);
+
+    // Subagent session must be skipped.
+    write(path.join(home, ".aeven", "sessions", "--gamma--", "sub-1", "session.jsonl"), [
+      {
+        type: "session",
+        version: 0,
+        id: "sub-1",
+        createdAt: Date.parse(T1),
+        cwd: proj,
+        origin: "subagent",
+      },
+      {
+        seq: 0,
+        time: Date.parse(T1),
+        type: "user/message",
+        data: { content: [{ type: "text", text: "Subagent task" }], source: { kind: "user" } },
+      },
+      {
+        seq: 1,
+        time: Date.parse(T2),
+        type: "assistant/message",
+        data: {
+          turn: 1,
+          step: 1,
+          message: { role: "assistant", content: [{ type: "text", text: "Subagent reply" }] },
+        },
+      },
+    ]);
+
+    const res = await readHarness("aeven", home);
+    expect(res.problems).toEqual([]);
+    expect(res.conversations).toEqual([
+      {
+        harness: "aeven",
+        convId: "avn-1",
+        endedAt: T2,
+        project: "gamma",
+        turns: [
+          { role: "user", text: "Adopt Cordis dual patches.", ts: T1 },
+          { role: "assistant", text: "Done, both harnesses use one package.", ts: T2 },
+        ],
+      },
+    ]);
+  });
+
+  it("reads DeepSeek Harness multi-frame .jsonl.zstd, picks highest generation, and tolerates torn tail", async () => {
+    const dshHome = path.join(home, "custom-dsh");
+    const sessDir = path.join(dshHome, "sessions", "--delta--", "dsh-1");
+    fs.mkdirSync(sessDir, { recursive: true });
+    const proj = repo("delta");
+
+    // Older v1 file should be shadowed by v3 in the same directory.
+    write(path.join(sessDir, "session.v1.jsonl"), [
+      { type: "session", version: 1, id: "dsh-1", createdAt: Date.parse(T1), cwd: proj },
+      {
+        seq: 0,
+        time: Date.parse(T1),
+        type: "user/message",
+        data: { content: [{ type: "text", text: "Old v1" }], source: { kind: "user" } },
+      },
+      {
+        seq: 1,
+        time: Date.parse(T2),
+        type: "assistant/message",
+        data: { message: { content: [{ type: "text", text: "Old reply" }] } },
+      },
+    ]);
+
+    const frame1 = zlib.zstdCompressSync(
+      Buffer.from(
+        `${JSON.stringify({ type: "session", version: 3, id: "dsh-1", createdAt: Date.parse(T1), cwd: proj })}\n`,
+        "utf8",
+      ),
+    );
+    const frame2 = zlib.zstdCompressSync(
+      Buffer.from(
+        [
+          JSON.stringify({
+            seq: 0,
+            time: Date.parse(T1),
+            type: "user/message",
+            data: {
+              content: [{ type: "text", text: "Current v3 prompt" }],
+              source: { kind: "user" },
+            },
+          }),
+          JSON.stringify({
+            seq: 1,
+            time: Date.parse(T2),
+            type: "assistant/message",
+            data: { message: { content: [{ type: "text", text: "Current v3 reply" }] } },
+          }),
+        ].join("\n") + "\n",
+        "utf8",
+      ),
+    );
+    // Append a torn partial Zstd magic header at EOF to simulate crash mid-write.
+    const tornTail = Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x00]);
+    fs.writeFileSync(
+      path.join(sessDir, "session.v3.jsonl.zstd"),
+      Buffer.concat([frame1, frame2, tornTail]),
+    );
+
+    const res = await readHarness("deepseek-harness", home, { DSH_HOME: dshHome });
+    expect(res.problems).toEqual([]);
+    expect(res.conversations).toEqual([
+      {
+        harness: "deepseek-harness",
+        convId: "dsh-1",
+        endedAt: T2,
+        project: "delta",
+        turns: [
+          { role: "user", text: "Current v3 prompt", ts: T1 },
+          { role: "assistant", text: "Current v3 reply", ts: T2 },
+        ],
+      },
+    ]);
+  });
+
+  it("returns empty when no Aeven or DeepSeek Harness history exists", () => {
+    expect(readAeven(home)).toEqual({ conversations: [], problems: [], source: null });
+    expect(readDeepseekHarness(home)).toEqual({ conversations: [], problems: [], source: null });
   });
 });
 
