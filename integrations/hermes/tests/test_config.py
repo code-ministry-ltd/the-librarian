@@ -99,3 +99,46 @@ def test_initialize_wires_client_from_hermes_home_kwarg(tmp_path) -> None:
 def test_provider_save_config_delegates(tmp_path) -> None:
     LibrarianProvider(env={}).save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
     assert (tmp_path / "librarian-plugin" / "config.json").exists()
+
+
+def test_load_config_reads_token_from_hermes_secret_scope(tmp_path, monkeypatch) -> None:
+    """When env is not injected, load_config reads LIBRARIAN_AGENT_TOKEN via
+    agent.secret_scope.get_secret (profile-scoped under Hermes multiplexing)."""
+    import sys
+    import types
+
+    save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
+    monkeypatch.setenv("LIBRARIAN_AGENT_TOKEN", "wrong-os-env-token")
+
+    fake_scope = types.ModuleType("agent.secret_scope")
+    fake_scope.get_secret = lambda name: "scoped-token" if name == "LIBRARIAN_AGENT_TOKEN" else None  # type: ignore[attr-defined]
+    fake_agent = types.ModuleType("agent")
+    fake_agent.secret_scope = fake_scope  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent", fake_agent)
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", fake_scope)
+
+    cfg = load_config(str(tmp_path))
+    assert cfg is not None
+    assert cfg.token == "scoped-token"
+
+
+def test_load_config_fails_closed_when_secret_scope_raises(tmp_path, monkeypatch) -> None:
+    """If agent.secret_scope.get_secret raises (e.g. UnscopedSecretError under
+    multiplexing), never fall back to bare os.environ."""
+    import sys
+    import types
+
+    save_config({"endpoint": "https://e/mcp"}, str(tmp_path))
+    monkeypatch.setenv("LIBRARIAN_AGENT_TOKEN", "leaked-os-env-token")
+
+    def _boom(_name: str) -> str:
+        raise RuntimeError("unscoped secret access under multiplexing")
+
+    fake_scope = types.ModuleType("agent.secret_scope")
+    fake_scope.get_secret = _boom  # type: ignore[attr-defined]
+    fake_agent = types.ModuleType("agent")
+    fake_agent.secret_scope = fake_scope  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent", fake_agent)
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", fake_scope)
+
+    assert load_config(str(tmp_path)) is None
