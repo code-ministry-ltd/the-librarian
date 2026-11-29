@@ -9,6 +9,31 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.0] — 2026-11-29
+
+### Added
+
+- **Cordis plugin bundle (`integrations/cordis/`, `@the-librarian/cordis-plugin`) for Aeven and
+  DeepSeek Harness.** One published npm package declares both `avn.bundle` (`cordis.avn.patch.yml`
+  mounting `@aeven/mcp-client`) and `dsh.bundle` (`cordis.dsh.patch.yml` mounting
+  `@deepseek-ai/dsh-mcp-client`) with zero harness-specific runtime imports. Adds `ctx.systemPrompt`
+  awareness, recent journal window (9,500-char cap), and optional primer injection; `/handoff`,
+  `/takeover`, and `/toggle-private` commands on `ctx.commands`; and fail-soft in-process
+  `session/event` prose capture with `session/rewind` and forward-only `[librarian:private=on|off]`
+  gating.
+- **`@the-librarian/cli` and telemetry support for Aeven and DeepSeek Harness.** `librarian
+  install`, `update`, `uninstall`, `status`, `doctor`, and `librarian import` (supporting both
+  plain `session.jsonl` and concatenated-frame `session[.vN].jsonl.zstd` logs) now cover `aeven`
+  and `deepseek-harness`, and server + telemetry worker accept both as known harness families.
+  (Maintainer note: redeploy `services/telemetry-worker` via `wrangler deploy` and configure npm
+  trusted publishing for `@the-librarian/cordis-plugin` before/alongside release.)
+
+### Fixed
+
+- **Docs gaps for Google Antigravity.** Added Google Antigravity (alongside Aeven and DeepSeek
+  Harness) to the docs site homepage "Connect your agent" card and `guides/journal.md` session-start
+  table.
+
 ## [1.53.0] — 2026-11-28
 
 ### Changed
@@ -5628,6 +5653,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.53.0...v1.54.0
 [1.53.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.52.0...v1.53.0
 [1.52.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.1...v1.52.0
 [1.51.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.0...v1.51.1
