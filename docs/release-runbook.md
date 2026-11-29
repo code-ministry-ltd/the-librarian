@@ -17,8 +17,8 @@ The bump-size rule and full per-PR mechanics are in
 ## One repo, one version
 
 Since the rethink (D14, [`docs/adr/0007-the-rethink.md`](./adr/0007-the-rethink.md))
-everything lives in this monorepo — server, dashboard, CLI, and all six
-harness surfaces under `integrations/`. The old five-plugin-repo family and
+everything lives in this monorepo — server, dashboard, CLI, and all seven
+harness integration directories under `integrations/` (covering eight harnesses). The old five-plugin-repo family and
 its coordinated cross-repo release dance are gone; the external repos
 (`the-librarian-{claude,codex,opencode,hermes}-plugin`,
 `the-librarian-pi-extension`) are archived and never receive new work.
@@ -34,9 +34,11 @@ One version — the root `package.json` — covers the whole tree:
 | Hermes | `integrations/hermes` | Python adapter installed by copy/script into the Hermes `plugins/` dir; users re-copy on upgrade |
 | Pi | `integrations/pi` | npm package (`@the-librarian/pi-extension`) published by hand from the workspace |
 | Google Antigravity | `integrations/antigravity` | Installed via `agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`, `npx @the-librarian/cli install`, or Google's Antigravity Plugin Marketplace once approved |
+| Aeven & DeepSeek Harness | `integrations/cordis` | npm bundle (`@the-librarian/cordis-plugin`) published automatically via trusted publishing; installed via `avn plugin add`, `dsh plugin add`, or `npx @the-librarian/cli install` |
 
 Keep `.claude-plugin/marketplace.json`'s `plugins[].version`,
-`integrations/antigravity/plugin.json`'s `version`, and
+`integrations/antigravity/plugin.json`'s `version`,
+`integrations/cordis/package.json`, and
 `integrations/pi/package.json` in step with the root version when the change
 touches those surfaces (the release-guard checks the root version; the
 integration version files ride the same PR by convention).
@@ -114,8 +116,9 @@ is a clean no-op.
 - **Claude marketplace** — installs pull this repo; the manifest's `source`
   points at `./integrations/claude`. A marketplace-visible change should bump
   `plugins[].version` in `.claude-plugin/marketplace.json` in the same PR.
-- **npm (CLI + Pi)** — `packages/installer-cli` (`@the-librarian/cli`) and
-  `integrations/pi` (`@the-librarian/pi-extension`) publish after the verified
+- **npm (CLI + Pi + Cordis)** — `packages/installer-cli` (`@the-librarian/cli`),
+  `integrations/pi` (`@the-librarian/pi-extension`), and `integrations/cordis`
+  (`@the-librarian/cordis-plugin`) publish after the verified
   image and GitHub release via the npm trusted-publisher grant (no token).
   The step must use `npm publish` with npm >= 11.5 (Node 24 in the job): npm
   exchanges a GHA ID token for a short-lived registry token against the grant.

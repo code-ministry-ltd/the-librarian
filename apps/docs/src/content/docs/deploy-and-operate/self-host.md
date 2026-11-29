@@ -318,8 +318,8 @@ default**, and:
     it.
   - `version`, `os` (such as `linux`), `arch` (such as `x64`), and `runtime` (`docker` or
     `node`).
-  - `harnesses`: which of `claude`, `codex`, `opencode`, `hermes`, `pi` and `antigravity`
-    have written memories. Other agent names are never sent.
+  - `harnesses`: which of `claude`, `codex`, `opencode`, `hermes`, `pi`, `antigravity`, `aeven`,
+    and `deepseek-harness` have written memories. Other agent names are never sent.
   - `memories`: a bucket, `<100`, `<1k`, `<10k` or `10k+`, never the count.
   - `features`: whether capture, intake and grooming are on.
 - **Never sent:** memories, titles, names, file paths, hostnames, exact counts, settings or

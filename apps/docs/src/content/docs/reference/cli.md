@@ -34,7 +34,7 @@ Flags:
   -h, --help            Show this help
   -v, --version         Show the CLI version
 
-Harnesses: claude, codex, opencode, hermes, pi, antigravity
+Harnesses: claude, codex, opencode, hermes, pi, antigravity, aeven, deepseek-harness
 ```
 
 ### `librarian server`
@@ -72,7 +72,7 @@ reaches and how many conversations it takes (Settings → Curator → Import).
 
 Flags:
   --only memories|journal  run just one step (default: both)
-  --harness <list>         comma-separated: claude, codex, opencode, pi, hermes, antigravity (default: all)
+  --harness <list>         comma-separated: claude, codex, opencode, pi, hermes, antigravity, aeven, deepseek-harness (default: all)
   --dry-run                show the server's plan and send nothing
   --yes, -y                don't ask before sending
 ```

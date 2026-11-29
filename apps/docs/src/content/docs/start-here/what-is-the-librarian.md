@@ -52,8 +52,8 @@ values between two windows, you can run The Librarian.
 The Librarian runs as one small self-hosted server. Each AI tool ("harness")
 connects to it the same way, gaining seven simple actions — like *recall*,
 *remember*, and *hand off* — plus a short briefing document (the **primer**) that
-teaches the agent how and when to use them. We support six harnesses today:
-**Claude Code, Codex, OpenCode, Hermes, Pi, and Google Antigravity**.
+teaches the agent how and when to use them. We support eight harnesses today:
+**Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity, Aeven, and DeepSeek Harness**.
 
 ## Next steps
 

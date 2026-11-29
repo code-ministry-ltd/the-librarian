@@ -82,8 +82,8 @@ for the two-command lifecycle.
 
 Once your server is running, the `librarian` CLI wires The Librarian into your
 harnesses and keeps them up to date — the package-manager-style tool you keep.
-It covers all six harnesses (Claude Code, Codex, OpenCode, Hermes, Pi, Google
-Antigravity), drives each one's native install path, and wires automatic capture
+It covers all eight harnesses (Claude Code, Codex, OpenCode, Hermes, Pi, Google
+Antigravity, Aeven, DeepSeek Harness), drives each one's native install path, and wires automatic capture
 where supported. Any harness already has Node, so one command does it:
 
 ```sh
@@ -96,7 +96,7 @@ npx @the-librarian/cli update       # later: bring every installed integration u
 
 Already have months of agent conversations on disk? `librarian import` sends the
 ones from before you set up The Librarian through memory intake and the journal.
-It covers all six harnesses, never imports a conversation twice, and stays within
+It covers all eight harnesses, never imports a conversation twice, and stays within
 limits you set on the dashboard. See
 [Import past conversations](apps/docs/src/content/docs/guides/importing-conversations.md).
 
@@ -105,9 +105,9 @@ full command reference and what it writes to your environment.
 
 ## Harness integrations
 
-`librarian install` above wires all six for you; this section is the manual
+`librarian install` above wires all eight for you; this section is the manual
 reference for each. Run the server, then add one config block per harness. Claude
-Code, Codex, OpenCode, and Google Antigravity speak MCP natively; Hermes and Pi
+Code, Codex, OpenCode, Google Antigravity, Aeven, and DeepSeek Harness speak MCP natively; Hermes and Pi
 get thin in-tree adapters. Each harness's exact config and install steps live in
 its README:
 
@@ -119,8 +119,9 @@ its README:
 | Hermes | [`integrations/hermes`](./integrations/hermes) | Python MemoryProvider (stdlib-only) proxying the 8 verbs |
 | Pi | [`integrations/pi`](./integrations/pi) | Pi extension: primer hook + 8 native tool proxies |
 | Google Antigravity | [`integrations/antigravity`](./integrations/antigravity) | Native Antigravity plugin: Streamable HTTP MCP, 3 slash-command skills, `SessionStart` banner/journal, and `Stop` auto-capture |
+| Aeven & DeepSeek Harness | [`integrations/cordis`](./integrations/cordis) | Shared Cordis bundle (`@the-librarian/cordis-plugin`): native `mcp-client` patches (`avn`/`dsh`), primer/journal injection, 3 slash commands, and `session/event` auto-capture |
 
-All six teach the model the same protocols: the primer rides each harness's
+All eight teach the model the same protocols: the primer rides each harness's
 thinnest native channel (MCP `instructions` where honored, a one-hook adapter
 where not), and the 8 tools carry protocol-bearing descriptions that render in
 every harness.

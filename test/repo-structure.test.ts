@@ -70,7 +70,15 @@ describe("repo structure", () => {
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
       .sort();
-    expect(harnesses).toEqual(["antigravity", "claude", "codex", "hermes", "opencode", "pi"]);
+    expect(harnesses).toEqual([
+      "antigravity",
+      "claude",
+      "codex",
+      "cordis",
+      "hermes",
+      "opencode",
+      "pi",
+    ]);
     // Every harness ships its README — the per-harness install contract
     // (spec §13: README is the contract).
     for (const harness of harnesses) {

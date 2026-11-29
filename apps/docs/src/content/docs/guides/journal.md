@@ -124,6 +124,9 @@ Every harness also loads the recent window automatically when a session starts:
 | OpenCode | the plugin adds it to the system prompt | once per session |
 | Pi | added to the system prompt after the primer | once per session |
 | Hermes | added to the system prompt after the primer | once per session |
+| Google Antigravity | a `SessionStart` hook (`injectSteps`) | once per session |
+| Aeven | Cordis plugin adds it to `ctx.systemPrompt` | once per session |
+| DeepSeek Harness | Cordis plugin adds it to `ctx.systemPrompt` | once per session |
 
 Each one asks for the same amount, about 9,500 characters — what Claude Code can
 show from a hook. The newest entries are kept, older ones are left out whole, and
