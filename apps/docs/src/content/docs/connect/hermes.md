@@ -24,6 +24,16 @@ npx @the-librarian/cli update       # later: refresh the provider
 This copies the provider into `~/.hermes/plugins/librarian` and sets it as your
 memory provider in the Hermes config.
 
+## Configuring in Hermes Desktop
+
+After installing (or updating) the plugin, restart Hermes so the backend loads
+the provider module. In **Hermes Desktop**, open **Memory & Context → Persistent
+memory**, pick **Librarian** as the **Memory Provider**, and enter your **MCP
+Endpoint URL** and **Agent Bearer Token** (click **Full config…** for optional
+`Agent ID`, `Default Project Key`, and `Request Timeout` settings):
+
+![Hermes Desktop Memory & Context settings showing The Librarian memory provider](../../../assets/connect/hermes-desktop-settings.png)
+
 ## The manual way
 
 Hermes discovers memory providers by scanning a plugins directory, so installing
