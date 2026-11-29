@@ -371,4 +371,21 @@ describe("install orchestration", () => {
       expect(r.stdout).toMatch(/Failed codex/);
     });
   });
+
+  it("offers Antigravity even without `agy` on PATH and notes hidden CLIs like Aeven/DeepSeek Harness", async () => {
+    await withTempHome(async (home) => {
+      setHomeOverride(home);
+      setRunner(new FakeRunner());
+      const prompter = new FakePrompter({
+        answers: { "mcp url": URL, token: TOKEN },
+        select: [],
+      });
+
+      const outcome = await runInstall([], { home, shell: "bash", prompter, env: {} });
+      expect(prompter.selectCalls[0]?.map((o) => o.id)).toContain("antigravity");
+      expect(outcome.output).toContain("Not shown (CLI not on PATH):");
+      expect(outcome.output).toContain("Aeven (`avn`");
+      expect(outcome.output).toContain("DeepSeek Harness (`dsh`)");
+    });
+  });
 });

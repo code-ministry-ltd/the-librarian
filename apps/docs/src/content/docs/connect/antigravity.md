@@ -18,13 +18,20 @@ npx @the-librarian/cli install      # choose Google Antigravity
 npx @the-librarian/cli update       # later: pull the latest plugin
 ```
 
+`librarian install` works on both CLI and Desktop-only machines: if `agy` is on `PATH`, it runs
+`agy plugin install`; if not (for example **Antigravity Desktop** without the CLI), it installs
+the plugin directly into `~/.gemini/config/plugins/the-librarian/`, where Antigravity Desktop
+discovers global plugins automatically.
+
 Or install straight from this repository with `agy`:
 
 ```sh
 agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity
 ```
 
-Once approved in Google's official Antigravity Plugin Marketplace, you can also install
+Or for **Antigravity Desktop** without `agy`, copy or symlink `integrations/antigravity` into
+`~/.gemini/config/plugins/the-librarian/`, then open **Skills & Customizations** in the left
+sidebar. Once approved in Google's official Antigravity Plugin Marketplace, you can also install
 it from **Customizations → Plugins → Marketplace → The Librarian**.
 
 ## Configure credentials

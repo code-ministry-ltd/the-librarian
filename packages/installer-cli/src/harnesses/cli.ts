@@ -15,7 +15,9 @@ export const HARNESS_CLI: Record<HarnessId, string | null> = {
   opencode: null,
   hermes: null,
   pi: "pi",
-  antigravity: "agy",
+  // Antigravity works via `agy` when on PATH, or via `~/.gemini/config/plugins/the-librarian`
+  // for Antigravity Desktop without the CLI — so always offer it in `librarian install`.
+  antigravity: null,
   aeven: "avn",
   "deepseek-harness": "dsh",
 };

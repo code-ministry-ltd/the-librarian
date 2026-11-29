@@ -1,6 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRunner, setRunner } from "../src/exec.js";
-import { antigravity } from "../src/harnesses/antigravity.js";
+import {
+  antigravity,
+  resetAntigravityPluginFetcher,
+  setAntigravityPluginFetcher,
+} from "../src/harnesses/antigravity.js";
 import { FakeRunner } from "./helpers.js";
 
 const CFG = {
@@ -12,7 +19,23 @@ const CFG = {
 const PLUGIN_URL =
   "https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity";
 
-afterEach(() => resetRunner());
+let origHome: string | undefined;
+let tmpHome = "";
+
+beforeEach(() => {
+  origHome = process.env.HOME;
+  tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-agy-test-"));
+  process.env.HOME = tmpHome;
+});
+
+afterEach(() => {
+  resetRunner();
+  resetAntigravityPluginFetcher();
+  if (origHome === undefined) delete process.env.HOME;
+  else process.env.HOME = origHome;
+  if (tmpHome) fs.rmSync(tmpHome, { recursive: true, force: true });
+  tmpHome = "";
+});
 
 describe("antigravity harness", () => {
   it("detect: not installed when `agy` is absent from PATH", async () => {
@@ -105,9 +128,43 @@ describe("antigravity harness", () => {
     }
   });
 
-  it("install: throws a friendly error when `agy` is not on PATH", async () => {
+  it("install/detect/uninstall Desktop fallback when `agy` is not on PATH", async () => {
     setRunner(new FakeRunner());
-    await expect(antigravity.install(CFG)).rejects.toThrow(/Antigravity CLI not found on PATH/);
+    const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-agy-fixture-"));
+    try {
+      fs.writeFileSync(
+        path.join(fixture, "plugin.json"),
+        JSON.stringify({ name: "the-librarian", version: "1.54.1" }),
+      );
+      setAntigravityPluginFetcher(async () => fixture);
+
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      try {
+        await antigravity.install(CFG);
+        const hint = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+        expect(hint).toContain("Skills & Customizations");
+        expect(hint).toContain("LIBRARIAN_MCP_URL");
+      } finally {
+        stderrSpy.mockRestore();
+      }
+
+      const installedManifest = path.join(
+        tmpHome,
+        ".gemini",
+        "config",
+        "plugins",
+        "the-librarian",
+        "plugin.json",
+      );
+      expect(fs.existsSync(installedManifest)).toBe(true);
+      await expect(antigravity.detect()).resolves.toEqual({ installed: true, version: "1.54.1" });
+
+      await antigravity.uninstall();
+      expect(fs.existsSync(installedManifest)).toBe(false);
+      await expect(antigravity.detect()).resolves.toEqual({ installed: false });
+    } finally {
+      fs.rmSync(fixture, { recursive: true, force: true });
+    }
   });
 
   it("uninstall: runs `agy plugin uninstall the-librarian`; no-op when CLI absent", async () => {

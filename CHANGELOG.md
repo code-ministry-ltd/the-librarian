@@ -9,6 +9,20 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.1] — 2026-11-29
+
+### Fixed
+
+- **Antigravity Desktop install fallback & hidden-CLI hint in `@the-librarian/cli`.**
+  `librarian install` now always offers Google Antigravity even when `agy` is not on `PATH`
+  (installing `integrations/antigravity` from the pinned release tarball into
+  `~/.gemini/config/plugins/the-librarian/` where Antigravity Desktop discovers global plugins
+  automatically), and prints a one-line note listing any CLI-gated harnesses hidden from the menu
+  (such as Aeven / DeepSeek Harness when `avn` / `dsh` aren't on `PATH`, pointing Aeven Desktop
+  users to Aeven Desktop's Plugins UI).
+- **Desktop install docs.** Documented the Antigravity Desktop (`~/.gemini/config/plugins/the-librarian/`)
+  and Aeven Desktop (Plugins UI) install paths in `connect/antigravity.md` and `connect/aeven.md`.
+
 ## [1.54.0] — 2026-11-29
 
 ### Added
@@ -5653,6 +5667,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.1]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.0...v1.54.1
 [1.54.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.53.0...v1.54.0
 [1.53.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.52.0...v1.53.0
 [1.52.0]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.51.1...v1.52.0

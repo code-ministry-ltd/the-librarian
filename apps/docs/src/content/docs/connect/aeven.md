@@ -21,7 +21,13 @@ npx @the-librarian/cli update       # later: pull the latest bundle
 This runs `avn plugin add @the-librarian/cordis-plugin` and writes `LIBRARIAN_MCP_URL` and
 `LIBRARIAN_AGENT_TOKEN` to your shell environment.
 
-## Option 2 — Install directly with `avn`
+## Option 2 — Aeven Desktop (GUI)
+
+Aeven Desktop bundles its own private `avn` host (so `avn` is not on `PATH`). Install
+`@the-librarian/cordis-plugin` directly from **Aeven Desktop's Plugins UI**, and set
+`LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` in your shell profile or `$AVN_HOME/.env`.
+
+## Option 3 — Install directly with `avn` CLI
 
 ```sh
 avn plugin add @the-librarian/cordis-plugin
