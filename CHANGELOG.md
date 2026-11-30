@@ -9,6 +9,12 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.8] — 2026-11-30
+
+### Security
+
+- **Override `glob` to `13.0.7`.** Added a `pnpm.overrides` entry (`glob@>=13.0.0 <13.0.7` → `13.0.7`) to resolve the Dependabot alert on transitive `glob@13.0.6` pinned by `@earendil-works/pi-coding-agent`.
+
 ## [1.54.7] — 2026-11-30
 
 ### Changed
@@ -5728,6 +5734,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.7...v1.54.8
 [1.54.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.6...v1.54.7
 [1.54.6]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.5...v1.54.6
 [1.54.5]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.4...v1.54.5

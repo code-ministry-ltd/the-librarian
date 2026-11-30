@@ -1,6 +1,6 @@
 {
   "name": "the-librarian",
-  "version": "1.54.7",
+  "version": "1.54.8",
   "description": "A portable, agent-agnostic memory system for AI agents.",
   "private": true,
   "type": "module",
@@ -29,7 +29,8 @@
       "@xmldom/xmldom@<0.9.12": "0.9.12",
       "smol-toml@<1.9.0": "1.9.1",
       "postcss-selector-parser@<7.1.6": "7.1.7",
-      "fast-copy@>=4.0.0 <4.1.0": "4.1.2"
+      "fast-copy@>=4.0.0 <4.1.0": "4.1.2",
+      "glob@>=13.0.0 <13.0.7": "13.0.7"
     }
   },
   "scripts": {
