@@ -5720,6 +5720,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.6]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.5...v1.54.6
 [1.54.5]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.4...v1.54.5
 [1.54.4]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.3...v1.54.4
 [1.54.3]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.2...v1.54.3
