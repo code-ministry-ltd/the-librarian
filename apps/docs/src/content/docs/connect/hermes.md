@@ -34,6 +34,12 @@ Endpoint URL** and **Agent Bearer Token** (click **Full config…** for optional
 
 ![Hermes Desktop Memory & Context settings showing The Librarian memory provider](../../../assets/connect/hermes-desktop-settings.png)
 
+## Configuring in the Hermes Web Dashboard
+
+In the **Hermes Web Dashboard**, select **librarian** as the **Memory Provider**, enter your **Endpoint** URL and **Token** (plus optional **Agent ID**, **Project Key**, **Auto Save**, **Journal**, and **Timeout** settings), and click **Save Memory Provider**. Once saved, the status badge shows **ready** and **active**:
+
+![Hermes Web Dashboard Memory Provider settings showing The Librarian ready and active](../../../assets/connect/hermes-dashboard-settings.jpg)
+
 ## The manual way
 
 Hermes discovers memory providers by scanning a plugins directory, so installing
