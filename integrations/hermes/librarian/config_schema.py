@@ -8,6 +8,7 @@ types from ``plugins.memory.config_schema``.
 from __future__ import annotations
 
 from plugins.memory.config_schema import (
+    KIND_BOOL,
     KIND_NUMBER,
     KIND_SECRET,
     KIND_TEXT,
@@ -58,6 +59,27 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             ),
             placeholder="my-project",
             group="Scoping",
+        ),
+        ProviderField(
+            key="auto_save",
+            label="Auto-Capture Turns",
+            kind=KIND_BOOL,
+            default="true",
+            description=(
+                "Automatically ship completed turns to POST /transcript for memory curation."
+            ),
+            group="Behavior",
+        ),
+        ProviderField(
+            key="journal",
+            label="Inject Journal Window",
+            kind=KIND_BOOL,
+            default="true",
+            description=(
+                "Include the recent conversation journal window in the system prompt at "
+                "session start."
+            ),
+            group="Behavior",
         ),
         ProviderField(
             key="timeout_ms",

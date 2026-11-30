@@ -9,7 +9,7 @@
 manifest_version: 2
 name: librarian
 label: The Librarian
-version: "1.54.5"
+version: "1.54.6"
 requires_hermes: ">=0.21.6"
 author: Code Ministry Ltd
 homepage: https://librarian-docs.codeministry.net/connect/hermes/

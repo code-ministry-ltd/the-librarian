@@ -9,6 +9,16 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.6] — 2026-11-30
+
+### Fixed
+
+- **Hermes multi-profile home resolution, slash-command collision, and dashboard sync (`integrations/hermes/librarian/`).**
+  - Resolve `hermes_home` per call via `hermes_constants.get_hermes_home()` (falling back to `HERMES_HOME` / `$HOME/.hermes` outside Hermes) without caching `self._config` in `is_available()`, and always load config from the `hermes_home` argument passed to `initialize()` so multi-profile gateways route each profile to its own Librarian endpoint and project.
+  - Renamed the `/handoff` slash command to `/librarian-handoff` to avoid colliding with Hermes's built-in `/handoff` command.
+  - Added `auto_save` and `journal` boolean toggles to `config.json` and the Dashboard/Desktop config schemas (while keeping `LIBRARIAN_AUTO_SAVE` and `LIBRARIAN_JOURNAL` as backward-compatible env overrides).
+  - Auto-migrate legacy `$HERMES_HOME/librarian-plugin/config.json` to `$HERMES_HOME/librarian/config.json` on first read (fail-soft) and removed the invalid `"url": True` schema flag so Hermes's Web Dashboard immediately reflects saved settings without showing `needs setup` or a broken `Open` link.
+
 ## [1.54.5] — 2026-11-29
 
 ### Fixed

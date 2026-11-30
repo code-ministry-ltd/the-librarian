@@ -25,21 +25,23 @@ dependencies).
 - **The journal at session start** — the same block carries the recent window of
   the [journal](https://librarian-docs.codeministry.net/guides/journal/)
   (`GET /journal.md?max_chars=9500`, token in the header) after the primer,
-  fetched once per Hermes session. Set `LIBRARIAN_JOURNAL=off` to leave it out;
+  fetched once per Hermes session. Set `"journal": false` in `config.json` (or
+  `LIBRARIAN_JOURNAL=off`) to leave it out;
   the `journal` tool stays available. Captured exchanges are labelled with the git
   repository Hermes runs in (none outside a repository — a gateway's service
   folder isn't a project), once `/healthz` shows the server accepts the label.
 - **Automatic per-turn capture** — after every completed turn Hermes hands the
   provider both halves of the exchange (`sync_turn`), and the adapter ships that
   as a delta to the server's `POST /transcript` door for the curator to mine for
-  durable memories. Default-on; opt out with `LIBRARIAN_AUTO_SAVE=false`.
+  durable memories. Default-on; opt out with `"auto_save": false` in
+  `config.json` (or `LIBRARIAN_AUTO_SAVE=false`).
   Forward-only private mode is honoured (a `[librarian:private=on]` exchange and
   every exchange until `[librarian:private=off]` is never shipped), the
   conversation is keyed by Hermes' own session id (concurrent sessions never
   collide), and it is fully fail-soft — a Librarian outage never blocks a turn.
   Private mode is an in-conversation instruction; the server cannot verify its
   marker. A curator review queued by a flag from public context may still correct that memory after switching private; the toggle does not cancel queued work.
-- **Optional slash commands** — `/handoff`, `/takeover`,
+- **Optional slash commands** — `/librarian-handoff`, `/takeover`,
   `/toggle-private`: thin prompt templates over the same protocols, registered
   only when the plugin is also enabled as a general plugin. Nothing is lost
   without them; the primer is the canonical definition.
@@ -95,6 +97,8 @@ hermes plugins enable librarian
 | `token` | yes | Bearer token — read from the `LIBRARIAN_AGENT_TOKEN` env var; never written to disk by this plugin |
 | `agent_id` | no | Canonical agent id (omit if the token is agent-bound server-side) |
 | `project_key` | no | Default project scope injected into handoff calls (memories are project-less) |
+| `auto_save` | no | Automatically ship completed turns to `POST /transcript` (default `true`; env override `LIBRARIAN_AUTO_SAVE=false`) |
+| `journal` | no | Include the recent journal window in the system prompt (default `true`; env override `LIBRARIAN_JOURNAL=off`) |
 | `timeout_ms` | no | Per-call timeout (default 15000) |
 
 The primer is fetched from `GET <server>/primer.md` (derived from the

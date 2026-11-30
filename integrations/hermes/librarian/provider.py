@@ -92,6 +92,8 @@ class LibrarianConfig:
     agent_id: str | None = None
     project_key: str | None = None
     timeout_ms: int = 15000
+    auto_save: bool = True
+    journal: bool = True
 
 
 def config_schema() -> list[dict[str, Any]]:
@@ -100,7 +102,6 @@ def config_schema() -> list[dict[str, Any]]:
         {
             "key": "endpoint",
             "description": "Librarian HTTP MCP endpoint URL",
-            "url": True,
             "required": True,
             "secret": False,
         },
@@ -122,6 +123,20 @@ def config_schema() -> list[dict[str, Any]]:
             "description": "Default project scope for handoffs (optional)",
             "required": False,
             "secret": False,
+        },
+        {
+            "key": "auto_save",
+            "description": "Automatically ship completed turns to POST /transcript",
+            "required": False,
+            "secret": False,
+            "default": True,
+        },
+        {
+            "key": "journal",
+            "description": "Include the recent conversation journal window in the system prompt",
+            "required": False,
+            "secret": False,
+            "default": True,
         },
         {
             "key": "timeout_ms",
@@ -194,14 +209,23 @@ def _resolve_cwd() -> str:
 def _read_raw_config(hermes_home: str) -> dict[str, Any]:
     """Read the non-secret JSON config dict, falling back to the legacy
     ``librarian-plugin/config.json`` path when ``librarian/config.json`` does
-    not exist yet. Returns ``{}`` on missing/corrupt files."""
+    not exist yet (and fail-soft migrating it to the canonical path so Hermes's
+    Web Dashboard sees the same file). Returns ``{}`` on missing/corrupt files."""
     primary = _config_path(hermes_home)
-    path = primary if primary.exists() else _legacy_config_path(hermes_home)
+    used_legacy = not primary.exists()
+    path = _legacy_config_path(hermes_home) if used_legacy else primary
     try:
         values = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, OSError, json.JSONDecodeError, UnicodeDecodeError):
         return {}
-    return values if isinstance(values, dict) else {}
+    if not isinstance(values, dict):
+        return {}
+    if used_legacy and values:
+        try:
+            save_config(values, hermes_home)
+        except OSError:
+            pass
+    return values
 
 
 def _validate_endpoint_url(endpoint: str) -> None:
@@ -223,28 +247,25 @@ def load_config(
 ) -> LibrarianConfig | None:
     """Load config (non-secret from hermes_home, token from Hermes secret scope
     or injected env). Returns None if not fully configured."""
-    primary = _config_path(hermes_home)
-    path = primary if primary.exists() else _legacy_config_path(hermes_home)
-    values: dict[str, Any] = {}
-    try:
-        values = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        values = {}
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    if not isinstance(values, dict):
-        return None
+    values = _read_raw_config(hermes_home)
     endpoint = values.get("endpoint")
     token = _read_secret("LIBRARIAN_AGENT_TOKEN", env)
     if not isinstance(endpoint, str) or not endpoint or not token:
         return None
     timeout = values.get("timeout_ms")
+    timeout_ms = (
+        int(timeout) if isinstance(timeout, int) and not isinstance(timeout, bool) else 15000
+    )
+    raw_auto_save = values.get("auto_save")
+    raw_journal = values.get("journal")
     return LibrarianConfig(
         endpoint=endpoint,
         token=token,
         agent_id=values.get("agent_id") or None,
         project_key=values.get("project_key") or None,
-        timeout_ms=int(timeout) if isinstance(timeout, int) else 15000,
+        timeout_ms=timeout_ms,
+        auto_save=raw_auto_save if isinstance(raw_auto_save, bool) else True,
+        journal=raw_journal if isinstance(raw_journal, bool) else True,
     )
 
 
@@ -468,7 +489,9 @@ class LibrarianProvider(_Base):
         env: Mapping[str, str] | None = None,
     ) -> None:
         self._client = client
+        self._client_injected = client is not None
         self._config = config
+        self._config_injected = config is not None
         self._log: LogFn = logger or (lambda _level, _msg: None)
         # Keep None when uninjected so runtime reads go through Hermes's
         # profile-scoped agent.secret_scope.get_secret() on demand.
@@ -495,11 +518,15 @@ class LibrarianProvider(_Base):
 
     def is_available(self) -> bool:
         # Config-only check per the ABC ("should not make network calls").
-        if self._config is None:
-            hermes_home = self._resolve_hermes_home()
-            if hermes_home is not None:
-                self._config = load_config(hermes_home, self._env)
-        return self._config is not None
+        # Resolve hermes_home per call and never cache self._config here, so
+        # initialize() always loads from the per-session hermes_home it receives
+        # (critical under multi-profile gateways).
+        if self._config is not None:
+            return True
+        hermes_home = self._resolve_hermes_home()
+        if hermes_home is None:
+            return False
+        return load_config(hermes_home, self._env) is not None
 
     def unavailable_reason(self) -> str:
         """User-facing hint for the dashboard / CLI when unconfigured."""
@@ -537,7 +564,7 @@ class LibrarianProvider(_Base):
         """
         raw = _read_raw_config(hermes_home)
         values: dict[str, Any] = {}
-        for key in ("endpoint", "agent_id", "project_key", "timeout_ms"):
+        for key in ("endpoint", "agent_id", "project_key", "timeout_ms", "auto_save", "journal"):
             if key in raw and raw[key] is not None:
                 values[key] = raw[key]
         return {"values": values, "placeholders": {}}
@@ -569,6 +596,15 @@ class LibrarianProvider(_Base):
                     merged.pop(key, None)
                 else:
                     merged[key] = str(val).strip()
+        for key in ("auto_save", "journal"):
+            if key in values:
+                val = values[key]
+                if val is None:
+                    merged.pop(key, None)
+                else:
+                    if not isinstance(val, bool):
+                        raise ValueError(f"{key} must be a boolean")
+                    merged[key] = val
         if "timeout_ms" in values:
             timeout = values["timeout_ms"]
             if timeout is None:
@@ -595,21 +631,25 @@ class LibrarianProvider(_Base):
         self._session_id = session_id or None
         if isinstance(hermes_home, str) and hermes_home:
             self._hermes_home = hermes_home
-        if self._config is None:
-            if not isinstance(hermes_home, str):
-                self._log(
-                    "error", "librarian: no hermes_home supplied; provider inert this session"
-                )
-                return
-            self._config = load_config(hermes_home, self._env)
-        if self._client is None and self._config is not None:
-            try:
-                self._client = LibrarianClient(
-                    self._config.endpoint, self._config.token, timeout_ms=self._config.timeout_ms
-                )
-            except ValueError as err:
-                # A non-http(s) endpoint in config: log + stay inert (fail-soft).
-                self._log("error", f"librarian: invalid endpoint in config: {err}")
+            if not self._config_injected:
+                self._config = load_config(hermes_home, self._env)
+        elif self._config is None:
+            self._log(
+                "error", "librarian: no hermes_home supplied; provider inert this session"
+            )
+            return
+        if not self._client_injected:
+            self._client = None
+            if self._config is not None:
+                try:
+                    self._client = LibrarianClient(
+                        self._config.endpoint,
+                        self._config.token,
+                        timeout_ms=self._config.timeout_ms,
+                    )
+                except ValueError as err:
+                    # A non-http(s) endpoint in config: log + stay inert (fail-soft).
+                    self._log("error", f"librarian: invalid endpoint in config: {err}")
         # Opportunistic, fail-soft pruning of stale sibling state (never clear-all).
         if self._hermes_home:
             _capture_state.prune_old_state(self._hermes_home, max_age_s=_PRUNE_MAX_AGE_S)
@@ -666,7 +706,10 @@ class LibrarianProvider(_Base):
 
     def _journal_block(self) -> str:
         """The journal window for the current session, fetched once per session
-        id. ``LIBRARIAN_JOURNAL=off`` skips it; every failure is ""."""
+        id. Disabled via ``journal: false`` in config.json or ``LIBRARIAN_JOURNAL=off``;
+        every failure is ""."""
+        if self._config is not None and not self._config.journal:
+            return ""
         journal_flag = _read_secret("LIBRARIAN_JOURNAL", self._env) or ""
         if self._client is None or _journal.is_journal_injection_off(
             {"LIBRARIAN_JOURNAL": journal_flag}
@@ -705,8 +748,10 @@ class LibrarianProvider(_Base):
     # ---- auto-capture (Phase 2B — sync_turn / on_session_end) ----
 
     def _auto_save_enabled(self) -> bool:
-        """Default-ON; the user opts OUT with ``LIBRARIAN_AUTO_SAVE=false``
-        (case-insensitive). Any other value (unset, "true", "1", "") stays on."""
+        """Default-ON; the user opts OUT via ``auto_save: false`` in config.json
+        or ``LIBRARIAN_AUTO_SAVE=false`` (case-insensitive)."""
+        if self._config is not None and not self._config.auto_save:
+            return False
         val = _read_secret("LIBRARIAN_AUTO_SAVE", self._env) or ""
         return val.strip().lower() != _AUTO_SAVE_OFF
 
@@ -874,6 +919,25 @@ class LibrarianProvider(_Base):
     # ---- helpers ----
 
     def _resolve_hermes_home(self) -> str | None:
+        """Resolve the active Hermes home per call.
+
+        Inside Hermes (``self._env is None``), prefer
+        ``hermes_constants.get_hermes_home()`` so multi-profile gateways and
+        profile-scoped dashboard routes see the active profile rather than the
+        launch process's ``$HOME/.hermes``.
+        """
+        if self._env is None:
+            try:
+                from hermes_constants import get_hermes_home
+            except ImportError:
+                pass
+            else:
+                try:
+                    resolved = get_hermes_home()
+                    if resolved:
+                        return str(resolved)
+                except Exception as err:  # noqa: BLE001 - fail-soft
+                    self._log("warn", f"librarian: get_hermes_home failed (fail-soft): {err}")
         home = _read_secret("HERMES_HOME", self._env)
         if home:
             return home

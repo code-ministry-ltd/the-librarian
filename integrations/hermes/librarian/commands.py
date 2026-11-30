@@ -79,7 +79,7 @@ def register_commands(ctx: Any) -> None:
 
     commands = (
         (
-            "handoff",
+            "librarian-handoff",
             handoff,
             "Author and persist a cross-harness handoff document",
             "",

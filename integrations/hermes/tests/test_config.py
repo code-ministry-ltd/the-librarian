@@ -69,10 +69,21 @@ def test_load_config_defaults_timeout_when_absent_or_bad(tmp_path) -> None:
 
 def test_config_schema_declares_token_as_env_secret() -> None:
     fields = {f["key"]: f for f in config_schema()}
-    assert set(fields) == {"endpoint", "token", "agent_id", "project_key", "timeout_ms"}
+    assert set(fields) == {
+        "endpoint",
+        "token",
+        "agent_id",
+        "project_key",
+        "auto_save",
+        "journal",
+        "timeout_ms",
+    }
     assert fields["token"]["secret"] is True
     assert fields["token"]["env_var"] == "LIBRARIAN_AGENT_TOKEN"
     assert fields["endpoint"]["required"] is True
+    assert "url" not in fields["endpoint"]
+    assert fields["auto_save"]["default"] is True
+    assert fields["journal"]["default"] is True
 
 
 def test_is_available_lazy_loads_from_hermes_home_env(tmp_path) -> None:
@@ -267,3 +278,110 @@ def test_legacy_librarian_plugin_config_is_read_as_fallback_and_migrated_on_save
     cfg2 = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"})
     assert cfg2 is not None
     assert cfg2.endpoint == "https://new.example.com/mcp"
+
+
+def test_legacy_config_auto_migrates_to_canonical_path_on_read(tmp_path) -> None:
+    """Reading a legacy $HERMES_HOME/librarian-plugin/config.json automatically
+    copies it to $HERMES_HOME/librarian/config.json so Hermes's Web Dashboard
+    reflects the saved settings without requiring a re-save."""
+    legacy = tmp_path / "librarian-plugin" / "config.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(
+        json.dumps({"endpoint": "https://legacy.example.com/mcp", "agent_id": "old-id"}),
+        encoding="utf-8",
+    )
+
+    canonical = tmp_path / "librarian" / "config.json"
+    assert not canonical.exists()
+
+    cfg = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"})
+    assert cfg is not None
+    assert canonical.exists()
+    assert json.loads(canonical.read_text(encoding="utf-8")) == {
+        "endpoint": "https://legacy.example.com/mcp",
+        "agent_id": "old-id",
+    }
+
+
+def test_is_available_uses_hermes_constants_per_call_and_initialize_uses_own_home(
+    tmp_path, monkeypatch
+) -> None:
+    """Under a multi-profile gateway, is_available() resolves hermes_home via
+    hermes_constants.get_hermes_home() per call without caching self._config,
+    and initialize() always loads config from the hermes_home it receives."""
+    import sys
+    import types
+
+    launch_home = tmp_path / "launch-profile"
+    routed_home = tmp_path / "routed-profile"
+    save_config(
+        {"endpoint": "https://launch.example.com/mcp", "project_key": "launch"},
+        str(launch_home),
+    )
+    save_config(
+        {"endpoint": "https://routed.example.com/mcp", "project_key": "routed"},
+        str(routed_home),
+    )
+
+    active_home = [launch_home]
+    fake_constants = types.ModuleType("hermes_constants")
+    fake_constants.get_hermes_home = lambda: active_home[0]  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "hermes_constants", fake_constants)
+
+    fake_scope = types.ModuleType("agent.secret_scope")
+    fake_scope.get_secret = lambda name: "tok" if name == "LIBRARIAN_AGENT_TOKEN" else None  # type: ignore[attr-defined]
+    fake_agent = types.ModuleType("agent")
+    fake_agent.secret_scope = fake_scope  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent", fake_agent)
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", fake_scope)
+
+    p = LibrarianProvider()
+    assert p.is_available() is True
+    # Switch active profile to an unconfigured dir — is_available must not be stale.
+    empty_home = tmp_path / "empty-profile"
+    active_home[0] = empty_home
+    assert p.is_available() is False
+
+    # initialize() must always load config from its own hermes_home argument,
+    # even after is_available() ran against the launch profile.
+    active_home[0] = launch_home
+    assert p.is_available() is True
+    p.initialize("sess-routed", hermes_home=str(routed_home))
+    assert p._config is not None
+    assert p._config.endpoint == "https://routed.example.com/mcp"
+    assert p._config.project_key == "routed"
+
+
+def test_auto_save_and_journal_config_fields_round_trip_and_disable(tmp_path) -> None:
+    """auto_save and journal are boolean config.json fields (default True) that
+    disable per-turn capture and journal injection when set to False."""
+    import pytest
+    from _helpers import PRIMER, FakeClient
+
+    p = LibrarianProvider(env={"LIBRARIAN_AGENT_TOKEN": "tok"})
+    p.write_config_fields(
+        {
+            "endpoint": "https://librarian.example.com/mcp",
+            "auto_save": False,
+            "journal": False,
+        },
+        str(tmp_path),
+    )
+
+    read = p.read_config_fields(str(tmp_path))
+    assert read["values"]["auto_save"] is False
+    assert read["values"]["journal"] is False
+
+    cfg = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": "tok"})
+    assert cfg is not None
+    assert cfg.auto_save is False
+    assert cfg.journal is False
+
+    client = FakeClient(journal="# Journal\n\n## recent\n")
+    prov = LibrarianProvider(client=client, config=cfg, env={})
+    assert prov._auto_save_enabled() is False
+    assert prov.system_prompt_block() == PRIMER
+    assert client.journal_fetches == []
+
+    with pytest.raises(ValueError, match="must be a boolean"):
+        p.write_config_fields({"auto_save": "no"}, str(tmp_path))

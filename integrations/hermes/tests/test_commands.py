@@ -39,7 +39,7 @@ class _BareCtx:
 def test_registers_the_four_verbs() -> None:
     ctx = _CommandCtx()
     register_commands(ctx)
-    assert set(ctx.registered) == {"handoff", "takeover", "toggle-private"}
+    assert set(ctx.registered) == {"librarian-handoff", "takeover", "toggle-private"}
 
 
 def test_noop_when_ctx_has_no_register_command() -> None:
@@ -49,7 +49,7 @@ def test_noop_when_ctx_has_no_register_command() -> None:
 def test_prompts_route_to_the_seven_verb_surface() -> None:
     ctx = _CommandCtx()
     register_commands(ctx)
-    handoff = ctx.registered["handoff"]["handler"]()
+    handoff = ctx.registered["librarian-handoff"]["handler"]()
     assert "store_handoff" in handoff
     for heading in ("Start & intent", "Journey", "Current state", "What's left", "Open questions"):
         assert heading in handoff
@@ -90,7 +90,7 @@ def test_register_wires_provider_under_memory_loader() -> None:
 def test_register_wires_commands_under_general_loader() -> None:
     ctx = _CommandCtx()
     librarian.register(ctx)  # no register_memory_provider on this ctx
-    assert set(ctx.registered) == {"handoff", "takeover", "toggle-private"}
+    assert set(ctx.registered) == {"librarian-handoff", "takeover", "toggle-private"}
 
 
 def test_register_survives_a_bare_context() -> None:
