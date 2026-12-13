@@ -40,6 +40,25 @@ export {
 } from "./primer.js";
 export { isSecretKeyName, redactSecrets, type RedactionResult } from "./redact.js";
 export {
+  ALLOWED_SQL_TABLES,
+  assertSafeQueryPlan,
+  DEFAULT_HOURLY_ROWS_READ_BUDGET,
+  executeGuardedSql,
+  HourlyRowsReadBudget,
+  MAX_LIKE_PATTERN_BYTES,
+  MAX_SQL_LENGTH_BYTES,
+  MAX_SQL_OUTPUT_BYTES,
+  MAX_SQL_ROWS,
+  SqlGuardError,
+  validateReadOnlySql,
+  type ExecuteGuardedSqlOptions,
+  type GuardedSqlResult,
+  type RowsReadBudget,
+  type RowsReadBudgetState,
+  type SqlGuardErrorCode,
+  type ValidatedSql,
+} from "./sql-guard.js";
+export {
   formatToolBreadcrumb,
   MAX_TOOL_ARGS_CHARS,
   MAX_TOOL_FAILURE_DETAIL_CHARS,
