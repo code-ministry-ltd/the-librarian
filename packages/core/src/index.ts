@@ -13,4 +13,38 @@ export {
   type Migration,
 } from "./db/migrate.js";
 export type { SqlDb, SqlParam, SqlQueryResult, SqlRow } from "./db/types.js";
+export {
+  canonicalizeModel,
+  DEFAULT_MODEL_PRICING,
+  estimateUsageCost,
+  MODEL_PRICING_TABLE,
+  MODEL_PRICING_VERSION,
+  normalizeProviderUsage,
+  resolveModelPrice,
+  type ModelPrice,
+  type TokenUsageCounts,
+  type UsageCostEstimate,
+  type VersionedPricingTable,
+} from "./model-pricing.js";
+export {
+  composePrimer,
+  DEFAULT_PRIMER,
+  PRIMER_MAX_BYTES,
+  PRIMER_META_KEY,
+  readPrimer,
+  readPrimerAddendum,
+  utf8ByteLength,
+  validatePrimerAddendum,
+  writePrimerAddendum,
+  type PrimerValidationResult,
+} from "./primer.js";
+export { isSecretKeyName, redactSecrets, type RedactionResult } from "./redact.js";
+export {
+  formatToolBreadcrumb,
+  MAX_TOOL_ARGS_CHARS,
+  MAX_TOOL_FAILURE_DETAIL_CHARS,
+  MAX_TOOL_SUCCESS_DETAIL_CHARS,
+  type FormattedToolBreadcrumb,
+  type ToolCallInput,
+} from "./tool-breadcrumb.js";
 export const CORE_SCHEMA_VERSION = LATEST_SCHEMA_VERSION;

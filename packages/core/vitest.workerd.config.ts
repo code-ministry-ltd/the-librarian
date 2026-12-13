@@ -9,7 +9,7 @@ export default defineConfig({
     }),
   ],
   test: {
-    include: ["tests/workerd/**/*.workerd.test.ts"],
+    include: ["tests/**/*.unit.test.ts", "tests/workerd/**/*.workerd.test.ts"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },
