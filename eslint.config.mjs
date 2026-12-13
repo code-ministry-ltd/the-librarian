@@ -16,6 +16,7 @@ export default tseslint.config(
       "**/dist/**",
       "**/.astro/**",
       "**/.tmp/**",
+      "**/.wrangler/**",
       "**/coverage/**",
       "**/public/**",
       "pnpm-lock.yaml",
@@ -129,6 +130,7 @@ export default tseslint.config(
     plugins: { vitest },
     rules: {
       ...vitest.configs.recommended.rules,
+      "vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "run*Contract"] }],
     },
   },
 );
