@@ -242,9 +242,7 @@ def _validate_endpoint_url(endpoint: str) -> None:
         )
 
 
-def load_config(
-    hermes_home: str, env: Mapping[str, str] | None = None
-) -> LibrarianConfig | None:
+def load_config(hermes_home: str, env: Mapping[str, str] | None = None) -> LibrarianConfig | None:
     """Load config (non-secret from hermes_home, token from Hermes secret scope
     or injected env). Returns None if not fully configured."""
     values = _read_raw_config(hermes_home)
@@ -634,9 +632,7 @@ class LibrarianProvider(_Base):
             if not self._config_injected:
                 self._config = load_config(hermes_home, self._env)
         elif self._config is None:
-            self._log(
-                "error", "librarian: no hermes_home supplied; provider inert this session"
-            )
+            self._log("error", "librarian: no hermes_home supplied; provider inert this session")
             return
         if not self._client_injected:
             self._client = None

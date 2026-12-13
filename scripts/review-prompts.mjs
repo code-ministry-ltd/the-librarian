@@ -8,8 +8,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_REPO_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_MAX_DIFF_CHARS = 120_000;
 
 function git(args, cwd) {
@@ -72,7 +70,7 @@ function collectBoundedDiff(base, cwd, maxChars) {
  * git diff relative to `base`.
  */
 export function buildReviewPrompts(options) {
-  const cwd = options.cwd ?? DEFAULT_REPO_ROOT;
+  const cwd = options.cwd ?? process.cwd();
   const requestedBase = options.base ?? resolveDefaultBase(cwd);
   if (requestedBase.startsWith("-")) {
     throw new Error(`Invalid git base ref: ${requestedBase}`);
