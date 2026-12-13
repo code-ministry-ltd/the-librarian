@@ -1,6 +1,6 @@
 node_modules
 dist
-.next
+.tmp
 data
 public
 pnpm-lock.yaml

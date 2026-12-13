@@ -9,8 +9,9 @@ dist/
 .next/
 *.tsbuildinfo
 .e2e/
-apps/dashboard/playwright-report/
-apps/dashboard/test-results/
+.tmp/
+packages/web/playwright-report/
+packages/web/test-results/
 
 # agents
 .agents/

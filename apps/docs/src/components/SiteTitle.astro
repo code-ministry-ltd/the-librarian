@@ -1,0 +1,72 @@
+---
+import Default from "@astrojs/starlight/components/SiteTitle.astro";
+
+const pathname = Astro.url.pathname;
+const isV1 = pathname === "/v1" || pathname.startsWith("/v1/");
+---
+
+<div class="rr-title-wrap">
+  <Default />
+  <nav class="rr-version-switch" aria-label="Documentation version">
+    <a
+      href="/"
+      class:list={["rr-version-pill", { active: !isV1 }]}
+      aria-current={!isV1 ? "page" : undefined}
+    >
+      v2
+    </a>
+    <a
+      href="/v1/"
+      class:list={["rr-version-pill", { active: isV1 }]}
+      aria-current={isV1 ? "page" : undefined}
+    >
+      v1
+    </a>
+  </nav>
+</div>
+
+<style>
+  .rr-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+
+  .rr-version-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.15rem;
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.375rem;
+    background: var(--sl-color-bg-inline-code);
+    font-family: var(--sl-font-mono);
+    font-size: 0.75rem;
+    line-height: 1;
+  }
+
+  .rr-version-pill {
+    display: inline-block;
+    padding: 0.25rem 0.45rem;
+    border-radius: 0.25rem;
+    color: var(--sl-color-text);
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .rr-version-pill:hover {
+    text-decoration: underline;
+  }
+
+  .rr-version-pill.active {
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+    font-weight: 600;
+  }
+
+  .rr-version-pill:focus-visible {
+    outline: 2px solid var(--sl-color-text-accent);
+    outline-offset: 2px;
+  }
+</style>
