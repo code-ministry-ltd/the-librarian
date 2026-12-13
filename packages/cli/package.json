@@ -1,13 +1,20 @@
 {
-  "name": "@librarian/cli",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@the-librarian/cli",
+  "version": "2.0.0-alpha.0",
+  "description": "The Librarian 2.0 CLI: one-command self-hosted install, Cloud connect, harness setup, and transcript import.",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
-  "description": "the-librarian CLI binary.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "the-librarian": "./dist/bin.js"
+    "librarian": "dist/bin.js"
   },
   "exports": {
     ".": {
@@ -15,23 +22,18 @@
       "import": "./dist/index.js"
     }
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "prepare": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.json",
-    "rebuild": "node --no-warnings dist/bin.js rebuild",
-    "seed": "node --no-warnings dist/bin.js seed",
-    "test:vitest": "vitest run",
-    "test": "pnpm run build && pnpm run test:vitest",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@librarian/core": "workspace:*",
-    "@librarian/mcp-server": "workspace:*"
+    "typecheck": "tsc --noEmit",
+    "test:vitest": "vitest run --passWithNoTests",
+    "test": "pnpm run build && pnpm run test:vitest"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
+    "@types/node": "^24.10.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "license": "Apache-2.0"
+  }
 }

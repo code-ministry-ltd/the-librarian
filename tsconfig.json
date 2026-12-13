@@ -1,10 +1,8 @@
 {
-  "files": [],
-  "references": [
-    { "path": "./packages/core" },
-    { "path": "./packages/mcp-server" },
-    { "path": "./packages/cli" },
-    { "path": "./packages/intake-eval" },
-    { "path": "./packages/installer-cli" }
-  ]
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["eslint.config.mjs", "vitest.config.ts", "scripts/**/*.mjs"]
 }

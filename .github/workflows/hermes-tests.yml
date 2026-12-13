@@ -2,16 +2,10 @@ name: Hermes adapter tests
 
 on:
   push:
-    # `pull_request:` is intentionally absent, matching ci.yml: with both
-    # triggers every PR push fires twice. Push-only is sufficient — the PR UI
-    # picks up the branch's check runs automatically.
     paths:
       - "integrations/hermes/**"
       - ".github/workflows/hermes-tests.yml"
-      # The pytest suite re-derives schema parity from the server's TS tool
-      # sources, so a server-side surface change must re-run it (the Phase 2
-      # review caught exactly this drift slipping through).
-      - "packages/mcp-server/src/mcp/tools/**"
+      - "packages/core/src/mcp/**"
 
 permissions:
   contents: read
@@ -22,7 +16,7 @@ concurrency:
 
 jobs:
   pytest:
-    name: pytest (integrations/hermes)
+    name: ruff + pytest (integrations/hermes)
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -39,9 +33,13 @@ jobs:
         with:
           python-version: "3.11"
 
-      # The adapter itself is stdlib-only; requirements-dev.txt is pytest.
       - name: Install dev dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install ruff -r requirements-dev.txt
+
+      - name: Lint & format check (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
 
       - name: Byte-compile the package
         run: python -m py_compile librarian/*.py tests/*.py

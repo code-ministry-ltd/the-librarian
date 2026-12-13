@@ -2,8 +2,11 @@ pre-commit:
   parallel: true
   commands:
     prettier:
-      glob: "*.{js,mjs,cjs,ts,tsx,jsx,json,md,yml,yaml,css,html}"
+      glob: "*.{js,mjs,cjs,ts,tsx,jsx,json,md,yml,yaml,css,html,astro}"
       run: pnpm exec prettier --check {staged_files}
     eslint:
       glob: "*.{js,mjs,cjs,ts,tsx,jsx}"
       run: pnpm exec eslint --max-warnings 0 --no-warn-ignored {staged_files}
+    ruff:
+      glob: "integrations/hermes/**/*.py"
+      run: "if command -v ruff >/dev/null 2>&1; then ruff check {staged_files} && ruff format --check {staged_files}; fi"
