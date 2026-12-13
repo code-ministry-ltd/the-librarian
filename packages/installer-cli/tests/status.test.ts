@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetRunner, setRunner } from "../src/exec.js";
 import { codexConfigPath, envFilePath, resetHomeOverride, setHomeOverride } from "../src/paths.js";
-import { compareVersions, isBehind } from "../src/semver.js";
+import { compareVersions, isBehind, majorVersion } from "../src/semver.js";
 import { resetLatestFetcher, setLatestFetcher, status } from "../src/status.js";
 import { FakeRunner, withTempHome } from "./helpers.js";
 
@@ -97,5 +97,18 @@ describe("semver-ish compare", () => {
     expect(isBehind("1.0.0", "2.0.0")).toBe(true);
     expect(isBehind("", "2.0.0")).toBe(false);
     expect(isBehind("1.0.0", "")).toBe(false);
+  });
+
+  it("extracts majorVersion for stable, v-prefixed, and prerelease versions", () => {
+    expect(majorVersion("1.54.9")).toBe(1);
+    expect(majorVersion("v2.0.0")).toBe(2);
+    expect(majorVersion("V2.0.0")).toBe(2);
+    expect(majorVersion("2.0.0-alpha.1")).toBe(2);
+    expect(majorVersion("2.0.0+abc")).toBe(2);
+    expect(majorVersion("3.1.4")).toBe(3);
+    expect(majorVersion("")).toBeNull();
+    expect(majorVersion("nightly")).toBeNull();
+    expect(majorVersion("2abc")).toBeNull();
+    expect(majorVersion("2.0.0\ninjected")).toBeNull();
   });
 });

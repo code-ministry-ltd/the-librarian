@@ -876,16 +876,20 @@ export async function runAutoUpdate(options: RunOptions = {}): Promise<AutoUpdat
           ? { healthIntervalMs: options.healthIntervalMs }
           : {}),
       });
-      // Stamp last_run_at only after a successful replacement or exact-target
-      // check. Write through the running container's internal tRPC; a failed
-      // stamp is logged but not fatal because the lifecycle check itself passed.
+      // Stamp last_run_at only after a successful replacement, exact-target
+      // check, or major-version cap skip (so the hourly timer respects the
+      // configured cadence instead of re-checking GitHub every hour). Write
+      // through the running container's internal tRPC; a failed stamp is logged
+      // but not fatal because the lifecycle check itself passed.
       const stamped = await stampRunInServer();
       const stampNote = stamped
         ? ""
         : " (note: could not stamp last_run_at — will re-check next fire)";
-      const line = result.changed
-        ? `autoupdate: updated successfully${stampNote}.`
-        : `autoupdate: checked; already up to date${stampNote}.`;
+      const line = result.skippedMajorVersion
+        ? `autoupdate: skipped major release v${result.skippedMajorVersion} (1.x installs do not auto-upgrade to v2.x)${stampNote}.`
+        : result.changed
+          ? `autoupdate: updated successfully${stampNote}.`
+          : `autoupdate: checked; already up to date${stampNote}.`;
       log(line);
       // The inner update's own output (carries an at-most-once fresh token note).
       return { output: `${line}\n${redactSecrets(result.output)}` };

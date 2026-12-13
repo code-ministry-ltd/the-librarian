@@ -1186,4 +1186,45 @@ describe("autoupdate --run — the gated, fail-soft wrapper the timer fires", ()
     const result = await runAutoUpdate({ now: new Date() });
     expect(result.output).toMatch(/not due yet/i);
   });
+
+  it("caps auto-updates below 2.0.0, prints the v2.0 upgrade notice, stamps last_run_at, and touches no container", async () => {
+    await withTempHome(async (home) => {
+      seedDeployState(home);
+      const runner = new FakeRunner()
+        .withWhich("docker")
+        .onRun("docker", ["info"], { code: 0 })
+        .withFallback({ code: 0 });
+      const bridgeOps: string[] = [];
+      withBridge(runner, {
+        getConfig: { enabled: true, cadence: "daily", lastRunAt: null },
+        bridgeOps,
+      });
+      const streams: string[][] = [];
+      setStreamer({
+        stream: async (_cmd, args) => {
+          streams.push([...args]);
+          return 0;
+        },
+      });
+      setDockerRunner(runner);
+      setLatestFetcher(async () => "2.0.0");
+      const logs: string[] = [];
+
+      const result = await runAutoUpdate({ home, log: (l) => logs.push(l), healthIntervalMs: 0 });
+
+      expect(streams).toEqual([]);
+      expect(
+        runner.calls.some(
+          (call) =>
+            call.cmd === "docker" &&
+            ["stop", "rm", "create", "start", "pull"].includes(call.args[0] ?? ""),
+        ),
+      ).toBe(false);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatch(/skipped major release v2\.0\.0/i);
+      expect(result.output).toMatch(/breaking major release/i);
+      expect(result.output).toMatch(/ghcr\.io\/code-ministry-ltd\/the-librarian:v1/);
+      expect(bridgeOps).toContain("stampRun");
+    });
+  });
 });
