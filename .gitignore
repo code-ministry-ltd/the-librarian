@@ -10,6 +10,7 @@ dist/
 *.tsbuildinfo
 .e2e/
 .tmp/
+.wrangler/
 packages/web/playwright-report/
 packages/web/test-results/
 

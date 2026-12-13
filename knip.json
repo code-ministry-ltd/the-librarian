@@ -6,6 +6,11 @@
     ".": {
       "entry": ["scripts/*.mjs"],
       "project": ["scripts/**/*.mjs"]
+    },
+    "packages/core": {
+      "entry": ["tests/workerd/worker.ts", "vitest*.config.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts"],
+      "ignoreDependencies": ["cloudflare", "wrangler"]
     }
   }
 }
