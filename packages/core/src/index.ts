@@ -14,6 +14,25 @@ export {
 } from "./db/migrate.js";
 export type { SqlDb, SqlParam, SqlQueryResult, SqlRow } from "./db/types.js";
 export {
+  deleteSession,
+  ingestTranscriptDelta,
+  IngestValidationError,
+  MAX_FIRST_PROMPT_CHARS,
+  MAX_TURN_TEXT_CHARS,
+  MAX_TURNS_PER_DELTA,
+  MAX_USAGE_PER_DELTA,
+  PRIVATE_OFF_MARKER,
+  PRIVATE_ON_MARKER,
+  type DeleteSessionResult,
+  type IngestOptions,
+  type IngestResult,
+  type SessionSource,
+  type TranscriptDeltaInput,
+  type TranscriptTurnInput,
+  type TurnRole,
+  type UsageEventInput,
+} from "./ingest.js";
+export {
   canonicalizeModel,
   DEFAULT_MODEL_PRICING,
   estimateUsageCost,
@@ -66,4 +85,5 @@ export {
   type FormattedToolBreadcrumb,
   type ToolCallInput,
 } from "./tool-breadcrumb.js";
+
 export const CORE_SCHEMA_VERSION = LATEST_SCHEMA_VERSION;
