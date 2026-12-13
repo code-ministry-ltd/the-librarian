@@ -15,6 +15,10 @@ changes from this point forward are catalogued here.
 
 - **Cap 1.x server updates below `2.0.0`.** `librarian server update` and `librarian server autoupdate --run` now ignore releases with `major >= 2` when resolving the latest release automatically, leaving 1.x containers untouched and printing an explicit v2.0 upgrade notice (with instructions to pin `ghcr.io/code-ministry-ltd/the-librarian:v1` or migrate to v2.0).
 
+### Security
+
+- **Override transitive `cross-spawn` to `7.1.2` and `tar` to `8.1.8`.** Resolves high/critical npm audit advisories on transitive `node-llama-cpp` dependencies so 1.x CI stays green.
+
 ## [1.54.8] — 2026-11-30
 
 ### Security
