@@ -94,3 +94,15 @@ export function isBehind(installed: string, latest: string): boolean {
   if (!installed || !latest) return false;
   return compareVersions(installed, latest) < 0;
 }
+
+/**
+ * Extract the leading major version integer (`v2.0.0-alpha.1` → `2`), or `null`
+ * if the string does not start with a valid numeric major component.
+ */
+export function majorVersion(version: string): number | null {
+  const trimmed = version.trim().replace(/^v/i, "");
+  if (!trimmed || /[\s\p{Cc}]/u.test(trimmed)) return null;
+  const match = /^(\d+)(?:\.|-|\+|$)/.exec(trimmed);
+  if (!match?.[1]) return null;
+  return Number.parseInt(match[1], 10);
+}

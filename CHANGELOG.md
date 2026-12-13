@@ -9,6 +9,12 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.9] — 2026-12-13
+
+### Fixed
+
+- **Cap 1.x server updates below `2.0.0`.** `librarian server update` and `librarian server autoupdate --run` now ignore releases with `major >= 2` when resolving the latest release automatically, leaving 1.x containers untouched and printing an explicit v2.0 upgrade notice (with instructions to pin `ghcr.io/code-ministry-ltd/the-librarian:v1` or migrate to v2.0).
+
 ## [1.54.8] — 2026-11-30
 
 ### Security
@@ -5734,6 +5740,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.8...v1.54.9
 [1.54.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.7...v1.54.8
 [1.54.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.6...v1.54.7
 [1.54.6]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.5...v1.54.6

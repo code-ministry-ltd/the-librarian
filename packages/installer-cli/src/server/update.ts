@@ -15,6 +15,7 @@ import {
   parseLiveDns,
   resolveDnsConfig,
 } from "./dns.js";
+import { majorVersion } from "../semver.js";
 import { fetchLatestVersion } from "../status.js";
 import { type DeployState, readDeployState } from "./deploy-state.js";
 import {
@@ -65,8 +66,22 @@ export class UpdateError extends Error {
 
 export interface UpdateResult {
   output: string;
-  /** True only when a replacement completed; false for an exact healthy no-op. */
+  /** True only when a replacement completed; false for an exact healthy no-op or major-version cap. */
   changed: boolean;
+  /** Set (without leading `v`) when automatic update skipped a breaking major release (`>= 2.0.0`). */
+  skippedMajorVersion?: string | undefined;
+}
+
+/** 1.x servers never auto-upgrade to major >= 2; operators opt into v2.0 explicitly. */
+const V1_MAX_EXCLUSIVE_MAJOR = 2;
+
+function formatMajorUpgradeNotice(latestVersion: string): string {
+  const normalized = latestVersion.trim().replace(/^v/i, "");
+  return [
+    `Skipping automatic upgrade to v${normalized} — The Librarian 2.0 is a breaking major release and is not auto-applied to 1.x servers.`,
+    "Your 1.x server was left untouched. To stay on 1.x, pin `ghcr.io/code-ministry-ltd/the-librarian:v1` or pass an explicit `--ref v1.x.y`.",
+    "To migrate to v2.0, see the upgrade guide at https://librarian-docs.codeministry.net.",
+  ].join("\n");
 }
 
 interface LiveContainer {
@@ -172,7 +187,15 @@ async function performUpdate(
   state: DeployState,
   target: DeploymentTarget,
 ): Promise<UpdateResult> {
-  const targetRef = await resolveTargetRef(target);
+  const resolved = await resolveTargetRef(target);
+  if (resolved.kind === "major-capped") {
+    return {
+      output: formatMajorUpgradeNotice(resolved.latest),
+      changed: false,
+      skippedMajorVersion: resolved.latest,
+    };
+  }
+  const targetRef = resolved.ref;
   // A moving source ref must be fetched and resolved before idempotency. The
   // checkout may move while the current service continues serving; no image is
   // built and no credential/container state is touched yet.
@@ -373,9 +396,11 @@ async function performUpdate(
   };
 }
 
-async function resolveTargetRef(target: DeploymentTarget): Promise<string> {
-  if (target.imageSource === "source") return target.ref;
-  if (target.ref) return target.ref;
+type TargetRefResolution = { kind: "ref"; ref: string } | { kind: "major-capped"; latest: string };
+
+async function resolveTargetRef(target: DeploymentTarget): Promise<TargetRefResolution> {
+  if (target.imageSource === "source") return { kind: "ref", ref: target.ref };
+  if (target.ref) return { kind: "ref", ref: target.ref };
   const latest = await fetchLatestVersion();
   if (!latest) {
     throw new UpdateError(
@@ -383,7 +408,12 @@ async function resolveTargetRef(target: DeploymentTarget): Promise<string> {
         "`--ref vX.Y.Z`. Stable updates never fall back to a source build.",
     );
   }
-  return `v${latest}`;
+  const normalized = latest.trim().replace(/^v/i, "");
+  const major = majorVersion(normalized);
+  if (major !== null && major >= V1_MAX_EXCLUSIVE_MAJOR) {
+    return { kind: "major-capped", latest: normalized };
+  }
+  return { kind: "ref", ref: `v${normalized}` };
 }
 
 async function prepareTarget(

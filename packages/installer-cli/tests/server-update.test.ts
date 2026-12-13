@@ -1499,4 +1499,47 @@ describe("server update — lifecycle guardrails", () => {
       expect(fs.existsSync(path.join(deployDir(home), ".autoupdate.lock"))).toBe(false);
     });
   });
+
+  it("refuses to auto-upgrade 1.x servers to v2.0.0+ and prints an upgrade notice", async () => {
+    await withTempHome(async (home) => {
+      seedSource(home);
+      for (const latest of ["2.0.0", "2.0.0-alpha.1", "3.1.0"]) {
+        streamCalls = [];
+        setLatestFetcher(async () => latest);
+        const runner = baseRunner();
+        setDockerRunner(runner);
+
+        const result = await runCli(["server", "update"], { home });
+
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toMatch(/skipping automatic upgrade to v/i);
+        expect(result.stdout).toContain(`v${latest}`);
+        expect(result.stdout).toMatch(/2\.0/);
+        expect(result.stdout).toMatch(/ghcr\.io\/code-ministry-ltd\/the-librarian:v1/);
+        expect(streamCalls).toEqual([]);
+        expect(
+          runner.calls.some(
+            (call) =>
+              call.cmd === "docker" &&
+              ["stop", "rm", "create", "start", "pull"].includes(call.args[0] ?? ""),
+          ),
+        ).toBe(false);
+        expect(fs.existsSync(path.join(deployDir(home), ".autoupdate.lock"))).toBe(false);
+      }
+    });
+  });
+
+  it("allows an explicit 1.x --ref even when latest on GitHub is v2.0.0+", async () => {
+    await withTempHome(async (home) => {
+      seedSource(home);
+      setLatestFetcher(async () => "2.0.0");
+      const runner = scriptSuccessfulReplacement(baseRunner(), home, NEW_DIGEST);
+      setDockerRunner(runner);
+
+      const result = await runCli(["server", "update", "--ref", NEW_REF], { home });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).not.toMatch(/skipping automatic upgrade/i);
+      expect(readDeployState(deployDir(home))?.ref).toBe(NEW_REF);
+    });
+  });
 });
