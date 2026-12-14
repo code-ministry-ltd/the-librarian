@@ -75,6 +75,14 @@ def test_local_override_banner_does_not_blame_the_organisation() -> None:
     assert "disabled on this machine" in block
     assert "organisation" not in block
 
+    # With both the local override and the org ban, the org's message wins.
+    both = LibrarianProvider(
+        client=FakeClient(primer=PRIMER, allow_private_mode=False, org_name="Acme"),
+        config=LibrarianConfig(ENDPOINT, TOKEN),
+        env={"LIBRARIAN_ALLOW_PRIVATE_MODE": "false"},
+    )
+    assert "disabled by your organisation (Acme)" in both.system_prompt_block()
+
 
 def test_refusal_strings_match_the_js_capture_helpers() -> None:
     from librarian.privacy import LOCAL_PRIVATE_MODE_REFUSAL, PRIVATE_MODE_REFUSAL

@@ -19,7 +19,7 @@ Toggle to **Scriptorium** dark mode from the top bar; the preference is stored l
 
 Track monthly token volume, 12-month trends, daily cache-hit ratios, and estimated USD cost and prompt-cache savings. Click any platform (harness) row to drill down per model, open top sessions directly in the transcript inspector, or customise per-model rates.
 
-Spend is also broken down **by project** (when the month spans more than one) and, on a Librarian Cloud team shelf, **by member**. Click a project or member to filter the whole page to it. Usage uploaded in private mode carries no project and is listed as *(none or private)*.
+Spend is also broken down **by project** (when the month spans more than one) and, on a Librarian Cloud team shelf, **by member** (owners and admins only; members see team totals). Click a project or member to filter the whole page to it. Usage uploaded in private mode carries no project and is listed as *(none or private)*.
 
 ![Reading Room Token and Cost Analytics view](../../../assets/screenshots/v2/usage-light.png)
 

@@ -710,6 +710,23 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
       return bodies.join("\n");
     };
 
+    // A policy that can't be read (not a 404) stops the import before any upload.
+    const uploads: string[] = [];
+    const blocked = await runImport({
+      env,
+      harnesses: ["claude"],
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("/shelf/policy")) return new Response("down", { status: 503 });
+        uploads.push(String(url));
+        return new Response("{}", { status: 200 });
+      },
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(blocked.exitCode).toBe(1);
+    expect(blocked.problems[0]).toContain("HTTP 503");
+    expect(uploads).toEqual([]);
+
     const strict = await run(false);
     expect(strict).toContain("Quarterly numbers draft");
     expect(strict).toContain("Drafted the numbers.");

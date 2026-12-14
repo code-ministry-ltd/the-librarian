@@ -436,13 +436,20 @@ export function createLibrarianApp(
   // Dashboard API — Usage & Spend Analytics (`usage_daily`)
   app.get("/api/analytics/usage", (c) => {
     const q = c.req.query();
+    // Per-member spend is for owners/admins; a plain member of an org shelf sees team totals
+    // but not colleagues' individual spend (no member breakdown, facet or filter).
+    const canSeeMembers = c.get("auth").role !== "member";
     const res = getUsageAnalytics(deps.db, {
       month: q.month,
       project: q.project,
       harness: q.harness,
       machine: q.machine,
-      member_id: q.member_id,
+      member_id: canSeeMembers ? q.member_id : undefined,
     });
+    if (!canSeeMembers) {
+      res.breakdowns.members = [];
+      res.facets.members = [];
+    }
     return c.json(res);
   });
 
