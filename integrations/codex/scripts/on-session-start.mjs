@@ -1,11 +1,8 @@
 #!/usr/bin/env node
-// Codex `SessionStart` hook entry (spec 078) — a thin shell over
-// lib/session-start.mjs: it puts the recent window of the conversation journal in
-// front of the model when a session starts, resumes or is compacted, and records
-// whether the server accepts `project` on /transcript.
-//
-// Its contract is the exit code: ALWAYS 0, never a stack trace. Every failure prints
-// nothing, and the session starts as it would without The Librarian.
+// Codex `SessionStart` hook entry — thin shell over `lib/session-start.mjs`.
+// Delivers the v2 Primer (`/primer.md`, fail-soft to static fallback) and caches
+// the server's `allow_private_mode` policy. Zero unsolicited journal injection.
+// Always exits 0 and never leaks a stack trace.
 
 import process from "node:process";
 import { runSessionStart } from "./lib/session-start.mjs";

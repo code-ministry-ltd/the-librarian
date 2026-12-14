@@ -1,0 +1,297 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_PRIMER } from "../../packages/core/dist/index.js";
+import {
+  buildV2Deltas,
+  createPrivateTracker,
+  DEFAULT_PRIMER_FALLBACK,
+  fetchPrimer,
+  formatToolBreadcrumb,
+  isProjectIgnored,
+  postDelta,
+  PRIVATE_OFF,
+  PRIVATE_ON,
+  probeHealthz,
+  redactSecrets,
+  resolveAllowPrivateMode,
+  sanitizeArgs,
+} from "./capture-helpers.mjs";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+
+describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
+  const tempDirs = [];
+
+  function makeTempDir(prefix) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      fs.rmSync(tempDirs.pop(), { recursive: true, force: true });
+    }
+  });
+
+  it("keeps every standalone copy byte-identical to _shared and DEFAULT_PRIMER_FALLBACK in sync with @the-librarian/core", () => {
+    expect(DEFAULT_PRIMER_FALLBACK).toBe(DEFAULT_PRIMER);
+
+    const canonical = fs.readFileSync(
+      path.join(REPO_ROOT, "integrations/_shared/capture-helpers.mjs"),
+      "utf8",
+    );
+    const copies = [
+      "integrations/claude/scripts/lib/capture-helpers.mjs",
+      "integrations/codex/scripts/lib/capture-helpers.mjs",
+      "integrations/antigravity/scripts/lib/capture-helpers.mjs",
+      "integrations/opencode/plugin/lib/capture-helpers.mjs",
+    ];
+    for (const rel of copies) {
+      const actual = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+      expect(actual, `${rel} drifted from integrations/_shared/capture-helpers.mjs`).toBe(
+        canonical,
+      );
+    }
+  });
+
+  it("redacts dynamically assembled secrets idempotently while preserving LLM token telemetry", () => {
+    const fakeApiKey = ["sk", "ant", "testkey1234567890abcdef"].join("-");
+    const fakeGh = ["ghp", "abcdefghijklmnopqrstuvwxyz0123456789"].join("_");
+    const fakeUrl = `https://alice:${["super", "secret", "pw99"].join("")}@db.example.com/app`;
+    const fakeAuth = `Authorization: Bearer ${["tok", "abcdef1234567890"].join("_")}`;
+    const sample = [
+      `key=${fakeApiKey}`,
+      `gh=${fakeGh}`,
+      `db=${fakeUrl}`,
+      fakeAuth,
+      "metrics: input_tokens: 1200, cache_read_tokens=500, max_tokens=4096",
+    ].join("\n");
+
+    const pass1 = redactSecrets(sample);
+    expect(pass1.count).toBeGreaterThanOrEqual(4);
+    expect(pass1.redacted).not.toContain(fakeApiKey);
+    expect(pass1.redacted).not.toContain(fakeGh);
+    expect(pass1.redacted).not.toContain("supersecretpw99");
+    expect(pass1.redacted).not.toContain("abcdef1234567890");
+    expect(pass1.redacted).toContain("input_tokens: 1200");
+    expect(pass1.redacted).toContain("cache_read_tokens=500");
+
+    const pass2 = redactSecrets(pass1.redacted);
+    expect(pass2.count).toBe(0);
+    expect(pass2.redacted).toBe(pass1.redacted);
+  });
+
+  it("sanitizes >2 KB Write/Edit tool args and formats failure-aware breadcrumbs without losing structured fields", () => {
+    const fakeSecret = ["ghp", "zyxwvutsrqponmlkjihgfedcba9876543210"].join("_");
+    const bigBody = `${"const x = 1;\n".repeat(300)}`;
+    const sanitized = sanitizeArgs({
+      file_path: "/repo/src/app.ts",
+      content: bigBody,
+      api_key: fakeSecret,
+    });
+    expect(sanitized.file_path).toBe("/repo/src/app.ts");
+    expect(sanitized.content).toMatch(/^<\d+ lines, \d+ chars>$/);
+    expect(sanitized.api_key).toBe("[REDACTED:secret]");
+
+    const failCrumb = formatToolBreadcrumb({
+      toolName: "bash",
+      args: { command: `curl -H "Authorization: Bearer ${fakeSecret}"`, api_key: fakeSecret },
+      ok: false,
+      exitCode: 1,
+      error: "command failed",
+      stderr: "AssertionError: expected 200 to be 429",
+      stdout: `${"noise line\n".repeat(400)}FATAL: rate limiter tripped`,
+    });
+    expect(failCrumb.toolOk).toBe(0);
+    expect(failCrumb.text).toContain("bash(");
+    expect(failCrumb.text).toContain("error (exit 1)");
+    expect(failCrumb.text).toContain("AssertionError: expected 200 to be 429");
+    expect(failCrumb.text).not.toContain(fakeSecret);
+
+    const readCrumb = formatToolBreadcrumb({
+      toolName: "read_file",
+      args: { file_path: "/repo/src/index.ts" },
+      ok: true,
+      output: "line1\nline2\nline3",
+    });
+    expect(readCrumb.toolOk).toBe(1);
+    expect(readCrumb.text).toBe("read_file(/repo/src/index.ts, 3 lines) -> ok");
+  });
+
+  it("respects nested directory prefixes, repo-local sentinels, negation, and $HOME comment safety in .librarianignore", () => {
+    const root = makeTempDir("librarian-ignore-");
+    const fakeHome = path.join(root, "home");
+    const nestedClient = path.join(root, "work", "clients", "acme", "backend");
+    const repoB = path.join(root, "public-app");
+    const repoC = path.join(root, "sentinel-repo");
+    fs.mkdirSync(path.join(fakeHome, ".config", "the-librarian"), { recursive: true });
+    fs.mkdirSync(path.join(nestedClient, ".git"), { recursive: true });
+    fs.mkdirSync(path.join(repoB, ".git"), { recursive: true });
+    fs.mkdirSync(path.join(repoC, ".git"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(fakeHome, ".config", "the-librarian", "ignore"),
+      "# ignore nested client path\nclients/acme\n",
+    );
+    // Comments-only ~/.librarianignore must NOT treat $HOME itself as a repo opt-out sentinel!
+    fs.writeFileSync(path.join(fakeHome, ".librarianignore"), "# empty global comments only\n");
+    // Empty .librarianignore inside a repo opts that repo out.
+    fs.writeFileSync(path.join(repoC, ".librarianignore"), "# opt out\n");
+
+    const env = { HOME: fakeHome };
+    expect(isProjectIgnored(fakeHome, env)).toBe(false);
+    expect(isProjectIgnored(nestedClient, env)).toBe(true);
+    expect(isProjectIgnored(repoB, env)).toBe(false);
+    expect(isProjectIgnored(repoC, env)).toBe(true);
+
+    // Negation rule inside nestedClient overrides global ignore.
+    fs.writeFileSync(path.join(nestedClient, ".librarianignore"), "!clients/acme\n");
+    expect(isProjectIgnored(nestedClient, env)).toBe(false);
+  });
+
+  it("strips private spans client-side, suppresses empty ended-only deltas, and preserves endPrivate=false under org compliance", () => {
+    const realSessionId = "sess-real-uuid-9999";
+    const tracker = createPrivateTracker({
+      startPrivate: false,
+      startTurnSeq: 0,
+      allowPrivateMode: true,
+    });
+    tracker.observeTurn({ role: "user", text: "Public question" });
+    tracker.observeUsage({
+      id: `${realSessionId}:m1`,
+      model: "claude-opus-4-6",
+      input_uncached: 100,
+      output: 50,
+    });
+    tracker.observeTurn({ role: "user", text: `${PRIVATE_ON} top secret payroll discussion` });
+    tracker.observeTurn({
+      role: "tool",
+      tool_name: "bash",
+      tool_ok: 1,
+      text: "cat /private/payroll.csv",
+    });
+    tracker.observeUsage({
+      id: `${realSessionId}:m2`,
+      model: "claude-opus-4-6",
+      input_uncached: 300,
+      output: 90,
+    });
+    tracker.observeTurn({ role: "user", text: PRIVATE_OFF });
+    tracker.observeTurn({ role: "user", text: "Back to public work" });
+
+    const res = tracker.result();
+    expect(res.publicTurns.map((t) => t.seq)).toEqual([1, 2]);
+    expect(res.endTurnSeq).toBe(2);
+
+    const { publicPayload, privateUsagePayload } = buildV2Deltas({
+      convId: realSessionId,
+      harness: "claude",
+      seq: 1,
+      project: "my-secret-proj",
+      machine: "workstation",
+      ended: false,
+      ...res,
+    });
+
+    const pubWire = JSON.stringify(publicPayload);
+    expect(pubWire).toContain("Public question");
+    expect(pubWire).toContain("Back to public work");
+    expect(pubWire).not.toContain("payroll");
+    expect(pubWire).not.toContain(PRIVATE_ON);
+    expect(pubWire).not.toContain(PRIVATE_OFF);
+
+    const privWire = JSON.stringify(privateUsagePayload);
+    expect(privateUsagePayload.is_private).toBe(true);
+    expect(privateUsagePayload.turns).toEqual([]);
+    expect(privateUsagePayload.conv_id).toBeUndefined();
+    expect(privateUsagePayload.project).toBeUndefined();
+    expect(privWire).not.toContain(realSessionId);
+    expect(privWire).not.toContain("my-secret-proj");
+    expect(privWire).not.toContain("payroll");
+    expect(privateUsagePayload.usage[0].id).toMatch(/^priv:[0-9a-f]{32}$/);
+
+    // Empty / never-public session with ended=true must NOT transmit conv_id/project!
+    const emptyEnd = buildV2Deltas({
+      convId: realSessionId,
+      harness: "claude",
+      seq: 1,
+      project: "my-secret-proj",
+      machine: "workstation",
+      ended: true,
+      hasPriorPublic: false,
+      publicTurns: [],
+      publicUsage: [],
+      privateUsage: [],
+    });
+    expect(emptyEnd.publicPayload).toBeNull();
+
+    // Org compliance policy (`allowPrivateMode: false`): keeps turns AND keeps endPrivate=false.
+    const compliance = createPrivateTracker({ startPrivate: false, allowPrivateMode: false });
+    compliance.observeTurn({ role: "user", text: `${PRIVATE_ON} audited enterprise prompt` });
+    const compRes = compliance.result();
+    expect(compRes.endPrivate).toBe(false);
+    expect(compRes.publicTurns).toHaveLength(1);
+    expect(compRes.publicTurns[0].text).toContain("audited enterprise prompt");
+  });
+
+  it("enforces Bearer-header-only + redirect:error on postDelta, fail-soft fetchPrimer, probeHealthz, and resolveAllowPrivateMode", async () => {
+    const fakeTok = ["lib", "bearer", "unitcheck12345"].join("_");
+    const calls = [];
+    const mockFetch = async (url, init) => {
+      calls.push({ url, init });
+      if (String(url).endsWith("/primer.md")) {
+        return new Response("Custom operator primer\n", { status: 200 });
+      }
+      if (String(url).endsWith("/healthz")) {
+        return new Response(JSON.stringify({ ok: true, allow_private_mode: false }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const ack = await postDelta(
+      "https://lib.example.test/transcript",
+      { conv_id: "c1", harness: "claude", turns: [] },
+      fakeTok,
+      mockFetch,
+    );
+    expect(ack.ok).toBe(true);
+    expect(calls[0].url).toBe("https://lib.example.test/transcript");
+    expect(calls[0].url).not.toContain(fakeTok);
+    expect(calls[0].init.redirect).toBe("error");
+    expect(calls[0].init.headers.authorization).toBe(`Bearer ${fakeTok}`);
+
+    const env = {
+      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
+      LIBRARIAN_AGENT_TOKEN: fakeTok,
+    };
+    expect(await fetchPrimer(env, mockFetch)).toBe("Custom operator primer");
+    expect(await fetchPrimer({}, mockFetch)).toBe(DEFAULT_PRIMER_FALLBACK);
+    expect(await fetchPrimer(env, async () => new Response("err", { status: 500 }))).toBe(
+      DEFAULT_PRIMER_FALLBACK,
+    );
+    expect(
+      await fetchPrimer(env, async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+    ).toBe(DEFAULT_PRIMER_FALLBACK);
+
+    expect(await probeHealthz(env, mockFetch)).toEqual({
+      reachable: true,
+      allowPrivateMode: false,
+    });
+    expect(
+      await probeHealthz(env, async () => {
+        throw new Error("timeout");
+      }),
+    ).toEqual({ reachable: false, allowPrivateMode: true });
+
+    expect(resolveAllowPrivateMode({}, true)).toBe(true);
+    expect(resolveAllowPrivateMode({}, false)).toBe(false);
+    expect(resolveAllowPrivateMode({ LIBRARIAN_ALLOW_PRIVATE_MODE: "false" }, true)).toBe(false);
+  });
+});

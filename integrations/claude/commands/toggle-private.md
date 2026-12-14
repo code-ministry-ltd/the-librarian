@@ -1,23 +1,21 @@
 ---
-description: Toggle in-conversation private mode (no server state, no hook)
+description: Toggle in-conversation Librarian private mode (client-side stripping, no server state)
 ---
 
 # Toggle private mode
 
-Flip the in-conversation private-mode marker. **Pure in-context** — no MCP call, no server flag. The contract:
+Flip the in-conversation private-mode marker. **Pure in-context** — no MCP call, no server flag.
 
-- `[librarian:private=on]` — the agent must NOT call `remember`, `store_handoff`, or `flag_memory` until told otherwise. `recall`, `search_references` and `journal` stay allowed — but those read queries reach the Librarian server's logs; say so if the user asks. `/handoff` requires explicit user confirmation while private. Private mode is an in-conversation instruction; the server cannot verify its marker. A curator review queued by a flag from public context may still correct that memory after switching private; the toggle does not cancel queued work.
-- `[librarian:private=off]` — normal operation.
+## Contract
+
+- **`[librarian:private=on]`** — capture hooks strip all prose, tool calls, project names, and real `session_id`s **client-side** before upload. Anonymous token counts (`is_private: true`, no prose/project/session ID) continue unless an organisation admin has disabled private mode (`allow_private_mode: false`). The 4 read-only search tools (`list_sessions`, `search_sessions`, `read_session`, `query_sessions`) remain available — note that search requests reach the Librarian server's request logs if the user asks.
+- **`[librarian:private=off]`** — normal automatic transcript capture resumes forward-only; previously skipped private turns are never retroactively uploaded.
 - **Default when no marker is present:** OFF.
 
 ## Behaviour
 
-1. Scan the conversation for the most recent `[librarian:private=on|off]` marker.
-2. Announce the inverse state in your reply. Include both the machine token and a human-readable instruction so the LLM can re-emit it on its own if context compaction drops it. Suggested wording:
-   - **ON:** "Private mode is ON. `[librarian:private=on]` — no calls to `remember`, `store_handoff`, or `flag_memory` until explicitly toggled off. `recall`, `search_references` and `journal` are still allowed (those queries reach the server's logs). Private mode is an in-conversation instruction; the server cannot verify its marker. A curator review queued by a flag from public context may still correct that memory after switching private; the toggle does not cancel queued work. Remain in this state until told otherwise."
-   - **OFF:** "Private mode is OFF. `[librarian:private=off]` — normal operation resumed."
-3. Confirm to the user with a one-liner: `Private mode → ON` or `Private mode → OFF`.
-
-## Known limitation
-
-If the harness compacts the conversation and drops the marker, the agent defaults to OFF and resumes writing durable memory. If a harness exposes a "context restored after compaction" signal, re-scan and re-emit the marker if it was on. Operators who need hard guarantees should avoid compaction during a private stretch (e.g. run with compaction disabled).
+1. Scan the conversation for the most recent `[librarian:private=on]` or `[librarian:private=off]` marker.
+2. Emit the inverse state in your reply, including the exact machine token so capture hooks detect the boundary and so you can re-emit it if compaction drops earlier messages:
+   - **ON:** `Private mode → ON` followed by: `[librarian:private=on]` — subsequent turns, tool calls, project names, and session IDs are stripped client-side before upload until explicitly toggled off. Read-only search tools remain available.
+   - **OFF:** `Private mode → OFF` followed by: `[librarian:private=off]` — normal automatic transcript capture resumed forward-only.
+3. Confirm with a single concise line.
