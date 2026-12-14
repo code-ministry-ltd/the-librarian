@@ -775,6 +775,30 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   const usageHttpJson = (await usageHttpRes.json()) as ReturnType<typeof getUsageAnalytics>;
   expect(usageHttpJson.platforms.find((p) => p.harness === "pi")?.cost_usd).toBeGreaterThan(0);
 
+  // A plain member sees team totals but not per-member spend (no breakdown, facet or filter).
+  const memberUsage = async (query: string) =>
+    (await (
+      await app.fetch(
+        new Request(`http://librarian.local/api/analytics/usage?month=2026-12${query}`, {
+          headers: { authorization: `Bearer ${memberToken}` },
+        }),
+      )
+    ).json()) as ReturnType<typeof getUsageAnalytics>;
+  const asMember = await memberUsage("");
+  expect(asMember.breakdowns.members).toEqual([]);
+  expect(asMember.facets.members).toEqual([]);
+  expect(asMember.overview.calls).toBe(usageHttpJson.overview.calls);
+  expect((await memberUsage("&member_id=nobody")).overview.calls).toBe(asMember.overview.calls);
+  expect(
+    (await (
+      await app.fetch(
+        new Request("http://librarian.local/api/analytics/usage?month=2026-12&member_id=nobody", {
+          headers: authedHeaders,
+        }),
+      )
+    ).json()) as ReturnType<typeof getUsageAnalytics>,
+  ).toMatchObject({ overview: { calls: 0 } });
+
   // MCP analytics over the 5 core tool calls executed via `POST /mcp` + HTTP `/api/analytics/mcp`.
   const mcpStats = getMcpAnalytics(db, { harness: "claude", member_id: "alice" });
   expect(mcpStats.overview.total_calls).toBe(5); // list + search + read + 2 query_sessions

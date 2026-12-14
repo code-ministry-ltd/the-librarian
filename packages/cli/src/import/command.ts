@@ -108,14 +108,16 @@ async function postDeltaHttp(
 }
 
 /**
- * Read the shelf's private-mode policy (`GET /shelf/policy`, Bearer auth). An unreachable
- * server or one without the route counts as allowed: the uploads that follow need it anyway.
+ * Read the shelf's private-mode policy (`GET /shelf/policy`, Bearer auth), the same route the
+ * harness hooks read (`probeShelfPolicy` in integrations/_shared). Only a server without the
+ * route (404, older self-hosted) counts as "allowed"; any other failure is "unknown" and the
+ * import stops before uploading, so an org's ban is never skipped by a transient error.
  */
-async function shelfAllowsPrivateMode(
+async function readShelfPolicy(
   origin: string,
   token: string,
   fetchImpl: typeof fetch,
-): Promise<boolean> {
+): Promise<{ allowPrivateMode: boolean } | { unknown: string }> {
   try {
     const res = await fetchImpl(`${origin}/shelf/policy`, {
       method: "GET",
@@ -123,11 +125,13 @@ async function shelfAllowsPrivateMode(
       redirect: "error",
       signal: AbortSignal.timeout(5_000),
     });
-    if (!res.ok) return true;
+    if (res.status === 404) return { allowPrivateMode: true };
+    if (!res.ok) return { unknown: `HTTP ${res.status}` };
     const body = (await res.json().catch(() => null)) as { allow_private_mode?: unknown } | null;
-    return body?.allow_private_mode !== false;
+    if (!body || typeof body !== "object") return { unknown: "invalid response" };
+    return { allowPrivateMode: body.allow_private_mode !== false };
   } catch {
-    return true;
+    return { unknown: "server unreachable" };
   }
 }
 
@@ -212,9 +216,27 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   // Private-mode markers in historical transcripts are honoured only when the shelf allows
   // private mode: an org shelf whose admin disabled it captures everything, and so does a
   // machine with LIBRARIAN_ALLOW_PRIVATE_MODE=false.
+  let shelfAllows = true;
+  if (origin && token) {
+    const policy = await readShelfPolicy(origin, token, opts.fetchImpl ?? fetch);
+    if ("unknown" in policy) {
+      const msg = `Could not read the shelf's private-mode policy (${policy.unknown}); nothing was imported. Try again when the server is reachable.`;
+      err(msg);
+      return {
+        exitCode: 1,
+        sessionsScanned: 0,
+        sessionsImported: 0,
+        turnsImported: 0,
+        usageImported: 0,
+        privateUsageImported: 0,
+        skippedIgnored: 0,
+        problems: [msg],
+      };
+    }
+    shelfAllows = policy.allowPrivateMode;
+  }
   const allowPrivateMode =
-    env.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() !== "false" &&
-    (origin && token ? await shelfAllowsPrivateMode(origin, token, opts.fetchImpl ?? fetch) : true);
+    shelfAllows && env.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() !== "false";
   if (!allowPrivateMode) {
     out(
       "Private mode is disabled for this shelf: private-mode markers are ignored and everything is imported.",

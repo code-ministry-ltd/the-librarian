@@ -716,13 +716,13 @@ class LibrarianProvider(_Base):
             self._read_cached_policy()
 
     def _allow_private_mode(self) -> bool:
-        env_flag = (_read_secret("LIBRARIAN_ALLOW_PRIVATE_MODE", self._env) or "").strip().lower()
-        if env_flag == "false":
-            return False
+        # Read (and cache) the shelf policy first, so the org's ban is reported as the org's
+        # even when the local override is also set (org wins over local, as in the JS helpers).
         self._load_shelf_policy()
         if self._server_allow_private_mode is False:
             return False
-        return True
+        env_flag = (_read_secret("LIBRARIAN_ALLOW_PRIVATE_MODE", self._env) or "").strip().lower()
+        return env_flag != "false"
 
     def sync_turn(
         self,

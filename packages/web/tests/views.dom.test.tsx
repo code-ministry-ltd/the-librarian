@@ -347,8 +347,11 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
           ...r,
           facets: { ...r.facets, members: ["usr_alice"] },
           breakdowns: {
-            ...r.breakdowns,
             members: [{ key: "usr_alice", ...r.overview }],
+            projects: [
+              { key: "the-librarian", ...r.overview },
+              { key: "", ...r.overview },
+            ],
           },
         };
       },
@@ -393,6 +396,15 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     // Usage & Spend shows spend per member under the member's display label.
     fireEvent.click(screen.getByRole("button", { name: /usage & spend/i }));
     expect(await screen.findByText(/spend by member/i)).toBeTruthy();
+    // Spend by Project: private/projectless usage is an inert row; a project row filters.
+    expect(await screen.findByText(/spend by project/i)).toBeTruthy();
+    expect(screen.getByText("(none or private)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "the-librarian" }));
+    await waitFor(() =>
+      expect((screen.getByRole("combobox", { name: /project/i }) as HTMLSelectElement).value).toBe(
+        "the-librarian",
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: "alice@example.test" }));
     await waitFor(() =>
       expect((screen.getByRole("combobox", { name: /member/i }) as HTMLSelectElement).value).toBe(
