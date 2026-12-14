@@ -40,6 +40,8 @@ export interface LibrarianAppProps {
     ((ctx: { theme: ColorScheme; onAuthenticated: () => void }) => ReactNode) | undefined;
   /** Optional badge label beside the brand title (e.g. "v2.0" or "Cloud"). */
   brandBadge?: string | undefined;
+  /** Optional display name for a member id in Usage & Spend (Cloud org shelves). */
+  memberLabel?: ((memberId: string) => string) | undefined;
 }
 
 type CoreTabId = "sessions" | "usage" | "tools" | "settings";
@@ -114,12 +116,14 @@ function LibrarianAppInner({
   extensions,
   renderAuthGate,
   brandBadge,
+  memberLabel,
 }: {
   api: LibrarianApiClient;
   mode: "self-hosted" | "cloud";
   extensions: readonly WebExtensionTab[];
   renderAuthGate?: LibrarianAppProps["renderAuthGate"];
   brandBadge: string;
+  memberLabel?: LibrarianAppProps["memberLabel"];
 }) {
   const qc = useQueryClient();
   const { rendered: theme, toggle: toggleTheme } = useReadingRoomTheme();
@@ -295,6 +299,7 @@ function LibrarianAppInner({
           <UsageView
             api={api}
             theme={theme}
+            memberLabel={memberLabel}
             onOpenSession={(sessionId) => {
               setSelectedSessionId(sessionId);
               navigateTab("sessions");
@@ -319,6 +324,7 @@ export function LibrarianApp({
   extensions = [],
   renderAuthGate,
   brandBadge = "v2.0",
+  memberLabel,
 }: LibrarianAppProps) {
   const [queryClient] = useState(
     () =>
@@ -345,6 +351,7 @@ export function LibrarianApp({
         extensions={extensions}
         renderAuthGate={renderAuthGate}
         brandBadge={brandBadge}
+        memberLabel={memberLabel}
       />
     </QueryClientProvider>
   );
