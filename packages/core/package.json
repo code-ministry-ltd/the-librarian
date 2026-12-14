@@ -37,5 +37,8 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "^4.151.1"
+  },
+  "dependencies": {
+    "hono": "^5.0.2"
   }
 }

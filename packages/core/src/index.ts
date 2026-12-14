@@ -5,6 +5,27 @@
 import { LATEST_SCHEMA_VERSION } from "./db/migrate.js";
 
 export {
+  getMcpAnalytics,
+  getUsageAnalytics,
+  MAX_PRICING_KEY_LENGTH,
+  MAX_PRICING_OVERRIDE_ENTRIES,
+  PRICING_OVERRIDES_META_KEY,
+  readPricingOverrides,
+  writePricingOverrides,
+  type DailySparklinePoint,
+  type McpAnalyticsFilter,
+  type McpAnalyticsResult,
+  type McpCallerBreakdownItem,
+  type McpToolBreakdownItem,
+  type ModelBreakdownItem,
+  type MonthlyTrendPoint,
+  type PlatformBreakdownItem,
+  type TokenBucketSummary,
+  type TopSessionUsageItem,
+  type UsageAnalyticsFilter,
+  type UsageAnalyticsResult,
+} from "./analytics.js";
+export {
   getSchemaVersion,
   LATEST_SCHEMA_VERSION,
   migrate,
@@ -13,6 +34,18 @@ export {
   type Migration,
 } from "./db/migrate.js";
 export type { SqlDb, SqlParam, SqlQueryResult, SqlRow } from "./db/types.js";
+export { BodyTooLargeError, MAX_JSON_BODY_BYTES, readBoundedText } from "./http-body.js";
+export {
+  createLibrarianApp,
+  DEFAULT_SHELF_SETTINGS,
+  MAX_TRANSCRIPT_BODY_BYTES,
+  readShelfSettings,
+  SETTINGS_META_KEY,
+  writeShelfSettings,
+  type AuthContext,
+  type LibrarianAppDeps,
+  type ShelfSettings,
+} from "./http-app.js";
 export {
   deleteSession,
   ingestTranscriptDelta,
@@ -40,6 +73,43 @@ export {
   type RecordedMcpEvent,
   type RecordMcpEventInput,
 } from "./mcp-events.js";
+export {
+  CORE_MCP_TOOLS,
+  createCoreToolRegistry,
+  handleMcpRequest,
+  MCP_PROTOCOL_VERSION,
+  ToolRegistry,
+  type McpHandlerDeps,
+  type McpToolCallContext,
+  type McpToolDefinition,
+  type RegisteredMcpTool,
+} from "./mcp-server.js";
+export {
+  canonicalizeModel,
+  DEFAULT_MODEL_PRICING,
+  estimateUsageCost,
+  MODEL_PRICING_TABLE,
+  MODEL_PRICING_VERSION,
+  normalizeProviderUsage,
+  resolveModelPrice,
+  type ModelPrice,
+  type TokenUsageCounts,
+  type UsageCostEstimate,
+  type VersionedPricingTable,
+} from "./model-pricing.js";
+export {
+  composePrimer,
+  DEFAULT_PRIMER,
+  PRIMER_MAX_BYTES,
+  PRIMER_META_KEY,
+  readPrimer,
+  readPrimerAddendum,
+  utf8ByteLength,
+  validatePrimerAddendum,
+  writePrimerAddendum,
+  type PrimerValidationResult,
+} from "./primer.js";
+export { isSecretKeyName, redactSecrets, type RedactionResult } from "./redact.js";
 export {
   DEFAULT_AROUND_WINDOW,
   DEFAULT_LIST_LIMIT,
@@ -76,32 +146,6 @@ export {
   type SessionTurnRecord,
 } from "./retrieval.js";
 export {
-  canonicalizeModel,
-  DEFAULT_MODEL_PRICING,
-  estimateUsageCost,
-  MODEL_PRICING_TABLE,
-  MODEL_PRICING_VERSION,
-  normalizeProviderUsage,
-  resolveModelPrice,
-  type ModelPrice,
-  type TokenUsageCounts,
-  type UsageCostEstimate,
-  type VersionedPricingTable,
-} from "./model-pricing.js";
-export {
-  composePrimer,
-  DEFAULT_PRIMER,
-  PRIMER_MAX_BYTES,
-  PRIMER_META_KEY,
-  readPrimer,
-  readPrimerAddendum,
-  utf8ByteLength,
-  validatePrimerAddendum,
-  writePrimerAddendum,
-  type PrimerValidationResult,
-} from "./primer.js";
-export { isSecretKeyName, redactSecrets, type RedactionResult } from "./redact.js";
-export {
   ALLOWED_SQL_TABLES,
   assertSafeQueryPlan,
   DEFAULT_HOURLY_ROWS_READ_BUDGET,
@@ -120,6 +164,19 @@ export {
   type SqlGuardErrorCode,
   type ValidatedSql,
 } from "./sql-guard.js";
+export {
+  buildSessionSkeleton,
+  parseTitlerResponse,
+  TITLER_MAX_MIDDLE_PROMPTS,
+  TITLER_MAX_OUTPUT_TOKENS,
+  TITLER_MAX_SKELETON_CHARS,
+  TITLER_MAX_SUMMARY_CHARS,
+  TITLER_MAX_TITLE_CHARS,
+  TITLER_MAX_TOUCHED_ITEMS,
+  titleSession,
+  type LlmClient,
+  type SessionTitleOutput,
+} from "./titler.js";
 export {
   formatToolBreadcrumb,
   MAX_TOOL_ARGS_CHARS,
