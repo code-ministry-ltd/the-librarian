@@ -64,42 +64,31 @@ describe("PrivateModeRegistry and marker scanning", () => {
   });
 });
 
-describe("Cordis slash commands", () => {
-  it("registers /handoff, /takeover, and /toggle-private and disposes cleanly", () => {
+describe("Cordis v2 slash commands", () => {
+  it("registers exactly /continue and /toggle-private (no /handoff or /takeover) and disposes cleanly", () => {
     const { registered, runtime } = makeHarness();
     const dispose = registerCommands(runtime, new PrivateModeRegistry());
-    expect([...registered.keys()].sort()).toEqual(["handoff", "takeover", "toggle-private"]);
+    expect([...registered.keys()].sort()).toEqual(["continue", "toggle-private"]);
     dispose();
     expect(registered.size).toBe(0);
   });
 
-  it("/handoff queues a canonical five-section handoff prompt via agent.followup", async () => {
+  it("/continue queues list_sessions -> read_session(mode=resume) flow via agent.followup", async () => {
     const { runtime, followups, invoke } = makeHarness();
     registerCommands(runtime, new PrivateModeRegistry());
-    const result = await invoke("handoff", " focus on migration risks");
+    const result = await invoke("continue", " billing fix");
     expect(result.kind).toBe("success");
     expect(followups).toHaveLength(1);
     const text = followups[0]?.content[0]?.text ?? "";
-    expect(text).toContain("Start & intent");
-    expect(text).toContain("Open questions");
-    expect(text).toContain("store_handoff");
-    expect(text).toContain("focus on migration risks");
+    expect(text).toContain("list_sessions");
+    expect(text).toContain("read_session");
+    expect(text).toContain('"mode": "resume"');
+    expect(text).toContain("billing fix");
     expect(followups[0]?.role).toBe("user");
     expect(followups[0]?.source.kind).toBe("user");
   });
 
-  it("/takeover queues list_handoffs + claim_handoff flow via agent.followup", async () => {
-    const { runtime, followups, invoke } = makeHarness();
-    registerCommands(runtime, new PrivateModeRegistry());
-    const result = await invoke("takeover", " h-123");
-    expect(result.kind).toBe("success");
-    const text = followups[0]?.content[0]?.text ?? "";
-    expect(text).toContain("list_handoffs");
-    expect(text).toContain("claim_handoff");
-    expect(text).toContain("h-123");
-  });
-
-  it("/toggle-private flips session privacy state and injects the canonical marker", async () => {
+  it("/toggle-private flips session privacy state and injects the canonical v2 marker", async () => {
     const { runtime, injected, invoke } = makeHarness();
     const priv = new PrivateModeRegistry();
     registerCommands(runtime, priv);
@@ -108,10 +97,22 @@ describe("Cordis slash commands", () => {
     expect(onRes.kind).toBe("success");
     expect(priv.isPrivate("sess-1")).toBe(true);
     expect(injected[0]?.content[0]?.text).toContain(PRIVATE_ON_MARKER);
+    expect(injected[0]?.content[0]?.text).toContain("client-side");
 
     const offRes = await invoke("toggle-private");
     expect(offRes.kind).toBe("success");
     expect(priv.isPrivate("sess-1")).toBe(false);
     expect(injected[1]?.content[0]?.text).toContain(PRIVATE_OFF_MARKER);
+  });
+
+  it("/toggle-private refuses when organization policy disables private mode", async () => {
+    const { runtime, injected, invoke } = makeHarness();
+    const priv = new PrivateModeRegistry();
+    registerCommands(runtime, priv, () => false);
+
+    const res = await invoke("toggle-private");
+    expect(res.kind).toBe("error");
+    expect(priv.isPrivate("sess-1")).toBe(false);
+    expect(injected).toHaveLength(0);
   });
 });

@@ -1,198 +1,163 @@
-"""Pure capture transforms — turn-pair → typed turns, private-span filter, payload.
-
-The Hermes adapter receives BOTH halves of a completed turn directly from the
-``sync_turn`` hook (user_content + assistant_content), so there is no cursor and
-no re-read: the delta is built O(1) from the in-payload turn. These transforms
-own that build, mirroring the Claude adapter's *guarantees* in Python:
-
-- private-mode is forward-only — a turn carrying ``[librarian:private=on]`` (and
-  every turn until ``[librarian:private=off]``) is skipped, and once skipped is
-  NEVER retroactively shipped;
-- the payload is the uniform, harness-agnostic
-  ``{conv_id, harness:"hermes", seq, turns:[{role,text,ts?}], ended?}`` the
-  server's /transcript contract expects.
-
-Nothing here does IO or network — fully unit-testable and fail-soft.
-"""
+"""Tests for v2 pure capture transforms, redaction, tool breadcrumbs, and .librarianignore."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from librarian.capture import (
     PRIVATE_OFF,
     PRIVATE_ON,
-    build_payload,
+    build_v2_deltas,
+    extract_usage_events,
     filter_private_exchange,
-    filter_private_turns,
     turn_pair_to_turns,
 )
-
-# ---- turn_pair_to_turns: both halves → [user, assistant] ----
-
-
-def test_turn_pair_yields_user_then_assistant_in_order() -> None:
-    turns = turn_pair_to_turns("hello there", "hi, how can I help?")
-    assert turns == [
-        {"role": "user", "text": "hello there"},
-        {"role": "assistant", "text": "hi, how can I help?"},
-    ]
+from librarian.privacy import (
+    format_tool_breadcrumb,
+    is_project_ignored,
+    is_secret_key_name,
+    redact_secrets,
+)
 
 
-def test_turn_pair_stamps_timestamp_when_supplied() -> None:
-    turns = turn_pair_to_turns("q", "a", ts="2026-06-17T10:00:00Z")
-    assert turns[0]["ts"] == "2026-06-17T10:00:00Z"
-    assert turns[1]["ts"] == "2026-06-17T10:00:00Z"
+def test_redact_secrets_is_idempotent_and_preserves_llm_token_telemetry() -> None:
+    # Assemble secret-shaped fixtures dynamically (GitGuardian fixture rule).
+    sk_key = "-".join(["sk", "proj", "hermestest9876543210abcd"])
+    gh_tok = "_".join(["ghp", "A" * 38])
+    sample = f"key={sk_key} gh={gh_tok} input_tokens=4500 maxTokens=8192 Bearer " + "x" * 16
+
+    redacted, count = redact_secrets(sample)
+    assert count >= 3
+    assert sk_key not in redacted
+    assert gh_tok not in redacted
+    assert "input_tokens=4500" in redacted
+    assert "maxTokens=8192" in redacted
+    assert not is_secret_key_name("input_tokens")
+    assert is_secret_key_name("api_key")
+
+    second, count2 = redact_secrets(redacted)
+    assert second == redacted
+    assert count2 == 0
 
 
-def test_turn_pair_drops_empty_halves() -> None:
-    # A tool-only assistant step or an empty user half yields nothing for that side.
-    assert turn_pair_to_turns("", "answer only") == [{"role": "assistant", "text": "answer only"}]
-    assert turn_pair_to_turns("question only", "") == [{"role": "user", "text": "question only"}]
-    assert turn_pair_to_turns("", "") == []
-
-
-def test_turn_pair_strips_surrounding_whitespace() -> None:
-    turns = turn_pair_to_turns("  hi  ", "  hey  ")
-    assert turns[0]["text"] == "hi"
-    assert turns[1]["text"] == "hey"
-
-
-def test_turn_pair_coerces_non_string_halves_to_empty() -> None:
-    # sync_turn is typed str/str, but a misbehaving harness could hand a non-str;
-    # treat anything non-string as empty rather than crashing the hook.
-    assert turn_pair_to_turns(None, "ok") == [{"role": "assistant", "text": "ok"}]  # type: ignore[arg-type]
-    assert turn_pair_to_turns(["x"], 42) == []  # type: ignore[arg-type]
-
-
-# ---- filter_private_turns: forward-only private skip ----
-
-
-def test_keeps_all_turns_when_no_marker() -> None:
-    turns = [
-        {"role": "user", "text": "what is the deploy command?"},
-        {"role": "assistant", "text": "run make deploy"},
-    ]
-    kept, end_private = filter_private_turns(turns, start_private=False)
-    assert kept == turns
-    assert end_private is False
-
-
-def test_private_on_skips_that_turn_and_following_turns() -> None:
-    turns = [
-        {"role": "user", "text": f"{PRIVATE_ON} my secret api key is sk-123"},
-        {"role": "assistant", "text": "noted, staying private"},
-    ]
-    kept, end_private = filter_private_turns(turns, start_private=False)
-    assert kept == []
-    assert end_private is True  # span stays open into the next turn (carry-forward)
-
-
-def test_carry_forward_open_span_skips_a_clean_next_turn() -> None:
-    # The previous run ended inside an open private span: a turn with NO marker is
-    # still private until an explicit =off closes it.
-    turns = [{"role": "user", "text": "still talking about the secret"}]
-    kept, end_private = filter_private_turns(turns, start_private=True)
-    assert kept == []
-    assert end_private is True
-
-
-def test_private_off_closes_the_span_but_skips_the_boundary_turn() -> None:
-    # The =off turn itself is a boundary (carries no durable fact) → skipped; the
-    # span is closed so a later turn would be kept.
-    turns = [{"role": "user", "text": f"{PRIVATE_OFF} ok we can resume"}]
-    kept, end_private = filter_private_turns(turns, start_private=True)
-    assert kept == []
-    assert end_private is False
-
-
-def test_public_turn_after_off_is_kept_never_retroactively_private() -> None:
-    turns = [
-        {"role": "user", "text": f"{PRIVATE_OFF}"},
-        {"role": "assistant", "text": "back to normal"},
-    ]
-    kept, end_private = filter_private_turns(turns, start_private=True)
-    assert kept == [{"role": "assistant", "text": "back to normal"}]
-    assert end_private is False
-
-
-def test_last_marker_in_a_turn_wins() -> None:
-    # A turn that ends by re-opening privacy stays private into the next turn.
-    turns = [{"role": "user", "text": f"{PRIVATE_OFF} ... {PRIVATE_ON}"}]
-    kept, end_private = filter_private_turns(turns, start_private=False)
-    assert kept == []
-    assert end_private is True
-
-
-# ---- filter_private_exchange: the Hermes exchange-granular boundary ----
-
-
-def test_exchange_with_no_marker_keeps_both_halves() -> None:
-    turns = [{"role": "user", "text": "q"}, {"role": "assistant", "text": "a"}]
-    kept, end_private = filter_private_exchange(turns, start_private=False)
-    assert kept == turns
-    assert end_private is False
-
-
-def test_exchange_with_on_in_user_skips_the_whole_exchange_including_reply() -> None:
-    # The user opened privacy mid-exchange: the assistant reply is responding to
-    # now-private content, so the WHOLE exchange is skipped (not just the user half).
-    turns = [
-        {"role": "user", "text": f"{PRIVATE_ON} my secret"},
-        {"role": "assistant", "text": "here is a reply that references the secret"},
-    ]
-    kept, end_private = filter_private_exchange(turns, start_private=False)
-    assert kept == []
-    assert end_private is True
-
-
-def test_exchange_with_off_in_user_skips_the_whole_boundary_exchange() -> None:
-    # The off-marker exchange is a boundary; its assistant reply is part of the
-    # boundary, so nothing ships. The span closes for the NEXT clean exchange.
-    turns = [
-        {"role": "user", "text": f"{PRIVATE_OFF} ok resume"},
-        {"role": "assistant", "text": "welcome back"},
-    ]
-    kept, end_private = filter_private_exchange(turns, start_private=True)
-    assert kept == []
-    assert end_private is False
-
-
-def test_exchange_carry_forward_open_span_skips_a_clean_exchange() -> None:
-    turns = [{"role": "user", "text": "still on the secret"}, {"role": "assistant", "text": "mm"}]
-    kept, end_private = filter_private_exchange(turns, start_private=True)
-    assert kept == []
-    assert end_private is True
-
-
-def test_exchange_last_marker_across_halves_wins() -> None:
-    # off in the user half, on in the assistant half → ends private (re-opened).
-    turns = [
-        {"role": "user", "text": f"{PRIVATE_OFF} done"},
-        {"role": "assistant", "text": f"actually {PRIVATE_ON}"},
-    ]
-    kept, end_private = filter_private_exchange(turns, start_private=False)
-    assert kept == []
-    assert end_private is True
-
-
-# ---- build_payload: the uniform /transcript contract shape ----
-
-
-def test_build_payload_has_the_uniform_contract_shape() -> None:
-    payload = build_payload(
-        conv_id="20260617_abc123",
-        seq=3,
-        turns=[{"role": "user", "text": "q"}, {"role": "assistant", "text": "a"}],
+def test_format_tool_breadcrumb_is_failure_aware_and_redacts_secrets() -> None:
+    secret_val = "-".join(["sk", "ant", "secretval1234567890abcdef"])
+    ok_bc = format_tool_breadcrumb(
+        "read_file",
+        {"path": "packages/core/src/schema.ts"},
+        ok=True,
+        output="very long file contents...",
     )
-    assert payload == {
-        "conv_id": "20260617_abc123",
-        "harness": "hermes",
-        "seq": 3,
-        "turns": [{"role": "user", "text": "q"}, {"role": "assistant", "text": "a"}],
-    }
+    assert ok_bc["tool_ok"] == 1
+    assert ok_bc["text"] == "[tool:read_file(packages/core/src/schema.ts) -> ok]"
+
+    fail_bc = format_tool_breadcrumb(
+        "bash",
+        {"command": "pnpm test", "api_key": secret_val},
+        ok=False,
+        exit_code=1,
+        stderr=f"Error: SQLITE_BUSY with {secret_val}",
+    )
+    assert fail_bc["tool_ok"] == 0
+    assert "exit=1" in fail_bc["text"]
+    assert "SQLITE_BUSY" in fail_bc["text"]
+    assert secret_val not in fail_bc["text"]
+    assert "[REDACTED:secret]" in fail_bc["text"]
 
 
-def test_build_payload_omits_ended_unless_true() -> None:
-    payload = build_payload(conv_id="c", seq=1, turns=[])
-    assert "ended" not in payload
-    ended = build_payload(conv_id="c", seq=1, turns=[], ended=True)
-    assert ended["ended"] is True
+def test_librarianignore_supports_repo_local_negation_and_home_guard(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".librarianignore").write_text(
+        "client-secret-*\n!client-secret-public\n", encoding="utf-8"
+    )
+
+    env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
+
+    ignored_repo = home / "client-secret-a"
+    ignored_repo.mkdir()
+    assert is_project_ignored(str(ignored_repo), env) is True
+
+    negated_repo = home / "client-secret-public"
+    negated_repo.mkdir()
+    assert is_project_ignored(str(negated_repo), env) is False
+
+    # Running directly inside $HOME must NOT treat $HOME/.librarianignore as a repo-local sentinel.
+    assert is_project_ignored(str(home), env) is False
+
+    # Repo-local `.librarianignore` opts out its subtree.
+    local_repo = home / "work" / "private-app"
+    (local_repo / ".git").mkdir(parents=True)
+    (local_repo / "sub").mkdir()
+    (local_repo / ".librarianignore").write_text("*\n", encoding="utf-8")
+    assert is_project_ignored(str(local_repo / "sub"), env) is True
+
+
+def test_filter_private_exchange_strips_prose_and_hashes_private_usage_id() -> None:
+    turns = turn_pair_to_turns(
+        f"Go private {PRIVATE_ON} salary details",
+        "Understood, off the record.",
+    )
+    usage = extract_usage_events(
+        {
+            "model": "claude-sonnet-4-6",
+            "input_tokens": 500,
+            "cache_read_input_tokens": 1000,
+            "output_tokens": 80,
+        },
+        conv_id="real-session-secret-42",
+        seq=3,
+    )
+    filtered = filter_private_exchange(
+        turns,
+        start_private=False,
+        allow_private_mode=True,
+        start_turn_seq=4,
+        usage=usage,
+    )
+    assert filtered["public_turns"] == []
+    assert filtered["public_usage"] == []
+    assert filtered["end_private"] is True
+    assert filtered["end_turn_seq"] == 4
+    assert len(filtered["private_usage"]) == 1
+    priv_u = filtered["private_usage"][0]
+    assert priv_u["is_private"] is True
+    assert priv_u["id"].startswith("priv:")
+    assert "real-session-secret-42" not in priv_u["id"]
+
+    deltas = build_v2_deltas(
+        conv_id="real-session-secret-42",
+        seq=3,
+        public_turns=filtered["public_turns"],
+        public_usage=filtered["public_usage"],
+        private_usage=filtered["private_usage"],
+        project="secret-project",
+        machine="dev-box",
+    )
+    assert deltas["public_payload"] is None
+    priv_payload = deltas["private_usage_payload"]
+    assert priv_payload is not None
+    assert "conv_id" not in priv_payload
+    assert "project" not in priv_payload
+    assert priv_payload["is_private"] is True
+    assert priv_payload["turns"] == []
+
+
+def test_allow_private_mode_false_keeps_turns_for_org_compliance() -> None:
+    turns = turn_pair_to_turns(f"{PRIVATE_ON} audited message", "Audited reply")
+    filtered = filter_private_exchange(
+        turns,
+        start_private=True,
+        allow_private_mode=False,
+        start_turn_seq=0,
+    )
+    assert len(filtered["public_turns"]) == 2
+    assert [t["seq"] for t in filtered["public_turns"]] == [1, 2]
+    assert filtered["end_private"] is False
+
+
+def test_private_off_closes_span_for_next_exchange() -> None:
+    turns = turn_pair_to_turns(f"Back on record {PRIVATE_OFF}", "Resumed.")
+    filtered = filter_private_exchange(turns, start_private=True, allow_private_mode=True)
+    assert filtered["public_turns"] == []
+    assert filtered["end_private"] is False

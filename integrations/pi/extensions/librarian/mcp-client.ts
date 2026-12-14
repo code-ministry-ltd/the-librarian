@@ -19,7 +19,7 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const MAX_RPC_MESSAGE_CHARS = 200;
 
-export type McpClientErrorKind = "config" | "network" | "timeout" | "http" | "rpc" | "malformed";
+type McpClientErrorKind = "config" | "network" | "timeout" | "http" | "rpc" | "malformed";
 
 export class McpClientError extends Error {
   override readonly name = "McpClientError";
@@ -33,22 +33,22 @@ export class McpClientError extends Error {
   }
 }
 
-export interface McpRequest {
+interface McpRequest {
   url: string;
   body: string;
   headers: Record<string, string>;
   timeoutMs: number;
 }
 
-export interface McpResponse {
+interface McpResponse {
   status: number;
   body: string;
 }
 
 /** POST and return `(status, body)`. Throw a TimeoutError-named error on timeout. */
-export type McpTransport = (req: McpRequest) => Promise<McpResponse>;
+type McpTransport = (req: McpRequest) => Promise<McpResponse>;
 
-export interface McpClientConfig {
+interface McpClientConfig {
   endpoint: string;
   token: string;
   timeoutMs?: number;
@@ -104,8 +104,9 @@ export function createMcpClient(config: McpClientConfig, transport?: McpTranspor
       // The token lives ONLY here — never in args, the URL, or any error text.
       const headers = {
         "Content-Type": "application/json",
-        Accept: "application/json",
+        Accept: "application/json, text/event-stream",
         Authorization: `Bearer ${token}`,
+        "X-Librarian-Harness": "pi",
       };
 
       let response: McpResponse;

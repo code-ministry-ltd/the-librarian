@@ -19,7 +19,7 @@ export interface FakeServer {
   close(): Promise<void>;
 }
 
-export type FakeHandler = (req: RecordedRequest, res: ServerResponse, raw: IncomingMessage) => void;
+type FakeHandler = (req: RecordedRequest, res: ServerResponse, raw: IncomingMessage) => void;
 
 export async function startFakeServer(handler: FakeHandler): Promise<FakeServer> {
   const requests: RecordedRequest[] = [];

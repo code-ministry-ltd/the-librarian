@@ -1,39 +1,26 @@
-// Fail-soft HTTP helpers for the Cordis <-> Librarian bridge.
+// Fail-soft HTTP helpers for the Cordis <-> Librarian 2.0 bridge.
 //
 // Security & privacy invariants (AGENTS.md §2):
 // - Every outbound call sets `redirect: "error"` so a 3xx can never leak a
 //   Bearer token cross-origin.
-// - `/healthz` and `/primer.md` are unauthenticated by design and NEVER receive
-//   an Authorization header.
-// - Bearer tokens travel ONLY in the `authorization` request header and never
-//   appear in URLs, returned error objects, or logs.
+// - `/healthz` is unauthenticated by design and NEVER receives an Authorization header.
+// - `/primer.md` and `/transcript` authenticate via `Authorization: Bearer <token>`
+//   in headers only — never in URLs, returned error objects, or logs.
 // - Every call is bounded by `timeoutMs` and fails soft (never throws).
 
+import type { V2PrivateUsageDeltaPayload, V2PublicDeltaPayload } from "./capture-helpers.mjs";
+
 const MAX_PRIMER_BYTES = 64 * 1024;
-const MAX_JOURNAL_BYTES = 128 * 1024;
 
 export interface HealthzStatus {
   readonly reachable: boolean;
   readonly captureEnabled: boolean;
-  readonly journalSupported: boolean;
+  readonly allowPrivateMode: boolean;
 }
 
-export interface TranscriptTurnPayload {
-  readonly role: "user" | "assistant";
-  readonly text: string;
-  readonly ts?: string | undefined;
-}
+type TranscriptDeltaPayload = V2PublicDeltaPayload | V2PrivateUsageDeltaPayload;
 
-export interface TranscriptDeltaPayload {
-  readonly conv_id: string;
-  readonly harness: string;
-  readonly seq: number;
-  readonly turns: readonly TranscriptTurnPayload[];
-  readonly ended?: boolean | undefined;
-  readonly project?: string | undefined;
-}
-
-export interface TranscriptPostResult {
+interface TranscriptPostResult {
   readonly ok: boolean;
   readonly status: number;
   readonly buffered?: number | undefined;
@@ -85,7 +72,7 @@ export async function probeHealthz(
 ): Promise<HealthzStatus> {
   const res = await timedFetch(`${origin}/healthz`, { method: "GET" }, timeoutMs, fetchImpl);
   if (!res || !res.ok) {
-    return { reachable: false, captureEnabled: false, journalSupported: false };
+    return { reachable: false, captureEnabled: false, allowPrivateMode: true };
   }
   try {
     const body = (await res.json()) as Record<string, unknown>;
@@ -96,51 +83,36 @@ export async function probeHealthz(
         : typeof body.captureEnabled === "boolean"
           ? body.captureEnabled
           : true;
-    const journalSupported = Boolean(body.journal);
-    return { reachable: true, captureEnabled, journalSupported };
+    const allowPrivateMode =
+      typeof body.allow_private_mode === "boolean"
+        ? body.allow_private_mode
+        : typeof body.allowPrivateMode === "boolean"
+          ? body.allowPrivateMode
+          : true;
+    return { reachable: true, captureEnabled, allowPrivateMode };
   } catch {
-    return { reachable: true, captureEnabled: false, journalSupported: false };
+    return { reachable: true, captureEnabled: false, allowPrivateMode: true };
   }
 }
 
 export async function fetchPrimer(
   origin: string,
-  timeoutMs: number,
-  fetchImpl: typeof fetch = fetch,
-): Promise<string> {
-  const res = await timedFetch(`${origin}/primer.md`, { method: "GET" }, timeoutMs, fetchImpl);
-  if (!res || res.status !== 200) return "";
-  try {
-    const text = await res.text();
-    if (Buffer.byteLength(text, "utf8") > MAX_PRIMER_BYTES) return "";
-    return text.trim();
-  } catch {
-    return "";
-  }
-}
-
-export async function fetchJournal(
-  origin: string,
   token: string,
-  maxChars: number,
   timeoutMs: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<string> {
+  const headers: Record<string, string> = { accept: "text/markdown, text/plain;q=0.9" };
+  if (token) headers.authorization = `Bearer ${token}`;
   const res = await timedFetch(
-    `${origin}/journal.md?max_chars=${Math.max(1, Math.floor(maxChars))}`,
-    {
-      method: "GET",
-      headers: {
-        authorization: `Bearer ${token}`,
-      },
-    },
+    `${origin}/primer.md`,
+    { method: "GET", headers },
     timeoutMs,
     fetchImpl,
   );
   if (!res || res.status !== 200) return "";
   try {
     const text = await res.text();
-    if (Buffer.byteLength(text, "utf8") > MAX_JOURNAL_BYTES) return "";
+    if (Buffer.byteLength(text, "utf8") > MAX_PRIMER_BYTES) return "";
     return text.trim();
   } catch {
     return "";

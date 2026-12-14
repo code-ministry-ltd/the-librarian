@@ -1,8 +1,8 @@
 packages:
   - "packages/*"
   - "apps/*"
-  # integrations/pi and integrations/cordis re-enter the workspace in Phase 3
-  # when upgraded from v1 @librarian/* devDeps onto @the-librarian/core.
+  - "integrations/pi"
+  - "integrations/cordis"
 
 catalog:
   typescript: ^6.0.3

@@ -1,0 +1,181 @@
+export declare const PRIVATE_ON: "[librarian:private=on]";
+export declare const PRIVATE_OFF: "[librarian:private=off]";
+export declare const MAX_TOOL_ARGS_CHARS: number;
+export declare const MAX_TOOL_FAILURE_DETAIL_CHARS: number;
+export declare const MAX_TOOL_SUCCESS_DETAIL_CHARS: number;
+export declare const DEFAULT_PRIMER_FALLBACK: string;
+
+export declare function isSecretKeyName(key: string): boolean;
+export declare function redactSecrets(text: string): { redacted: string; count: number };
+export declare function sanitizeArgs(value: unknown, depth?: number): unknown;
+
+export interface ToolBreadcrumbInput {
+  toolName: string;
+  args?: unknown;
+  ok: boolean;
+  exitCode?: number | null | undefined;
+  stdout?: string | null | undefined;
+  stderr?: string | null | undefined;
+  error?: string | null | undefined;
+  output?: string | null | undefined;
+}
+
+export declare function formatToolBreadcrumb(input: ToolBreadcrumbInput): {
+  toolName: string;
+  toolOk: 0 | 1;
+  text: string;
+};
+
+export declare function deriveProject(cwd: string | null | undefined): string | null;
+export declare function deriveMachine(env?: Readonly<Record<string, string | undefined>>): string;
+export declare function isAutoSaveOff(env?: Readonly<Record<string, string | undefined>>): boolean;
+export declare function isProjectIgnored(
+  cwd: string | null | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): boolean;
+export declare function deriveServerUrl(
+  mcpUrl: string | undefined,
+  pathname: string,
+): string | null;
+export declare function safeSegment(sessionId: string): string;
+export declare function readServerPolicy(dataDir: string): { allowPrivateMode: boolean };
+export declare function writeServerPolicy(
+  dataDir: string,
+  policy: { allowPrivateMode: boolean },
+): void;
+export declare function pruneOldCursors(
+  dataDir: string,
+  maxAgeMs?: number,
+  keepId?: string | null,
+): void;
+export declare function logSidecar(
+  dataDir: string,
+  sessionId: string | undefined,
+  message: string,
+): void;
+
+export interface CapturedTurnInput {
+  seq?: number | undefined;
+  role: "user" | "assistant" | "tool" | "compaction";
+  text: string;
+  ts?: string | undefined;
+  tool_name?: string | undefined;
+  tool_ok?: boolean | 0 | 1 | null | undefined;
+  truncated?: boolean | undefined;
+}
+
+export interface CapturedTurnOut {
+  seq: number;
+  role: "user" | "assistant" | "tool" | "compaction";
+  text: string;
+  ts?: string | undefined;
+  tool_name?: string | undefined;
+  tool_ok?: 0 | 1 | undefined;
+}
+
+export interface CapturedUsageInput {
+  id: string;
+  model: string;
+  provider?: string | undefined;
+  ts?: string | undefined;
+  input_uncached?: number | undefined;
+  cache_read?: number | undefined;
+  cache_write?: number | undefined;
+  output?: number | undefined;
+  reasoning?: number | undefined;
+  cost_usd?: number | null | undefined;
+}
+
+export interface CapturedUsageOut {
+  id: string;
+  model: string;
+  provider?: string | undefined;
+  ts?: string | undefined;
+  is_private?: true | undefined;
+  input_uncached: number;
+  cache_read: number;
+  cache_write: number;
+  output: number;
+  reasoning: number;
+  cost_usd?: number | undefined;
+}
+
+export declare function createPrivateTracker(opts?: {
+  startPrivate?: boolean | undefined;
+  startTurnSeq?: number | undefined;
+  allowPrivateMode?: boolean | undefined;
+}): {
+  observeTurn(turn: CapturedTurnInput): void;
+  observeUsage(usageEvent: CapturedUsageInput): void;
+  isPrivate(): boolean;
+  result(): {
+    publicTurns: CapturedTurnOut[];
+    publicUsage: CapturedUsageOut[];
+    privateUsage: CapturedUsageOut[];
+    endPrivate: boolean;
+    endTurnSeq: number;
+  };
+};
+
+export interface V2PublicDeltaPayload {
+  conv_id: string;
+  harness: string;
+  seq: number;
+  turns: CapturedTurnOut[];
+  usage?: CapturedUsageOut[] | undefined;
+  ended?: true | undefined;
+  project?: string | undefined;
+  machine?: string | undefined;
+}
+
+export interface V2PrivateUsageDeltaPayload {
+  harness: string;
+  is_private: true;
+  turns: [];
+  usage: CapturedUsageOut[];
+  machine?: string | undefined;
+}
+
+export declare function buildV2Deltas(input: {
+  convId: string;
+  harness: string;
+  seq: number;
+  project?: string | null | undefined;
+  machine?: string | null | undefined;
+  ended?: boolean | undefined;
+  hasPriorPublic?: boolean | undefined;
+  publicTurns: CapturedTurnOut[];
+  publicUsage: CapturedUsageOut[];
+  privateUsage: CapturedUsageOut[];
+}): {
+  publicPayload: V2PublicDeltaPayload | null;
+  privateUsagePayload: V2PrivateUsageDeltaPayload | null;
+};
+
+export interface PostDeltaAck {
+  ok: boolean;
+  status: number;
+  body: unknown;
+}
+
+export declare function postDelta(
+  url: string,
+  payload: unknown,
+  token: string,
+  fetchImpl?: typeof fetch,
+): Promise<PostDeltaAck>;
+
+export declare function fetchPrimer(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  fetchImpl?: typeof fetch,
+): Promise<string>;
+
+export declare function probeHealthz(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  fetchImpl?: typeof fetch,
+): Promise<{ reachable: boolean; allowPrivateMode: boolean }>;
+
+export declare function resolveAllowPrivateMode(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  cachedServerAllow?: boolean,
+): boolean;

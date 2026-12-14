@@ -1,11 +1,13 @@
-# DeepSeek Harness bundle patch for @the-librarian/cordis-plugin.
+# DeepSeek Harness bundle patch for @the-librarian/cordis-plugin (The Librarian 2.0).
 #
 # Mounts DeepSeek Harness's built-in Streamable HTTP MCP client for The
-# Librarian's 8 tools (disabled automatically when LIBRARIAN_MCP_URL is unset,
-# and fail-soft on startup outages), plus the shared Cordis plugin for
-# awareness/journal injection, /handoff /takeover /toggle-private commands, and
-# automatic capture. dsh-mcp-client injects MCP initialize.instructions natively,
-# so injectPrimer defaults to false here.
+# Librarian's 4 read-only search tools (`list_sessions`, `search_sessions`,
+# `read_session`, `query_sessions` — disabled automatically when
+# LIBRARIAN_MCP_URL is unset, and fail-soft on startup outages), plus the
+# shared Cordis plugin for v2 awareness injection (zero journal), `/continue` +
+# `/toggle-private` commands, and client-redacted transcript + token usage
+# capture. dsh-mcp-client injects MCP initialize.instructions natively, so
+# injectPrimer defaults to false here.
 - insert:
     - id: mcp-librarian
       name: "@deepseek-ai/dsh-mcp-client"
@@ -16,6 +18,7 @@
         url: !!js "process.env.LIBRARIAN_MCP_URL"
         headers:
           Authorization: !!js "process.env.LIBRARIAN_AGENT_TOKEN ? `Bearer ${process.env.LIBRARIAN_AGENT_TOKEN}` : ''"
+          X-Librarian-Harness: deepseek-harness
         failOnStartupError: false
 
     - id: the-librarian

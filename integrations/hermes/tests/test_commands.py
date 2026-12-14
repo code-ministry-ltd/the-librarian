@@ -1,97 +1,91 @@
-"""Slash-command sugar + plugin entry-point wiring."""
+"""Tests for the v2 Hermes slash commands (`/continue` and `/toggle-private`)."""
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Any
 
-import librarian
+from librarian import register
 from librarian.commands import register_commands
+from librarian.privacy import PRIVATE_OFF, PRIVATE_ON
 
 
-class _CommandCtx:
-    def __init__(self) -> None:
-        self.registered: dict[str, dict] = {}
+class _RecorderCtx:
+    def __init__(self, *, with_commands: bool = True, with_memory: bool = True) -> None:
+        self.commands: dict[str, dict[str, Any]] = {}
+        self.providers: list[Any] = []
+        if not with_commands:
+            del self.register_command
+        if not with_memory:
+            del self.register_memory_provider
 
-    def register_command(self, name, handler, *, description="", args_hint=""):
-        self.registered[name] = {
+    def register_command(
+        self,
+        name: str,
+        handler: Any,
+        *,
+        description: str = "",
+        args_hint: str = "",
+    ) -> None:
+        self.commands[name] = {
             "handler": handler,
             "description": description,
             "args_hint": args_hint,
         }
 
-
-class _NamedProvider(Protocol):
-    name: str
-
-
-class _MemoryCtx:
-    def __init__(self) -> None:
-        self.providers: list[_NamedProvider] = []
-
-    def register_memory_provider(self, provider: _NamedProvider) -> None:
+    def register_memory_provider(self, provider: Any) -> None:
         self.providers.append(provider)
 
 
-class _BareCtx:
-    pass
-
-
-def test_registers_the_four_verbs() -> None:
-    ctx = _CommandCtx()
+def test_registers_only_continue_and_toggle_private() -> None:
+    ctx = _RecorderCtx()
     register_commands(ctx)
-    assert set(ctx.registered) == {"librarian-handoff", "takeover", "toggle-private"}
+    assert sorted(ctx.commands) == ["continue", "toggle-private"]
 
 
-def test_noop_when_ctx_has_no_register_command() -> None:
-    register_commands(_BareCtx())  # must not raise
-
-
-def test_prompts_route_to_the_seven_verb_surface() -> None:
-    ctx = _CommandCtx()
+def test_continue_command_guides_list_sessions_and_read_session_resume() -> None:
+    ctx = _RecorderCtx()
     register_commands(ctx)
-    handoff = ctx.registered["librarian-handoff"]["handler"]()
-    assert "store_handoff" in handoff
-    for heading in ("Start & intent", "Journey", "Current state", "What's left", "Open questions"):
-        assert heading in handoff
-    takeover = ctx.registered["takeover"]["handler"]()
-    assert "list_handoffs" in takeover and "claim_handoff" in takeover
-    # No prompt references the retired verbs.
-    for name in ctx.registered:
-        text = ctx.registered[name]["handler"]()
-        assert "conv_state" not in text
+    handler = ctx.commands["continue"]["handler"]
+
+    base = handler("")
+    assert "list_sessions" in base
+    assert "read_session" in base
+    assert '"mode": "resume"' in base
+
+    with_hint = handler("billing worker")
+    assert "User input: billing worker" in with_hint
 
 
-def test_toggle_private_blocks_writes_only() -> None:
-    # Rethink D11: the marker blocks remember/store_handoff/flag_memory;
-    # reads stay allowed and the prompt says read queries reach server logs.
-    ctx = _CommandCtx()
+def test_toggle_private_command_references_v2_client_side_markers() -> None:
+    ctx = _RecorderCtx()
     register_commands(ctx)
-    text = ctx.registered["toggle-private"]["handler"]()
-    assert "[librarian:private=on]" in text
-    assert "[librarian:private=off]" in text
-    for blocked in ("`remember`", "`store_handoff`", "`flag_memory`"):
-        assert blocked in text
-    # The reads that stay allowed, including the journal (spec 077 / ADR 0016).
-    assert "`recall`, `search_references` and `journal` stay allowed" in text
-    assert "`recall`" in text
-    assert "logs" in text
-    assert "server cannot verify its marker" in text
-    assert "from public context may still correct that memory after switching private" in text
-    assert "does not cancel queued work" in text
+    text = ctx.commands["toggle-private"]["handler"]("")
+    assert PRIVATE_ON in text
+    assert PRIVATE_OFF in text
+    assert "client-side" in text
+    assert "flag_memory" not in text
+    assert "store_handoff" not in text
 
 
-def test_register_wires_provider_under_memory_loader() -> None:
-    ctx = _MemoryCtx()
-    librarian.register(ctx)
-    assert len(ctx.providers) == 1
-    assert ctx.providers[0].name == "librarian"
+def test_register_guards_both_hermes_loaders() -> None:
+    class _MemoryOnlyCtx:
+        def __init__(self) -> None:
+            self.providers: list[Any] = []
 
+        def register_memory_provider(self, provider: Any) -> None:
+            self.providers.append(provider)
 
-def test_register_wires_commands_under_general_loader() -> None:
-    ctx = _CommandCtx()
-    librarian.register(ctx)  # no register_memory_provider on this ctx
-    assert set(ctx.registered) == {"librarian-handoff", "takeover", "toggle-private"}
+    class _GeneralOnlyCtx:
+        def __init__(self) -> None:
+            self.commands: list[str] = []
 
+        def register_command(self, name: str, *_args: Any, **_kwargs: Any) -> None:
+            self.commands.append(name)
 
-def test_register_survives_a_bare_context() -> None:
-    librarian.register(_BareCtx())  # neither loader surface — still no raise
+    mem_ctx = _MemoryOnlyCtx()
+    register(mem_ctx)
+    assert len(mem_ctx.providers) == 1
+
+    gen_ctx = _GeneralOnlyCtx()
+    register(gen_ctx)
+    assert sorted(gen_ctx.commands) == ["continue", "toggle-private"]

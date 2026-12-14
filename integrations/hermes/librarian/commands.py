@@ -1,99 +1,67 @@
-"""Hermes in-session slash commands for The Librarian — optional sugar.
+"""Hermes in-session slash commands for The Librarian 2.0 (`/continue`, `/toggle-private`).
 
-The primer (served via ``system_prompt_block``) is the canonical definition of
-these protocols (rethink D9); the commands below are thin prompt templates over
-the same 8-verb MCP surface, registered only where Hermes makes that cheap.
-``docs/slash-commands.md`` in the monorepo is the wording reference.
-
-Hermes slash commands are registered programmatically via
-``ctx.register_command(name, handler, description, args_hint)``. Each handler
-has the signature ``fn(raw_args: str) -> str | None``. They are only wired when
-the plugin is loaded as a *general* plugin (``hermes plugins enable librarian``);
-activating the memory provider alone does not register them — and nothing is
-lost if they never register, because the primer teaches the same protocols.
-
-A Hermes ``fn(raw_args)`` handler is non-interactive, so each command surfaces
-the prompt that drives the LLM rather than running the multi-step flow itself.
-The LLM, having read the primer, then performs the actual MCP calls.
+Aligned with the sacred cross-harness contract (AGENTS.md §6) and all other
+integrations. Mounted via ``ctx.register_command`` when loaded under Hermes's
+general plugin loader; no-op under the memory-provider loader.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-_HANDOFF_PROMPT = (
-    "Author a five-section handoff document (Start & intent / Journey / "
-    "Current state / What's left / Open questions), then call "
-    "`store_handoff` with the document. Report the returned handoff_id. "
-    "See the Librarian primer in your system prompt for the full protocol."
-)
+from .privacy import PRIVATE_OFF, PRIVATE_ON
 
-_TAKEOVER_PROMPT = (
-    "Call `list_handoffs` with the current project_key + cwd, present the "
-    "candidates to the user (never auto-select), then `claim_handoff` on "
-    "selection and continue the work the returned document_md describes."
+_CONTINUE_PROMPT = (
+    'Call `list_sessions` with `limit: 10` and `sort: "newest"` (or filter by the user\'s hint), '
+    "present a numbered list with title/summary, harness, project, machine, date, and turn count "
+    "— never auto-select unless unambiguous — then call `read_session` with "
+    '`{ "reads": [{ "session_id": "<chosen>", "mode": "resume" }] }` and summarize where '
+    "the work left off."
 )
-
 
 _TOGGLE_ON = (
-    "Private mode is ON. `[librarian:private=on]` — do not call `remember`, "
-    "`store_handoff`, or `flag_memory` until told otherwise. `recall`, "
-    "`search_references` and `journal` stay allowed; note that read queries still reach the "
-    "Librarian server's logs. Private mode is an in-conversation instruction; "
-    "the server cannot verify its marker. A curator review queued by a flag "
-    "from public context may still correct that memory after switching private; "
-    "the toggle does not cancel queued work. Remain in this state until "
-    "explicitly toggled off."
+    f"Private mode is ON. `{PRIVATE_ON}` — capture hooks strip all prose, tool calls, "
+    "project names, and real session IDs client-side before upload (anonymous token counts "
+    "continue unless an organisation admin disables private mode). Read-only search tools "
+    "(`list_sessions`, `search_sessions`, `read_session`, `query_sessions`) remain available; "
+    "note that search queries reach the Librarian server's request logs. Remain in this state "
+    "until explicitly toggled off."
 )
 
-_TOGGLE_OFF = "Private mode is OFF. `[librarian:private=off]` — normal operation resumed."
+_TOGGLE_OFF = (
+    f"Private mode is OFF. `{PRIVATE_OFF}` — normal automatic transcript capture resumed "
+    "forward-only."
+)
 
 
 def register_commands(ctx: Any) -> None:
-    """Register the three user-facing slash commands.
-
-    No-op if *ctx* has no ``register_command`` (e.g. the memory-provider
-    loader's collector, which only keeps the provider).
-    """
+    """Register `/continue` and `/toggle-private` when *ctx* supports ``register_command``."""
     register = getattr(ctx, "register_command", None)
     if register is None:
         return
 
-    def handoff(_raw_args: str = "") -> str:
-        return _HANDOFF_PROMPT
-
-    def takeover(_raw_args: str = "") -> str:
-        return _TAKEOVER_PROMPT
+    def continue_session(raw_args: str = "") -> str:
+        hint = raw_args.strip()
+        return f"{_CONTINUE_PROMPT}\n\nUser input: {hint}" if hint else _CONTINUE_PROMPT
 
     def toggle_private(_raw_args: str = "") -> str:
-        # The toggle is pure in-conversation — no server state, no hook. We
-        # can't observe the prior state from a non-interactive handler, so emit
-        # both markers in a single message and rely on the LLM to read its own
-        # most-recent state out of the transcript and pick the right one.
-        # Private mode blocks writes only (rethink D11).
         return (
-            "Toggle in-conversation private mode. Inject the inverse of the "
-            "most recent `[librarian:private=on|off]` marker. If ON: emit "
+            "Toggle in-conversation private mode. Scan for the most recent "
+            "`[librarian:private=on|off]` marker and emit the inverse. If ON: emit "
             f"`{_TOGGLE_OFF}`. If OFF or no marker: emit `{_TOGGLE_ON}`."
         )
 
     commands = (
         (
-            "librarian-handoff",
-            handoff,
-            "Author and persist a cross-harness handoff document",
-            "",
-        ),
-        (
-            "takeover",
-            takeover,
-            "Pick up a handoff from another agent / harness",
-            "",
+            "continue",
+            continue_session,
+            "Pick up a recent session from this or another harness via read_session(mode=resume)",
+            "[session_id or hint]",
         ),
         (
             "toggle-private",
             toggle_private,
-            "Toggle in-conversation private mode (no server state, no hook)",
+            "Toggle in-conversation Librarian private mode (client-side stripping)",
             "",
         ),
     )

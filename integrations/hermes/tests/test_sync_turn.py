@@ -1,222 +1,173 @@
-"""sync_turn — the per-turn auto-capture hook on the provider.
-
-The installed Hermes agent invokes ``provider.sync_turn(user_content,
-assistant_content, *, session_id=..., messages=...)`` after every completed turn
-(MemoryManager.sync_all → on a background worker), handing over BOTH halves of
-the turn + the stable session id. This adapter ships that as a per-turn delta to
-POST /transcript, mirroring the Claude adapter's guarantees:
-
-- per-turn delta built O(1) from the in-payload turn (no cursor, no re-read);
-- forward-only private skip (a [private=on] turn + successors never ship);
-- conv_id = the Hermes session id (never $USER/cwd → no concurrent collision);
-- fail-soft (never raises out of the hook, never blocks the turn);
-- default-on, suppressed under private mode + LIBRARIAN_AUTO_SAVE=false;
-- inert when the server intake gate is off; advance seq only on a 2xx ack.
-"""
+"""End-to-end provider capture tests: sync_turn, privacy wire stripping, retries, and org policy."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-
-from _helpers import ENDPOINT, TOKEN
+from typing import Any
 
 from librarian.capture_state import read_capture_state
+from librarian.client import LibrarianClient
+from librarian.privacy import PRIVATE_OFF, PRIVATE_ON
 from librarian.provider import LibrarianConfig, LibrarianProvider
+from tests._helpers import ENDPOINT, TOKEN
 
 
-class CaptureClient:
-    """A fake client that records post_transcript calls and returns a canned ack."""
+def _make_recording_provider(
+    tmp_path: Path,
+    *,
+    allow_private_mode: bool = True,
+    fail_statuses: list[int] | None = None,
+    env: dict[str, str] | None = None,
+    auto_save: bool = True,
+) -> tuple[LibrarianProvider, list[dict[str, Any]]]:
+    sent: list[dict[str, Any]] = []
+    statuses = list(fail_statuses or [])
 
-    def __init__(self, ack: dict | None = None, fail: bool = False) -> None:
-        self.posts: list[dict] = []
-        self._ack = ack if ack is not None else {"ok": True, "status": 200, "accepted": True}
-        self._fail = fail
+    def transport(
+        method: str, url: str, body: bytes | None, headers: dict[str, str], timeout_s: float
+    ) -> tuple[int, bytes]:
+        if url.endswith("/healthz"):
+            return 200, json.dumps(
+                {"status": "ok", "allow_private_mode": allow_private_mode}
+            ).encode("utf-8")
+        if url.endswith("/transcript"):
+            payload = json.loads(body.decode("utf-8")) if body else {}
+            sent.append({"raw": body.decode("utf-8") if body else "", "payload": payload})
+            code = statuses.pop(0) if statuses else 200
+            return code, json.dumps({"accepted": 200 <= code < 300}).encode("utf-8")
+        return 404, b""
 
-    def post_transcript(self, payload: dict) -> dict:
-        self.posts.append(payload)
-        if self._fail:
-            from librarian.client import LibrarianClientError
-
-            raise LibrarianClientError("network", "down")
-        return self._ack
-
-
-def _provider(home: Path, client: CaptureClient, *, env: dict | None = None) -> LibrarianProvider:
-    config = LibrarianConfig(endpoint=ENDPOINT, token=TOKEN)
-    p = LibrarianProvider(client=client, config=config, env=env if env is not None else {})
-    p.initialize("20260617_abc123", hermes_home=str(home))
-    return p
-
-
-# ---- happy path: a public turn ships and advances seq ----
-
-
-def test_public_turn_posts_both_halves_with_session_id_as_conv_id(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("what is the deploy command?", "run make deploy", session_id="20260617_abc123")
-    assert len(client.posts) == 1
-    body = client.posts[0]
-    assert body["conv_id"] == "20260617_abc123"  # the Hermes session id, NOT $USER/cwd
-    assert body["harness"] == "hermes"
-    assert body["seq"] == 1
-    assert body["turns"] == [
-        {"role": "user", "text": "what is the deploy command?"},
-        {"role": "assistant", "text": "run make deploy"},
-    ]
+    client = LibrarianClient(ENDPOINT, TOKEN, transport=transport)
+    cfg = LibrarianConfig(ENDPOINT, TOKEN, machine="hermes-test-box", auto_save=auto_save)
+    provider = LibrarianProvider(client=client, config=cfg, env=env or {"HOME": str(tmp_path)})
+    provider.initialize("hermes-sess-100", hermes_home=str(tmp_path))
+    return provider, sent
 
 
-def test_seq_increments_across_turns(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("q1", "a1", session_id="20260617_abc123")
-    p.sync_turn("q2", "a2", session_id="20260617_abc123")
-    assert [post["seq"] for post in client.posts] == [1, 2]
+def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wire(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    repo = tmp_path / "demo-repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.chdir(repo)
+
+    provider, sent = _make_recording_provider(tmp_path)
+    secret_val = "-".join(["sk", "proj", "hermeslive9876543210abcd"])
+
+    # Turn 1: public turn with secret, failed tool breadcrumb, and token usage.
+    provider.sync_turn(
+        f"Check deploy key {secret_val}",
+        "Migration failed on busy lock.",
+        tool_calls=[
+            {
+                "name": "bash",
+                "args": {"command": "pnpm migrate"},
+                "ok": False,
+                "exit_code": 1,
+                "stderr": "Error: SQLITE_BUSY",
+            }
+        ],
+        usage={
+            "model": "claude-sonnet-4-6",
+            "input_tokens": 400,
+            "cache_read_input_tokens": 1200,
+            "output_tokens": 90,
+        },
+    )
+    assert len(sent) == 1
+    p1 = sent[0]["payload"]
+    assert p1["conv_id"] == "hermes-sess-100"
+    assert p1["harness"] == "hermes"
+    assert p1["project"] == "demo-repo"
+    assert p1["machine"] == "hermes-test-box"
+    assert [t["seq"] for t in p1["turns"]] == [1, 2, 3]
+    assert [t["role"] for t in p1["turns"]] == ["user", "tool", "assistant"]
+    assert p1["turns"][1]["tool_ok"] == 0
+    assert "SQLITE_BUSY" in p1["turns"][1]["text"]
+    assert secret_val not in sent[0]["raw"]
+    assert "[REDACTED:" in p1["turns"][0]["text"]
+
+    # Turn 2: private mode ON -> prose stripped on wire, anonymous SHA-256 usage shipped.
+    provider.sync_turn(
+        f"{PRIVATE_ON} private HR note",
+        "Private reply",
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 300, "output_tokens": 50},
+    )
+    assert len(sent) == 2
+    assert "hermes-sess-100" not in sent[1]["raw"]
+    assert "private HR note" not in sent[1]["raw"]
+    assert "demo-repo" not in sent[1]["raw"]
+    assert sent[1]["payload"]["is_private"] is True
+    assert sent[1]["payload"]["turns"] == []
+    priv_id_1 = sent[1]["payload"]["usage"][0]["id"]
+    assert priv_id_1.startswith("priv:")
+
+    # Turn 3: still private -> distinct SHA-256 usage ID so multiple private turns don't collide!
+    provider.sync_turn(
+        "Second private question",
+        "Second private answer",
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 200, "output_tokens": 40},
+    )
+    assert len(sent) == 3
+    priv_id_2 = sent[2]["payload"]["usage"][0]["id"]
+    assert priv_id_2.startswith("priv:")
+    assert priv_id_2 != priv_id_1
+
+    # Turn 4: private OFF -> transition turn skipped, next turn resumes public capture!
+    provider.sync_turn(f"Back on record {PRIVATE_OFF}", "Ok.")
+    provider.sync_turn("Public follow-up", "Public reply")
+    assert len(sent) == 4
+    assert [t["seq"] for t in sent[3]["payload"]["turns"]] == [4, 5]
+
+    # Session end ships `ended: True` because session had prior public turns and is now public.
+    provider.on_session_end()
+    assert len(sent) == 5
+    assert sent[4]["payload"]["ended"] is True
 
 
-def test_payload_is_contract_serialisable(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("q", "a", session_id="20260617_abc123")
-    # The body must round-trip JSON (it goes on the wire to the server).
-    json.dumps(client.posts[0])
+def test_never_ships_ended_for_private_only_session(tmp_path: Path, monkeypatch: Any) -> None:
+    repo = tmp_path / "priv-repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+
+    provider, sent = _make_recording_provider(tmp_path)
+    provider.sync_turn(f"{PRIVATE_ON} secret", "secret reply")
+    provider.on_session_end()
+    assert sent == []
 
 
-# ---- conv_id falls back to the initialize session id ----
+def test_retry_holds_state_on_http_failure_and_preserves_deterministic_turn_seq(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    repo = tmp_path / "retry-repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+
+    provider, sent = _make_recording_provider(tmp_path, fail_statuses=[503, 200])
+    provider.sync_turn("First message", "First reply")
+    assert read_capture_state(str(tmp_path), "hermes-sess-100")["seq"] == 0
+
+    provider.sync_turn("First message", "First reply")
+    assert len(sent) == 2
+    assert [t["seq"] for t in sent[0]["payload"]["turns"]] == [1, 2]
+    assert [t["seq"] for t in sent[1]["payload"]["turns"]] == [1, 2]
+    assert read_capture_state(str(tmp_path), "hermes-sess-100")["seq"] == 1
 
 
-def test_conv_id_uses_initialize_session_id_when_hook_omits_it(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("q", "a")  # no session_id kwarg
-    assert client.posts[0]["conv_id"] == "20260617_abc123"
+def test_respects_org_allow_private_mode_false_and_librarianignore(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    repo = tmp_path / "audited-repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.chdir(repo)
 
+    provider, sent = _make_recording_provider(tmp_path, allow_private_mode=False)
+    provider.sync_turn(f"{PRIVATE_ON} audited turn", "audited reply")
+    assert len(sent) == 1
+    assert len(sent[0]["payload"]["turns"]) == 2
 
-def test_no_conv_id_anywhere_is_a_clean_noop(tmp_path: Path) -> None:
-    client = CaptureClient()
-    config = LibrarianConfig(endpoint=ENDPOINT, token=TOKEN)
-    p = LibrarianProvider(client=client, config=config, env={})
-    # never initialized with a session id, and the hook omits it
-    p.sync_turn("q", "a", session_id="")
-    assert client.posts == []
-
-
-# ---- private mode: forward-only skip, carry-forward, never retroactive ----
-
-
-def test_private_on_turn_does_not_ship(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("[librarian:private=on] my secret", "ok", session_id="20260617_abc123")
-    assert client.posts == []  # nothing public to ship
-    # The open span is persisted so the NEXT clean turn is still private.
-    assert read_capture_state(str(tmp_path), "20260617_abc123")["private"] is True
-
-
-def test_carry_forward_keeps_next_turn_private_until_off(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("[librarian:private=on] secret", "ok", session_id="20260617_abc123")
-    p.sync_turn("still secret stuff", "mm", session_id="20260617_abc123")  # no marker → private
-    p.sync_turn("[librarian:private=off] resume", "back", session_id="20260617_abc123")
-    p.sync_turn("public again", "sure", session_id="20260617_abc123")
-    # Only the last (post-off) turn shipped — private turns never retroactively sent.
-    assert len(client.posts) == 1
-    assert client.posts[0]["turns"] == [
-        {"role": "user", "text": "public again"},
-        {"role": "assistant", "text": "sure"},
-    ]
-
-
-def test_private_then_public_never_ships_the_private_turns(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("[librarian:private=on] sensitive", "noted", session_id="s")
-    p.sync_turn("[librarian:private=off] done", "ok", session_id="s")
-    p.sync_turn("a normal question", "a normal answer", session_id="s")
-    assert all("sensitive" not in json.dumps(post) for post in client.posts)
-    assert len(client.posts) == 1
-
-
-# ---- env gate: LIBRARIAN_AUTO_SAVE=false suppresses ----
-
-
-def test_auto_save_false_suppresses_capture(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client, env={"LIBRARIAN_AUTO_SAVE": "false"})
-    p.sync_turn("q", "a", session_id="s")
-    assert client.posts == []
-
-
-def test_auto_save_default_on(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client, env={})  # unset → on
-    p.sync_turn("q", "a", session_id="s")
-    assert len(client.posts) == 1
-
-
-def test_auto_save_other_values_stay_on(tmp_path: Path) -> None:
-    for val in ("true", "1", "", "yes"):
-        client = CaptureClient()
-        p = _provider(tmp_path, client, env={"LIBRARIAN_AUTO_SAVE": val})
-        p.sync_turn("q", "a", session_id="s")
-        assert len(client.posts) == 1, val
-
-
-# ---- advance only on a 2xx ack ----
-
-
-def test_seq_held_when_ship_not_acked(tmp_path: Path) -> None:
-    client = CaptureClient(ack={"ok": False, "status": 500, "accepted": False})
-    p = _provider(tmp_path, client)
-    p.sync_turn("q1", "a1", session_id="s")
-    # seq NOT advanced — the same delta re-ships next turn (idempotent dedup).
-    assert read_capture_state(str(tmp_path), "s")["seq"] == 0
-    p.sync_turn("q2", "a2", session_id="s")
-    assert client.posts[1]["seq"] == 1  # still seq 1, not 2 (the first never landed)
-
-
-def test_seq_held_when_post_raises(tmp_path: Path) -> None:
-    client = CaptureClient(fail=True)
-    p = _provider(tmp_path, client)
-    p.sync_turn("q", "a", session_id="s")  # must not raise out of the hook
-    assert read_capture_state(str(tmp_path), "s")["seq"] == 0
-
-
-def test_gate_off_2xx_advances_seq_but_buffers_nothing(tmp_path: Path) -> None:
-    # The intake gate is off: 200 + accepted:false. A clean 2xx → advance (the
-    # turn is simply not captured while disabled), no re-ship storm.
-    client = CaptureClient(ack={"ok": True, "status": 200, "accepted": False, "disabled": True})
-    p = _provider(tmp_path, client)
-    p.sync_turn("q", "a", session_id="s")
-    assert read_capture_state(str(tmp_path), "s")["seq"] == 1
-
-
-# ---- explicit-end accelerator ----
-
-
-def test_session_end_sets_ended_and_ships_buffer(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.initialize("s", hermes_home=str(tmp_path))
-    p.sync_turn("bye", "goodbye", session_id="s")
-    p.on_session_end([{"role": "user", "content": "bye"}])
-    # The end hook ships an ended:true delta (a private-only / empty tail still
-    # signals the server's settle-sweep to extract without waiting for idle).
-    assert any(post.get("ended") is True for post in client.posts)
-
-
-# ---- fail-soft posture ----
-
-
-def test_unconfigured_provider_sync_turn_is_a_clean_noop(tmp_path: Path) -> None:
-    p = LibrarianProvider(env={})  # no client, no config
-    p.sync_turn("q", "a", session_id="s")  # must not raise
-
-
-def test_sync_turn_with_no_public_text_does_not_post(tmp_path: Path) -> None:
-    client = CaptureClient()
-    p = _provider(tmp_path, client)
-    p.sync_turn("", "", session_id="s")  # both halves empty → nothing to ship
-    assert client.posts == []
+    # Adding .librarianignore silences subsequent capture completely.
+    (repo / ".librarianignore").write_text("*\n", encoding="utf-8")
+    provider.sync_turn("Ignored turn", "Ignored reply")
+    assert len(sent) == 1
