@@ -27,9 +27,13 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit",
-    "test:vitest": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test:vitest": "vitest run",
     "test": "pnpm run build && pnpm run test:vitest"
+  },
+  "dependencies": {
+    "@the-librarian/core": "workspace:*",
+    "@the-librarian/server-node": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

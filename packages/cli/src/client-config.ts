@@ -1,0 +1,320 @@
+// Persistent client configuration (`~/.config/the-librarian/client.json`, 0600)
+// and `.librarianignore` evaluation for `@the-librarian/cli`.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export type InstallMode = "local" | "remote" | "cloud" | "docker";
+
+export type HarnessId =
+  "claude" | "codex" | "opencode" | "pi" | "hermes" | "antigravity" | "aeven" | "deepseek-harness";
+
+export const ALL_HARNESSES: readonly HarnessId[] = [
+  "claude",
+  "codex",
+  "opencode",
+  "pi",
+  "hermes",
+  "antigravity",
+  "aeven",
+  "deepseek-harness",
+];
+
+export interface RepoShelfRoute {
+  readonly mcpUrl: string;
+  readonly token?: string | undefined;
+}
+
+export interface ClientConfig {
+  readonly version: 2;
+  readonly mode: InstallMode;
+  readonly mcpUrl: string;
+  readonly token: string;
+  readonly machine: string;
+  readonly dataDir?: string | undefined;
+  readonly wiredHarnesses: readonly HarnessId[];
+  /** Optional Phase 5 repo-to-shelf routing map (repo basename or glob -> target shelf). */
+  readonly repos?: Readonly<Record<string, RepoShelfRoute>> | undefined;
+  readonly updatedAt: string;
+}
+
+export function resolveHome(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+}
+
+function defaultConfigDir(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const xdg = env.XDG_CONFIG_HOME?.trim();
+  if (xdg) return path.join(xdg, "the-librarian");
+  return path.join(resolveHome(env), ".config", "the-librarian");
+}
+
+export function defaultDataDir(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const explicit = env.LIBRARIAN_DATA_DIR?.trim();
+  if (explicit) return path.resolve(explicit);
+  const xdgData = env.XDG_DATA_HOME?.trim();
+  if (xdgData) return path.join(xdgData, "the-librarian");
+  return path.join(resolveHome(env), ".local", "share", "the-librarian");
+}
+
+export function clientConfigPath(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  return path.join(defaultConfigDir(env), "client.json");
+}
+
+export function resolveMachine(
+  override?: string,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const explicit = override?.trim() || env.LIBRARIAN_MACHINE?.trim();
+  if (explicit) return explicit.slice(0, 120);
+  try {
+    return os.hostname().trim().slice(0, 120) || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+export function deriveServerOrigin(mcpUrl: string): string | null {
+  try {
+    const parsed = new URL(mcpUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeMcpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.pathname === "/" || parsed.pathname === "") {
+      return `${parsed.origin}/mcp`;
+    }
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+  } catch {
+    return null;
+  }
+}
+
+export function readClientConfig(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): ClientConfig | null {
+  const file = clientConfigPath(env);
+  try {
+    const raw = fs.readFileSync(file, "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (
+      typeof parsed.mcpUrl !== "string" ||
+      typeof parsed.token !== "string" ||
+      !parsed.mcpUrl ||
+      !parsed.token
+    ) {
+      return null;
+    }
+    const modeRaw = parsed.mode;
+    const mode: InstallMode =
+      modeRaw === "local" || modeRaw === "remote" || modeRaw === "cloud" || modeRaw === "docker"
+        ? modeRaw
+        : "local";
+    const wired = Array.isArray(parsed.wiredHarnesses)
+      ? parsed.wiredHarnesses.filter((h): h is HarnessId => ALL_HARNESSES.includes(h as HarnessId))
+      : [];
+    return {
+      version: 2,
+      mode,
+      mcpUrl: parsed.mcpUrl,
+      token: parsed.token,
+      machine:
+        typeof parsed.machine === "string" && parsed.machine
+          ? parsed.machine
+          : resolveMachine(undefined, env),
+      ...(typeof parsed.dataDir === "string" && parsed.dataDir ? { dataDir: parsed.dataDir } : {}),
+      wiredHarnesses: wired,
+      ...(parsed.repos && typeof parsed.repos === "object"
+        ? { repos: parsed.repos as Readonly<Record<string, RepoShelfRoute>> }
+        : {}),
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeClientConfig(
+  config: ClientConfig,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const file = clientConfigPath(env);
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // Best effort on platforms that ignore chmod.
+  }
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return file;
+}
+
+export function writeEnvShellSnippet(
+  config: ClientConfig,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string {
+  const file = path.join(defaultConfigDir(env), "env.sh");
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const shQuote = (val: string): string => `'${val.replace(/'/g, "'\\''")}'`;
+  const body = [
+    "# Generated by @the-librarian/cli v2 — source from your shell profile for Pi / Cordis / CLI.",
+    `export LIBRARIAN_MCP_URL=${shQuote(config.mcpUrl)}`,
+    `export LIBRARIAN_AGENT_TOKEN=${shQuote(config.token)}`,
+    `export LIBRARIAN_MACHINE=${shQuote(config.machine)}`,
+    "",
+  ].join("\n");
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, body, { encoding: "utf8", mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return file;
+}
+
+// ---------------------------------------------------------------------------
+// `.librarianignore` evaluation (exact mirror of integrations/_shared)
+// ---------------------------------------------------------------------------
+
+function globToRegExp(pattern: string, allowSubdirPrefix = false): RegExp {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "__GLOBSTAR__")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
+    .replace(/__GLOBSTAR__/g, ".*");
+  return new RegExp(`^${escaped}${allowSubdirPrefix ? "(?:/.*)?" : ""}$`, "i");
+}
+
+function matchIgnoreRules(
+  rules: readonly string[],
+  targetPath: string,
+  projectName: string | null,
+): boolean {
+  const normPath = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+  const segments = normPath.split("/").filter(Boolean);
+  let ignored = false;
+  for (const raw of rules) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const negated = trimmed.startsWith("!");
+    const body = (negated ? trimmed.slice(1) : trimmed)
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+    if (!body) continue;
+    let matched: boolean;
+    if (body === "*" || body === "**" || body === ".") {
+      matched = true;
+    } else if (body.includes("/")) {
+      const rx = globToRegExp(body.startsWith("/") ? body : `**/${body}`, true);
+      matched = rx.test(normPath) || globToRegExp(body, true).test(normPath);
+    } else {
+      const rx = globToRegExp(body);
+      matched =
+        (projectName ? rx.test(projectName) : false) || segments.some((seg) => rx.test(seg));
+    }
+    if (matched) ignored = !negated;
+  }
+  return ignored;
+}
+
+function findGitRoot(cwd: string): string | null {
+  let cur = path.resolve(cwd);
+  for (let i = 0; i < 16; i++) {
+    try {
+      if (fs.existsSync(path.join(cur, ".git"))) return cur;
+    } catch {
+      return null;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+
+export function deriveProject(cwd: string | undefined | null): string | null {
+  if (!cwd || !cwd.trim()) return null;
+  try {
+    const resolved = path.resolve(cwd.trim());
+    const root = findGitRoot(resolved);
+    const label = path
+      .basename(root || resolved)
+      .trim()
+      .slice(0, 200);
+    return label || null;
+  } catch {
+    return null;
+  }
+}
+
+export function isProjectIgnored(
+  cwd: string | undefined | null,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (!cwd || !cwd.trim()) return false;
+  try {
+    const resolved = path.resolve(cwd.trim());
+    const projectName = deriveProject(resolved);
+    const home = path.resolve(resolveHome(env));
+    const homeIgnore = path.join(home, ".librarianignore");
+    const globalIgnore = path.join(defaultConfigDir(env), "ignore");
+
+    const allRules: string[] = [];
+    for (const f of [globalIgnore, homeIgnore]) {
+      try {
+        allRules.push(...fs.readFileSync(f, "utf8").split(/\r?\n/));
+      } catch {
+        // Absent global ignore file.
+      }
+    }
+
+    const stopDir = findGitRoot(resolved) || resolved;
+    const chain: string[] = [];
+    let cur = resolved;
+    for (let i = 0; i < 16; i++) {
+      chain.push(cur);
+      if (cur === stopDir) break;
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    chain.reverse();
+    for (const dir of chain) {
+      const candidate = path.join(dir, ".librarianignore");
+      if (path.resolve(candidate) === path.resolve(homeIgnore)) continue;
+      try {
+        const lines = fs.readFileSync(candidate, "utf8").split(/\r?\n/);
+        const nonComment = lines.filter((l) => l.trim() && !l.trim().startsWith("#"));
+        if (nonComment.length === 0) return true;
+        allRules.push(...lines);
+      } catch {
+        // Absent local ignore file.
+      }
+    }
+
+    if (allRules.length === 0) return false;
+    return matchIgnoreRules(allRules, resolved, projectName);
+  } catch {
+    return false;
+  }
+}

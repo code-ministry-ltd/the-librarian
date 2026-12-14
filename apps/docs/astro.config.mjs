@@ -69,6 +69,19 @@ export default defineConfig({
           ],
         },
         {
+          label: "Connect your agent (v2)",
+          items: [
+            { slug: "connect/claude-code" },
+            { slug: "connect/codex" },
+            { slug: "connect/opencode" },
+            { slug: "connect/pi" },
+            { slug: "connect/hermes" },
+            { slug: "connect/antigravity" },
+            { slug: "connect/aeven" },
+            { slug: "connect/deepseek-harness" },
+          ],
+        },
+        {
           label: "Reference (v2)",
           items: [
             { slug: "reference/mcp-verbs" },
