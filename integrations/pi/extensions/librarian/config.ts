@@ -4,9 +4,8 @@
 // (LIBRARIAN_MCP_URL + LIBRARIAN_AGENT_TOKEN). This mirrors the other harness
 // integrations: no endpoint/token → no automatic calls, no surprises.
 //
-// 2026-06-12 rethink (spec §7, D14) — the session-era `projectKey` /
-// `deviceId` fields are retired with the session subsystem; the surviving
-// config is exactly what the 7 tool proxies + primer fetch need.
+// The Librarian 2.0: config is limited to what the 4 read-only MCP tool proxies
+// and authenticated `/primer.md` fetch need.
 
 interface LibrarianConfig {
   endpoint: string;

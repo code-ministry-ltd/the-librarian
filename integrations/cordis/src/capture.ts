@@ -331,20 +331,72 @@ export function createCaptureController(
     const origin = runtime.origin;
     const token = runtime.token;
     const publicPayload = built.publicPayload;
+    if (publicPayload !== null) {
+      state.everPosted = true;
+    }
 
     state.chain = state.chain
       .then(async () => {
         if (disposed) return;
         for (const payload of payloads) {
-          const res = await postTranscript(origin, token, payload, runtime.timeoutMs, fetchImpl);
-          if (res.ok && publicPayload !== null && payload === publicPayload) {
-            state.everPosted = true;
-          }
+          await postTranscript(origin, token, payload, runtime.timeoutMs, fetchImpl);
         }
       })
       .catch(() => {
         // Fail-soft: never surface an unhandled rejection from background capture.
       });
+  };
+
+  const recordToolResult = (
+    state: SessionCaptureState,
+    eventSeq: number,
+    raw: Record<string, unknown>,
+    ts: string | undefined,
+  ): void => {
+    const id =
+      typeof raw.tool_use_id === "string"
+        ? raw.tool_use_id
+        : typeof raw.tool_call_id === "string"
+          ? raw.tool_call_id
+          : typeof raw.id === "string"
+            ? raw.id
+            : "";
+    const pending = id ? state.pendingTools.get(id) : undefined;
+    if (id) state.pendingTools.delete(id);
+    const exitCode =
+      typeof raw.exit_code === "number"
+        ? raw.exit_code
+        : typeof raw.exitCode === "number"
+          ? raw.exitCode
+          : undefined;
+    const isErr =
+      Boolean(raw.is_error ?? raw.isError ?? raw.error) ||
+      (typeof exitCode === "number" && exitCode !== 0);
+    const errorText = typeof raw.error === "string" ? raw.error : undefined;
+    const stderrText = typeof raw.stderr === "string" ? raw.stderr : undefined;
+    const stdoutText = typeof raw.stdout === "string" ? raw.stdout : undefined;
+    const outputText = extractResultText(raw.content ?? raw.output);
+    const bc = formatToolBreadcrumb({
+      toolName: pending?.name ?? (typeof raw.name === "string" ? raw.name : "tool"),
+      args: pending?.args ?? {},
+      ok: !isErr,
+      ...(exitCode !== undefined ? { exitCode } : {}),
+      ...(errorText ? { error: errorText } : {}),
+      ...(stderrText ? { stderr: stderrText } : {}),
+      ...(stdoutText ? { stdout: stdoutText } : {}),
+      ...(outputText ? { output: outputText } : {}),
+    });
+    state.pending.push({
+      kind: "turn",
+      eventSeq,
+      turn: {
+        role: "tool",
+        text: bc.text,
+        tool_name: bc.toolName,
+        tool_ok: bc.toolOk,
+        ...(ts ? { ts } : {}),
+      },
+    });
   };
 
   const observeToolBlocks = (
@@ -378,35 +430,7 @@ export function createCaptureController(
           });
         }
       } else if (raw.type === "tool_result" || raw.type === "toolResult") {
-        const id =
-          typeof raw.tool_use_id === "string"
-            ? raw.tool_use_id
-            : typeof raw.tool_call_id === "string"
-              ? raw.tool_call_id
-              : typeof raw.id === "string"
-                ? raw.id
-                : "";
-        const pending = id ? state.pendingTools.get(id) : undefined;
-        if (id) state.pendingTools.delete(id);
-        const isErr = Boolean(raw.is_error ?? raw.isError ?? raw.error);
-        const output = extractResultText(raw.content ?? raw.output ?? raw.error);
-        const bc = formatToolBreadcrumb({
-          toolName: pending?.name ?? (typeof raw.name === "string" ? raw.name : "tool"),
-          args: pending?.args ?? {},
-          ok: !isErr,
-          ...(isErr ? { error: output } : { output }),
-        });
-        state.pending.push({
-          kind: "turn",
-          eventSeq,
-          turn: {
-            role: "tool",
-            text: bc.text,
-            tool_name: bc.toolName,
-            tool_ok: bc.toolOk,
-            ...(ts ? { ts } : {}),
-          },
-        });
+        recordToolResult(state, eventSeq, raw, ts);
       }
     }
   };
@@ -531,35 +555,7 @@ export function createCaptureController(
       if (event.type === "tool/result") {
         const data = event.data as Record<string, unknown> | undefined;
         if (!data) return;
-        const id =
-          typeof data.tool_use_id === "string"
-            ? data.tool_use_id
-            : typeof data.tool_call_id === "string"
-              ? data.tool_call_id
-              : typeof data.id === "string"
-                ? data.id
-                : "";
-        const pending = id ? state.pendingTools.get(id) : undefined;
-        if (id) state.pendingTools.delete(id);
-        const isErr = Boolean(data.is_error ?? data.isError ?? data.error);
-        const output = extractResultText(data.content ?? data.output ?? data.error);
-        const bc = formatToolBreadcrumb({
-          toolName: pending?.name ?? (typeof data.name === "string" ? data.name : "tool"),
-          args: pending?.args ?? {},
-          ok: !isErr,
-          ...(isErr ? { error: output } : { output }),
-        });
-        state.pending.push({
-          kind: "turn",
-          eventSeq: seq,
-          turn: {
-            role: "tool",
-            text: bc.text,
-            tool_name: bc.toolName,
-            tool_ok: bc.toolOk,
-            ...(ts ? { ts } : {}),
-          },
-        });
+        recordToolResult(state, seq, data, ts);
         return;
       }
 
@@ -596,10 +592,11 @@ export function createCaptureController(
           effectiveAllowPrivateMode() &&
           (state.turnStartPrivate || privateMode.isPrivate(session.id));
         state.pending = [];
-        state.turnStartPrivate = effectiveAllowPrivateMode() && privateMode.isPrivate(session.id);
 
-        if (items.length === 0) return;
-        flushItems(state, session.id, items, startPrivate, false);
+        if (items.length > 0) {
+          flushItems(state, session.id, items, startPrivate, false);
+        }
+        state.turnStartPrivate = effectiveAllowPrivateMode() && privateMode.isPrivate(session.id);
       }
     } catch {
       // Fail-soft: never throw out of a host session/event listener.

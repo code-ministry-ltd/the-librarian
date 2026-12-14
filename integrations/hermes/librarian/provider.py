@@ -785,13 +785,30 @@ class LibrarianProvider(_Base):
                 )
             return
 
+        def _persist_private_fail_closed() -> None:
+            # Fail closed on privacy: sync_turn receives only the current exchange,
+            # so `[librarian:private=on]` will NOT be re-sent on the next turn.
+            if allow_private and end_private and not prior_private:
+                _capture_state.write_capture_state(
+                    home,
+                    conv_id,
+                    {
+                        "seq": prior_seq,
+                        "turn_seq": prior_turn_seq,
+                        "private": True,
+                        "has_public": prior_has_public,
+                    },
+                )
+
         for payload in payloads:
             try:
                 ack = self._client.post_transcript(payload)
             except LibrarianClientError as err:
                 self._log("warn", f"librarian: transcript ship failed (will retry): {err}")
+                _persist_private_fail_closed()
                 return
             if not ack.get("ok"):
+                _persist_private_fail_closed()
                 return
 
         # Advance state ONLY after every payload in this exchange succeeded.

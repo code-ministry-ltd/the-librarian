@@ -65,11 +65,13 @@ def test_format_tool_breadcrumb_is_failure_aware_and_redacts_secrets() -> None:
     assert "[REDACTED:secret]" in fail_bc["text"]
 
 
-def test_librarianignore_supports_repo_local_negation_and_home_guard(tmp_path: Path) -> None:
+def test_librarianignore_supports_directory_prefixes_negation_dot_and_home_guard(
+    tmp_path: Path,
+) -> None:
     home = tmp_path / "home"
     home.mkdir()
     (home / ".librarianignore").write_text(
-        "client-secret-*\n!client-secret-public\n", encoding="utf-8"
+        "client-secret-*\n!client-secret-public\nclients/acme\n", encoding="utf-8"
     )
 
     env = {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}
@@ -82,15 +84,31 @@ def test_librarianignore_supports_repo_local_negation_and_home_guard(tmp_path: P
     negated_repo.mkdir()
     assert is_project_ignored(str(negated_repo), env) is False
 
+    # Directory-prefix semantics: `clients/acme` ignores nested subdirs (case-insensitive).
+    acme_nested = home / "work" / "Clients" / "Acme" / "backend"
+    acme_nested.mkdir(parents=True)
+    assert is_project_ignored(str(acme_nested), env) is True
+
+    # Repo-local negation (`!clients/acme`) overrides global rule cleanly.
+    acme_allowed = home / "work" / "clients" / "acme" / "open-sdk"
+    (acme_allowed / ".git").mkdir(parents=True)
+    (acme_allowed / ".librarianignore").write_text("!clients/acme\n", encoding="utf-8")
+    assert is_project_ignored(str(acme_allowed), env) is False
+
     # Running directly inside $HOME must NOT treat $HOME/.librarianignore as a repo-local sentinel.
     assert is_project_ignored(str(home), env) is False
 
-    # Repo-local `.librarianignore` opts out its subtree.
+    # Repo-local `.librarianignore` with `.` wildcard or nested path prefix opts out subtree.
     local_repo = home / "work" / "private-app"
     (local_repo / ".git").mkdir(parents=True)
-    (local_repo / "sub").mkdir()
-    (local_repo / ".librarianignore").write_text("*\n", encoding="utf-8")
-    assert is_project_ignored(str(local_repo / "sub"), env) is True
+    (local_repo / "secret" / "sub" / "deep").mkdir(parents=True)
+    (local_repo / ".librarianignore").write_text("secret/sub\n", encoding="utf-8")
+    assert is_project_ignored(str(local_repo / "secret" / "sub" / "deep"), env) is True
+
+    dot_repo = home / "work" / "dot-optout"
+    (dot_repo / ".git").mkdir(parents=True)
+    (dot_repo / ".librarianignore").write_text(".\n", encoding="utf-8")
+    assert is_project_ignored(str(dot_repo), env) is True
 
 
 def test_filter_private_exchange_strips_prose_and_hashes_private_usage_id() -> None:

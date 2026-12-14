@@ -499,6 +499,55 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
     ctrl.dispose();
   });
 
+  it("captures session/compact markers and honours allowPrivateMode=false org compliance", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const fetchSpy: typeof fetch = vi.fn(async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const runtime = resolveRuntimeConfig(
+      Config({
+        harness: "cordis",
+        endpoint: "http://127.0.0.1:3847/mcp",
+        token: ["comp", "spy", "val"].join("-"),
+        machine: "audit-box",
+      }),
+      {},
+    );
+    const priv = new PrivateModeRegistry();
+    const ctrl = createCaptureController(runtime, priv, () => false, fetchSpy);
+    const sess: CordisSession = { id: "cordis-audit-1" };
+
+    ctrl.onSessionEvent(sess, { seq: 0, type: "turn/start" });
+    ctrl.onSessionEvent(sess, {
+      seq: 1,
+      type: "user/message",
+      data: {
+        content: [{ type: "text", text: `${PRIVATE_ON_MARKER} Audited discussion` }],
+        source: { kind: "user" },
+      },
+    });
+    ctrl.onSessionEvent(sess, {
+      seq: 2,
+      type: "session/compact",
+      data: { summary: "Compacted audit history." },
+    });
+    ctrl.onSessionEvent(sess, { seq: 3, type: "turn/end" });
+    ctrl.onSessionDisposed(sess);
+
+    await waitFor(() => sent.length === 2);
+    expect(sent[0]).toMatchObject({
+      conv_id: "cordis-audit-1",
+      turns: [
+        { seq: 1, role: "user", text: `${PRIVATE_ON_MARKER} Audited discussion` },
+        { seq: 2, role: "compaction", text: "Compacted audit history." },
+      ],
+    });
+    expect(sent[1]).toMatchObject({ conv_id: "cordis-audit-1", ended: true });
+    ctrl.dispose();
+  });
+
   it("boots fail-soft on a headless Cordis context (no commands) when unreachable", async () => {
     const { ctx, sections, emitSessionEvent } = createCordisHost({ withCommands: false });
     const fiber = ctx.plugin(cordisPlugin, {

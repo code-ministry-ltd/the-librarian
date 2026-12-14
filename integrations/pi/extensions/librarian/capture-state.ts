@@ -8,6 +8,7 @@ interface CaptureState {
   seq: number;
   turnSeq: number;
   private: boolean;
+  hasPublic: boolean;
 }
 
 function stateDir(dataDir: string): string {
@@ -19,7 +20,7 @@ export function statePath(dataDir: string, convId: string): string {
 }
 
 function freshCaptureState(): CaptureState {
-  return { seq: 0, turnSeq: 0, private: false };
+  return { seq: 0, turnSeq: 0, private: false, hasPublic: false };
 }
 
 export function readCaptureState(dataDir: string, convId: string): CaptureState {
@@ -41,6 +42,7 @@ export function readCaptureState(dataDir: string, convId: string): CaptureState 
           ? parsed.turnSeq
           : 0,
       private: parsed.private === true,
+      hasPublic: typeof parsed.hasPublic === "boolean" ? parsed.hasPublic : seq > 0,
     };
   } catch {
     return freshCaptureState();
@@ -59,6 +61,7 @@ export function writeCaptureState(dataDir: string, convId: string, state: Captur
         seq: state.seq,
         turnSeq: state.turnSeq,
         private: Boolean(state.private),
+        hasPublic: Boolean(state.hasPublic),
       }),
       { encoding: "utf8", mode: 0o600 },
     );

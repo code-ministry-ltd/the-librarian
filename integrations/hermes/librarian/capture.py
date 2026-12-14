@@ -68,11 +68,15 @@ def turn_pair_to_turns(
         for raw in tool_calls:
             if not isinstance(raw, dict):
                 continue
+            raw_exit = raw.get("exit_code")
+            exit_code = (
+                raw_exit if isinstance(raw_exit, int) and not isinstance(raw_exit, bool) else None
+            )
             bc = format_tool_breadcrumb(
                 str(raw.get("name") or raw.get("tool_name") or "tool"),
                 raw.get("args", raw.get("arguments", raw.get("input"))),
                 ok=bool(raw.get("ok", not raw.get("is_error") and not raw.get("error"))),
-                exit_code=raw.get("exit_code") if isinstance(raw.get("exit_code"), int) else None,
+                exit_code=exit_code,
                 stdout=raw.get("stdout") if isinstance(raw.get("stdout"), str) else None,
                 stderr=raw.get("stderr") if isinstance(raw.get("stderr"), str) else None,
                 error=raw.get("error") if isinstance(raw.get("error"), str) else None,

@@ -57,6 +57,21 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
         canonical,
       );
     }
+
+    const canonicalDts = fs.readFileSync(
+      path.join(REPO_ROOT, "integrations/_shared/capture-helpers.d.mts"),
+      "utf8",
+    );
+    const dtsCopies = [
+      "integrations/pi/extensions/librarian/capture-helpers.d.mts",
+      "integrations/cordis/src/capture-helpers.d.mts",
+    ];
+    for (const rel of dtsCopies) {
+      const actual = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+      expect(actual, `${rel} drifted from integrations/_shared/capture-helpers.d.mts`).toBe(
+        canonicalDts,
+      );
+    }
   });
 
   it("redacts dynamically assembled secrets idempotently while preserving LLM token telemetry", () => {
