@@ -1,0 +1,892 @@
+// Shared zero-dependency client-side capture, privacy, redaction, tool-breadcrumb,
+// cursor-policy, and HTTP helpers for The Librarian 2.0 JS/TS harness integrations.
+//
+// Each standalone integration (`claude`, `codex`, `antigravity`, `opencode`) ships a
+// byte-identical copy of this file under its own `lib/capture-helpers.mjs` so plugins
+// work self-contained when copied into harness plugin directories. A Vitest parity test
+// guarantees zero drift between this canonical file and every standalone copy.
+
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/** In-conversation private-mode markers (AGENTS.md: never bypass private mode). */
+export const PRIVATE_ON = "[librarian:private=on]";
+export const PRIVATE_OFF = "[librarian:private=off]";
+
+export const MAX_TOOL_ARGS_CHARS = 1024;
+export const MAX_TOOL_FAILURE_DETAIL_CHARS = 2048;
+export const MAX_TOOL_SUCCESS_DETAIL_CHARS = 450;
+
+/** Static v2 primer fallback used if `GET /primer.md` is temporarily unreachable. */
+export const DEFAULT_PRIMER_FALLBACK = `You are connected to The Librarian, a shared lossless transcript archive across sessions and agents.
+
+- Search before asking when past work, decisions, errors, or context may exist: use \`search_sessions\` (FTS5 or \`mode: "exact"\`, filterable by \`project\`, \`harness\`, \`tool_ok\`) or \`list_sessions\` to browse recent sessions.
+- Read full verbatim turns with \`read_session\` (batched windows) or continue a previous conversation from another harness with \`read_session(mode: "resume")\`.
+- Use \`query_sessions\` for read-only SQLite \`SELECT\` queries over \`sessions\`, \`turns\`, \`turns_fts\`, \`usage_events\`, \`usage_daily\`, and \`mcp_events\` when structured filtering or analytics helps.
+- Capture happens automatically outside the model; there are no write tools. Use \`/toggle-private\` for off-the-record turns and \`/continue\` to pick up a recent session.
+- If The Librarian is unreachable, carry on without it.
+`;
+
+// ---------------------------------------------------------------------------
+// 1. Client-side secret redaction (mirrors @the-librarian/core redact.ts)
+// ---------------------------------------------------------------------------
+
+const ASSIGNMENT_KEYWORDS =
+  "passwords?|passwd|api[_-]?keys?|access[_-]?keys?|secret[_-]?keys?|account[_-]?keys?|private[_-]?keys?|" +
+  "client[_-]?secrets?|auth[_-]?tokens?|access[_-]?tokens?|refresh[_-]?tokens?|secrets?|token|credentials?|authorization";
+
+const AUTH_SCHEMES = "bearer|basic|token|apikey";
+
+const LLM_TOKEN_KEY_RE =
+  /^(?:(?:input|output|prompt|completion|cached|cache_read|cache_write|cache_creation|reasoning|thinking|total|max)(?:[_-]?(?:input|output))?[_-]?tokens?|token[_-]?count)$/i;
+
+const SECRET_KEY_NAME_RE = new RegExp(
+  `(?:^|[_-])(?:${ASSIGNMENT_KEYWORDS}|tokens?)(?:$|[_-])`,
+  "i",
+);
+
+/**
+ * Returns true if an object property / header key name denotes a secret value
+ * (excluding LLM token telemetry keys such as `input_tokens` or `maxTokens`).
+ */
+export function isSecretKeyName(key) {
+  if (typeof key !== "string") return false;
+  const trimmed = key.trim();
+  if (!trimmed) return false;
+  const snake = trimmed.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+  if (LLM_TOKEN_KEY_RE.test(snake)) return false;
+  return SECRET_KEY_NAME_RE.test(snake);
+}
+
+const REDACTION_RULES = [
+  {
+    name: "private-key",
+    pattern:
+      /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY-----(?:(?!-----BEGIN )[\s\S])*?-----END [A-Z0-9 ]{0,64}PRIVATE KEY-----/g,
+    replacement: "[REDACTED:private-key]",
+  },
+  {
+    name: "jwt",
+    pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9._-])/g,
+    replacement: "[REDACTED:jwt]",
+  },
+  {
+    name: "url-credential",
+    pattern: /\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@"'?#,&\]}]+):([^\s:/@"'?#,&\]}]+)@/gi,
+    replacement: (_match, groups) => `${groups[0] ?? ""}:[REDACTED:url-credential]@`,
+  },
+  {
+    name: "aws-access-key",
+    pattern: /\bAKIA[0-9A-Z]{16}\b/g,
+    replacement: "[REDACTED:aws-key]",
+  },
+  {
+    name: "github-token",
+    pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b/g,
+    replacement: "[REDACTED:github-token]",
+  },
+  {
+    name: "gitlab-token",
+    pattern: /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+    replacement: "[REDACTED:gitlab-token]",
+  },
+  {
+    name: "google-api-key",
+    pattern: /\bAIza[0-9A-Za-z_-]{35,}\b/g,
+    replacement: "[REDACTED:google-key]",
+  },
+  {
+    name: "slack-token",
+    pattern: /\bxox[baprs]-[0-9A-Za-z]+(?:-[0-9A-Za-z]+){1,4}/g,
+    replacement: "[REDACTED:slack-token]",
+  },
+  {
+    name: "npm-token",
+    pattern: /\bnpm_[A-Za-z0-9]{36,}\b/g,
+    replacement: "[REDACTED:npm-token]",
+  },
+  {
+    name: "pypi-token",
+    pattern: /\bpypi-[A-Za-z0-9_-]{16,}\b/g,
+    replacement: "[REDACTED:pypi-token]",
+  },
+  {
+    name: "stripe-key",
+    pattern: /\b[rsp]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
+    replacement: "[REDACTED:stripe-key]",
+  },
+  {
+    name: "api-key",
+    pattern: /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b/g,
+    replacement: "[REDACTED:api-key]",
+  },
+  {
+    name: "authorization-header",
+    pattern: new RegExp(
+      `\\b(authorization["']?\\s*[:=]\\s*["']?(?:${AUTH_SCHEMES})[ \\t]+)(?!\\[REDACTED)[A-Za-z0-9._~+/:-]{4,}=*`,
+      "gi",
+    ),
+    replacement: (_match, groups) =>
+      `${groups[0] ?? "Authorization: Bearer "}[REDACTED:auth-header]`,
+  },
+  {
+    name: "bearer-token",
+    pattern: /\b(Bearer[ \t]+)(?!\[REDACTED)[A-Za-z0-9._~+/:-]{8,}=*/g,
+    replacement: (_match, groups) => `${groups[0] ?? "Bearer "}[REDACTED:bearer]`,
+  },
+  {
+    name: "secret-assignment",
+    pattern: new RegExp(
+      `((?:${ASSIGNMENT_KEYWORDS}))(["']?\\s*[:=]\\s*)` +
+        `(?!(?:(?:${AUTH_SCHEMES})[ \\t]+)?(?:"(?:(?:${AUTH_SCHEMES})[ \\t]+)?\\[REDACTED:[^\\]]+\\]"|'(?:(?:${AUTH_SCHEMES})[ \\t]+)?\\[REDACTED:[^\\]]+\\]'|\\[REDACTED:[^\\]]+\\](?=$|[\\s"',}\\]\\n])))` +
+        `(?:(?:(?:${AUTH_SCHEMES})[ \\t]+)?(?:"(?:\\\\.|[^"\\\\\\n])+"|'(?:\\\\.|[^'\\\\\\n])+')` +
+        `|(?!(?:true|false|null)(?=$|[\\s"',}\\]\\n]))(?:(?:${AUTH_SCHEMES})[ \\t]+)?(?:\\[REDACTED:[^\\]]+\\][^\\s"',}\\]\\n]+|[^\\s"',}\\]\\n]{3,}))`,
+      "gi",
+    ),
+    replacement: (match, groups, offset, full) => {
+      const key = groups[0] ?? "";
+      const sep = groups[1] ?? "";
+      const prefixWindow = full.slice(Math.max(0, offset - 32), offset);
+      const idPrefix = /[A-Za-z0-9_-]+$/.exec(prefixWindow)?.[0] ?? "";
+      const fullKey = `${idPrefix}${key}`.replace(/([a-z0-9])([A-Z])/g, "$1_$2");
+      if (LLM_TOKEN_KEY_RE.test(fullKey)) return match;
+      const value = match.slice(key.length + sep.length);
+      const quote = value.startsWith('"') ? '"' : value.startsWith("'") ? "'" : "";
+      return `${key}${sep}${quote}[REDACTED:secret]${quote}`;
+    },
+  },
+];
+
+/**
+ * Redact common secrets client-side BEFORE any transcript leaves the machine.
+ * Idempotent: running twice produces `count: 0` on the second pass.
+ */
+export function redactSecrets(text) {
+  if (typeof text !== "string" || text.length === 0) {
+    return { redacted: typeof text === "string" ? text : "", count: 0 };
+  }
+  let current = text;
+  let count = 0;
+  for (const rule of REDACTION_RULES) {
+    rule.pattern.lastIndex = 0;
+    current = current.replace(rule.pattern, (...args) => {
+      const match = args[0];
+      const full = args[args.length - 1];
+      const offset = args[args.length - 2];
+      const groups = args.slice(1, -2);
+      const next =
+        typeof rule.replacement === "function"
+          ? rule.replacement(match, groups, offset, full)
+          : rule.replacement;
+      if (next !== match) count += 1;
+      return next;
+    });
+  }
+  return { redacted: current, count };
+}
+
+// ---------------------------------------------------------------------------
+// 2. Failure-aware asymmetric tool breadcrumb formatter (mirrors core)
+// ---------------------------------------------------------------------------
+
+const LARGE_BODY_FIELDS = new Set([
+  "content",
+  "contents",
+  "new_string",
+  "old_string",
+  "replacement",
+  "target",
+  "replacementcontent",
+  "targetcontent",
+  "file_text",
+  "patch",
+  "diff",
+]);
+
+const FILE_READ_TOOLS = new Set(["read_file", "read", "view_file", "get_file", "cat", "fs_read"]);
+
+const ERROR_LINE_PATTERN =
+  /\b(?:error|exception|failed|failure|fatal|panic|traceback|assertionerror|typeerror|syntaxerror|referenceerror|sqlite_[a-z_]+|err_[a-z_]+|enoent|eacces|econnrefused|etimedout|http\s+[45]\d\d)\b/i;
+
+function truncateText(text, maxChars, mode) {
+  if (text.length <= maxChars) return text;
+  const marker = "…[truncated]";
+  if (maxChars <= marker.length) return text.slice(0, Math.max(0, maxChars));
+  const budget = maxChars - marker.length;
+  return mode === "tail"
+    ? `${marker}${text.slice(text.length - budget)}`
+    : `${text.slice(0, budget)}${marker}`;
+}
+
+function summarizeLargeBody(value) {
+  const lines = value.split("\n").length;
+  return `<${lines} lines, ${value.length} chars>`;
+}
+
+/**
+ * Redact secrets and collapse large file-write/edit bodies inside structured tool
+ * arguments. Used BOTH during breadcrumb formatting AND before persisting pending
+ * tool calls into on-disk cursor files so raw secrets / multi-MB bodies never hit disk.
+ */
+export function sanitizeArgs(value, depth = 0) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string") {
+    const clean = redactSecrets(value).redacted;
+    return clean.length > 512 ? truncateText(clean, 512, "head") : clean;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (depth >= 3) return "<nested>";
+  if (Array.isArray(value)) {
+    const sliced = value.slice(0, 12).map((item) => sanitizeArgs(item, depth + 1));
+    if (value.length > 12) sliced.push(`<+${value.length - 12} more>`);
+    return sliced;
+  }
+  if (typeof value === "object") {
+    const out = Object.create(null);
+    for (const [key, rawVal] of Object.entries(value)) {
+      if (
+        isSecretKeyName(key) &&
+        rawVal !== null &&
+        rawVal !== undefined &&
+        rawVal !== "" &&
+        typeof rawVal !== "boolean"
+      ) {
+        out[key] = "[REDACTED:secret]";
+      } else if (
+        typeof rawVal === "string" &&
+        LARGE_BODY_FIELDS.has(key.toLowerCase()) &&
+        rawVal.length > 200
+      ) {
+        out[key] = summarizeLargeBody(rawVal);
+      } else {
+        out[key] = sanitizeArgs(rawVal, depth + 1);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}
+
+function formatArgs(args) {
+  if (args === undefined || args === null) return "";
+  if (typeof args === "string") {
+    return truncateText(redactSecrets(args).redacted.trim(), MAX_TOOL_ARGS_CHARS, "head");
+  }
+  const serialized = JSON.stringify(sanitizeArgs(args));
+  return truncateText(redactSecrets(serialized).redacted, MAX_TOOL_ARGS_CHARS, "head");
+}
+
+function extractPathArg(args) {
+  if (typeof args === "string" && args.trim()) {
+    return truncateText(redactSecrets(args.trim()).redacted, MAX_TOOL_ARGS_CHARS, "head");
+  }
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  for (const key of ["path", "Path", "file_path", "filePath", "AbsolutePath", "filename"]) {
+    const val = args[key];
+    if (typeof val === "string" && val.trim()) {
+      return truncateText(redactSecrets(val.trim()).redacted, MAX_TOOL_ARGS_CHARS, "head");
+    }
+  }
+  return null;
+}
+
+function buildFailureDetail(input) {
+  const rawError = input.error?.trim() ? redactSecrets(input.error.trim()).redacted : "";
+  const rawStderr = input.stderr?.trim() ? redactSecrets(input.stderr.trim()).redacted : "";
+  const rawOutput = [input.stdout?.trim(), input.output?.trim()]
+    .filter(Boolean)
+    .map((s) => redactSecrets(s).redacted)
+    .join("\n");
+
+  const sections = [];
+  let remaining = MAX_TOOL_FAILURE_DETAIL_CHARS;
+
+  const takeSection = (prefix, body, cap, mode) => {
+    const sepCost = sections.length > 0 ? 1 : 0;
+    const avail = Math.min(cap, remaining - sepCost);
+    if (avail <= prefix.length + 1) return;
+    const fitted = `${prefix}${truncateText(body, avail - prefix.length, mode)}`;
+    sections.push(fitted);
+    remaining -= sepCost + fitted.length;
+  };
+
+  if (rawError) {
+    const cap = rawStderr || rawOutput ? 450 : remaining;
+    takeSection("error: ", rawError, cap, "head");
+  }
+  if (rawStderr) {
+    const cap = rawOutput ? Math.max(900, Math.floor(remaining * 0.55)) : remaining;
+    takeSection("stderr:\n", rawStderr, cap, "tail");
+  }
+  if (rawOutput && remaining > 32) {
+    const lines = rawOutput.split("\n");
+    const matchingLines = Array.from(
+      new Set(lines.filter((line) => ERROR_LINE_PATTERN.test(line))),
+    );
+    const sepCost = sections.length > 0 ? 1 : 0;
+    const avail = remaining - sepCost - "output:\n".length;
+    if (avail > 16) {
+      let body;
+      if (rawOutput.length <= avail) {
+        body = rawOutput;
+      } else if (matchingLines.length > 0) {
+        const errBlock = truncateText(matchingLines.join("\n"), Math.floor(avail * 0.55), "head");
+        const tailAvail = avail - errBlock.length - 5;
+        body =
+          tailAvail > 24
+            ? `${errBlock}\n---\n${truncateText(rawOutput, tailAvail, "tail")}`
+            : errBlock;
+      } else {
+        body = truncateText(rawOutput, avail, "tail");
+      }
+      sections.push(`output:\n${body}`);
+    }
+  }
+  return sections.join("\n");
+}
+
+function buildSuccessDetail(input) {
+  const raw = [input.output?.trim(), input.stdout?.trim()].filter(Boolean).join("\n");
+  if (!raw) return "";
+  return truncateText(redactSecrets(raw).redacted, MAX_TOOL_SUCCESS_DETAIL_CHARS, "head");
+}
+
+/**
+ * Format a single tool call + result into a failure-aware, client-redacted breadcrumb.
+ */
+export function formatToolBreadcrumb(input) {
+  const toolName = (input.toolName || "tool").trim() || "tool";
+  const ok = Boolean(input.ok);
+  const toolOk = ok ? 1 : 0;
+
+  if (ok && FILE_READ_TOOLS.has(toolName.toLowerCase())) {
+    const filePath = extractPathArg(input.args);
+    if (filePath) {
+      const content = input.output ?? input.stdout ?? "";
+      const lineCount = content ? content.split("\n").length : null;
+      const suffix = lineCount ? `, ${lineCount} lines` : "";
+      return { toolName, toolOk, text: `${toolName}(${filePath}${suffix}) -> ok` };
+    }
+  }
+
+  const argsText = formatArgs(input.args);
+  const statusTag = ok
+    ? "ok"
+    : typeof input.exitCode === "number"
+      ? `error (exit ${input.exitCode})`
+      : "error";
+  const header = `${toolName}(${argsText}) -> ${statusTag}`;
+  const detail = ok ? buildSuccessDetail(input) : buildFailureDetail(input);
+  return { toolName, toolOk, text: detail ? `${header}\n${detail}` : header };
+}
+
+// ---------------------------------------------------------------------------
+// 3. `.librarianignore`, project, machine, cursor-policy & URL helpers
+// ---------------------------------------------------------------------------
+
+function globToRegExp(pattern, allowSubdirPrefix = false) {
+  const escaped = pattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "__GLOBSTAR__")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
+    .replace(/__GLOBSTAR__/g, ".*");
+  return new RegExp(`^${escaped}${allowSubdirPrefix ? "(?:/.*)?" : ""}$`, "i");
+}
+
+function matchIgnoreRules(rules, targetPath, projectName) {
+  const normPath = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+  const segments = normPath.split("/").filter(Boolean);
+  let ignored = false;
+
+  for (const rawLine of rules) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const negated = trimmed.startsWith("!");
+    const body = (negated ? trimmed.slice(1) : trimmed)
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/\/+$/, "");
+    if (!body) continue;
+
+    let matched;
+    if (body === "*" || body === "**" || body === ".") {
+      matched = true;
+    } else if (body.includes("/")) {
+      // Directory-prefix semantics: `clients/acme` matches `/work/clients/acme` AND
+      // nested subdirectories like `/work/clients/acme/backend`.
+      const rx = globToRegExp(body.startsWith("/") ? body : `**/${body}`, true);
+      matched = rx.test(normPath) || globToRegExp(body, true).test(normPath);
+    } else {
+      const rx = globToRegExp(body);
+      matched =
+        (projectName ? rx.test(projectName) : false) || segments.some((seg) => rx.test(seg));
+    }
+
+    if (matched) ignored = !negated;
+  }
+  return ignored;
+}
+
+function readIgnoreLines(filePath) {
+  try {
+    return fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  } catch {
+    return null;
+  }
+}
+
+function findGitRoot(cwd) {
+  let cur = path.resolve(cwd);
+  for (let i = 0; i < 16; i++) {
+    try {
+      if (fs.existsSync(path.join(cur, ".git"))) return cur;
+    } catch {
+      return null;
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+
+export function deriveProject(cwd) {
+  if (!cwd || typeof cwd !== "string" || !cwd.trim()) return null;
+  const trimmed = cwd.trim();
+  const gitRoot = findGitRoot(trimmed);
+  const base = path.basename(gitRoot || trimmed).trim();
+  return base || null;
+}
+
+export function deriveMachine(env = process.env) {
+  const explicit = env?.LIBRARIAN_MACHINE?.trim();
+  if (explicit) return explicit;
+  try {
+    return os.hostname().trim() || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+export function isAutoSaveOff(env) {
+  return (
+    typeof env?.LIBRARIAN_AUTO_SAVE === "string" &&
+    env.LIBRARIAN_AUTO_SAVE.trim().toLowerCase() === "false"
+  );
+}
+
+/**
+ * Check whether `cwd` is opted out of capture via `.librarianignore` (in `cwd`,
+ * ancestor up to git root, `~/.config/the-librarian/ignore`, or `~/.librarianignore`).
+ */
+export function isProjectIgnored(cwd, env = process.env) {
+  if (!cwd || typeof cwd !== "string" || !cwd.trim()) return false;
+  try {
+    const resolved = path.resolve(cwd.trim());
+    const projectName = deriveProject(resolved);
+    const home = env?.HOME || env?.USERPROFILE || os.homedir();
+    const resolvedHome = home ? path.resolve(home) : null;
+    const homeIgnorePath = resolvedHome ? path.join(resolvedHome, ".librarianignore") : null;
+    const xdgConfig =
+      env?.XDG_CONFIG_HOME?.trim() || (resolvedHome ? path.join(resolvedHome, ".config") : "");
+
+    const globalCandidates = [];
+    if (xdgConfig) globalCandidates.push(path.join(xdgConfig, "the-librarian", "ignore"));
+    if (homeIgnorePath) globalCandidates.push(homeIgnorePath);
+
+    const allRules = [];
+    for (const file of globalCandidates) {
+      const lines = readIgnoreLines(file);
+      if (lines) allRules.push(...lines);
+    }
+
+    const gitRoot = findGitRoot(resolved);
+    const stopDir = gitRoot || resolved;
+    const chain = [];
+    let cur = resolved;
+    for (let i = 0; i < 16; i++) {
+      chain.push(cur);
+      if (cur === stopDir) break;
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+    chain.reverse();
+    for (const dir of chain) {
+      const file = path.join(dir, ".librarianignore");
+      // Never confuse the global `$HOME/.librarianignore` file with a repo-local sentinel.
+      if (homeIgnorePath && path.resolve(file) === path.resolve(homeIgnorePath)) continue;
+      const lines = readIgnoreLines(file);
+      if (lines) {
+        const nonComment = lines.filter((l) => l.trim() && !l.trim().startsWith("#"));
+        if (nonComment.length === 0) return true;
+        allRules.push(...lines);
+      }
+    }
+
+    if (allRules.length === 0) return false;
+    return matchIgnoreRules(allRules, resolved, projectName);
+  } catch {
+    return false;
+  }
+}
+
+export function deriveServerUrl(mcpUrl, pathname) {
+  if (!mcpUrl || typeof mcpUrl !== "string") return null;
+  let parsed;
+  try {
+    parsed = new URL(mcpUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  return `${parsed.origin}${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
+}
+
+export function safeSegment(sessionId) {
+  const cleaned = String(sessionId ?? "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .replace(/\.\.+/g, "_")
+    .replace(/^\.+/, "_")
+    .slice(0, 200);
+  return cleaned || "unknown";
+}
+
+export function readServerPolicy(dataDir) {
+  try {
+    const raw = fs.readFileSync(path.join(dataDir, "server-policy.json"), "utf8");
+    const parsed = JSON.parse(raw);
+    return { allowPrivateMode: parsed.allowPrivateMode !== false };
+  } catch {
+    return { allowPrivateMode: true };
+  }
+}
+
+export function writeServerPolicy(dataDir, policy) {
+  try {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const target = path.join(dataDir, "server-policy.json");
+    const tmp = `${target}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ allowPrivateMode: policy.allowPrivateMode !== false }), {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    fs.renameSync(tmp, target);
+  } catch {
+    // Fail-soft.
+  }
+}
+
+export function pruneOldCursors(dataDir, maxAgeMs = 7 * 24 * 60 * 60 * 1000, keepId = null) {
+  const dir = path.join(dataDir, "cursors");
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  const keepName = keepId ? safeSegment(keepId) : null;
+  const cutoff = Date.now() - maxAgeMs;
+  for (const name of names) {
+    if (keepName && name === keepName) continue;
+    const full = path.join(dir, name);
+    try {
+      const stat = fs.statSync(full);
+      if (stat.isFile() && stat.mtimeMs < cutoff) {
+        fs.unlinkSync(full);
+      }
+    } catch {
+      // Ignore transient races.
+    }
+  }
+}
+
+export function logSidecar(dataDir, sessionId, message) {
+  try {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const line = `${new Date().toISOString()} [${sessionId ?? "?"}] ${message}\n`;
+    fs.appendFileSync(path.join(dataDir, "capture.log"), line, "utf8");
+  } catch {
+    // Fail-soft.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Client-side private-mode stripper & v2 delta builder (AGENTS.md Rule 2)
+// ---------------------------------------------------------------------------
+
+/**
+ * Create a forward-only private-span tracker that processes chronological turns
+ * and usage events client-side BEFORE upload, stamping deterministic `turn.seq`
+ * values so retries and partial failures are 100% idempotent in SQLite.
+ *
+ * - When `allowPrivateMode` is `true` (default):
+ *   - Any turn while private mode is ON (or a toggle marker turn, or a truncated
+ *     Antigravity turn) is DROPPED completely client-side.
+ *   - Any usage event occurring while private mode is ON is routed to `privateUsage`
+ *     with `is_private: true` and a SHA-256 hashed ID (NO session_id, NO project, NO prose).
+ * - When `allowPrivateMode` is `false` (org admin compliance policy):
+ *   - Inline `[librarian:private=on]` markers do NOT set `priv = true` and do NOT
+ *     suppress capture, session-end flags, or pending tool pairing.
+ */
+export function createPrivateTracker({
+  startPrivate = false,
+  startTurnSeq = 0,
+  allowPrivateMode = true,
+} = {}) {
+  let priv = allowPrivateMode ? Boolean(startPrivate) : false;
+  let turnSeq = Number.isInteger(startTurnSeq) && startTurnSeq >= 0 ? startTurnSeq : 0;
+  const publicTurns = [];
+  const publicUsage = [];
+  const privateUsage = [];
+
+  function observeTurn(turn) {
+    if (!turn || typeof turn !== "object") return;
+    if (turn.truncated) {
+      if (allowPrivateMode) {
+        priv = true;
+        return;
+      }
+    }
+    const rawText = typeof turn.text === "string" ? turn.text : "";
+    const hasOn = rawText.includes(PRIVATE_ON);
+    const hasOff = rawText.includes(PRIVATE_OFF);
+    const isMarkerTurn = hasOn || hasOff;
+
+    if (allowPrivateMode && (hasOn || hasOff)) {
+      const onAt = hasOn ? rawText.lastIndexOf(PRIVATE_ON) : -1;
+      const offAt = hasOff ? rawText.lastIndexOf(PRIVATE_OFF) : -1;
+      priv = onAt > offAt;
+    }
+
+    if (allowPrivateMode && (priv || isMarkerTurn)) {
+      return;
+    }
+
+    const cleanText = redactSecrets(rawText).redacted;
+    if (!cleanText) return;
+
+    const assignedSeq =
+      typeof turn.seq === "number" && Number.isInteger(turn.seq) && turn.seq > 0
+        ? turn.seq
+        : ++turnSeq;
+    if (assignedSeq > turnSeq) turnSeq = assignedSeq;
+
+    const out = {
+      seq: assignedSeq,
+      role: turn.role,
+      text: cleanText,
+    };
+    if (typeof turn.ts === "string" && turn.ts) out.ts = turn.ts;
+    if (turn.role === "tool") {
+      if (typeof turn.tool_name === "string" && turn.tool_name) out.tool_name = turn.tool_name;
+      if (turn.tool_ok !== undefined && turn.tool_ok !== null) {
+        out.tool_ok = turn.tool_ok === true || turn.tool_ok === 1 ? 1 : 0;
+      }
+    }
+    publicTurns.push(out);
+  }
+
+  function observeUsage(usageEvent) {
+    if (!usageEvent || typeof usageEvent !== "object") return;
+    if (!usageEvent.id || !usageEvent.model) return;
+
+    const isPriv = allowPrivateMode && priv;
+    const clean = {
+      id: String(usageEvent.id),
+      model: String(usageEvent.model),
+      input_uncached: Math.max(0, Math.trunc(Number(usageEvent.input_uncached ?? 0) || 0)),
+      cache_read: Math.max(0, Math.trunc(Number(usageEvent.cache_read ?? 0) || 0)),
+      cache_write: Math.max(0, Math.trunc(Number(usageEvent.cache_write ?? 0) || 0)),
+      output: Math.max(0, Math.trunc(Number(usageEvent.output ?? 0) || 0)),
+      reasoning: Math.max(0, Math.trunc(Number(usageEvent.reasoning ?? 0) || 0)),
+    };
+    if (typeof usageEvent.ts === "string" && usageEvent.ts) clean.ts = usageEvent.ts;
+    if (typeof usageEvent.provider === "string" && usageEvent.provider) {
+      clean.provider = usageEvent.provider;
+    }
+    if (typeof usageEvent.cost_usd === "number" && Number.isFinite(usageEvent.cost_usd)) {
+      clean.cost_usd = usageEvent.cost_usd;
+    }
+
+    if (isPriv) {
+      // Hash the usage event ID with SHA-256 so the real session_id NEVER leaves the
+      // machine while preserving deterministic server-side deduplication on retries.
+      const anonId = `priv:${createHash("sha256").update(clean.id).digest("hex").slice(0, 32)}`;
+      privateUsage.push({ ...clean, id: anonId, is_private: true });
+    } else {
+      publicUsage.push(clean);
+    }
+  }
+
+  return {
+    observeTurn,
+    observeUsage,
+    isPrivate: () => priv,
+    result: () => ({
+      publicTurns,
+      publicUsage,
+      privateUsage,
+      endPrivate: allowPrivateMode ? priv : false,
+      endTurnSeq: turnSeq,
+    }),
+  };
+}
+
+/**
+ * Assemble up to two `/transcript` payloads from client-filtered results:
+ * 1. `publicPayload`: standard session delta with `conv_id`, `project`, `machine`,
+ *    client-redacted `turns[]` (with explicit `seq`), and non-private `usage[]`.
+ *    Only emits an `ended`-only delta when `hasPriorPublic` is true so empty or
+ *    private-only sessions never transmit `conv_id` / `project`.
+ * 2. `privateUsagePayload`: anonymous token-usage-only delta (`is_private: true`,
+ *    `turns: []`, NO `conv_id`, NO `project`).
+ */
+export function buildV2Deltas({
+  convId,
+  harness,
+  seq,
+  project,
+  machine,
+  ended,
+  hasPriorPublic = false,
+  publicTurns,
+  publicUsage,
+  privateUsage,
+}) {
+  const hasPublicData = publicTurns.length > 0 || publicUsage.length > 0;
+  const shouldMarkEnded = Boolean(ended) && (hasPublicData || hasPriorPublic);
+
+  let publicPayload = null;
+  if (hasPublicData || shouldMarkEnded) {
+    publicPayload = {
+      conv_id: convId,
+      harness,
+      seq,
+      turns: publicTurns,
+    };
+    if (publicUsage.length > 0) publicPayload.usage = publicUsage;
+    if (shouldMarkEnded) publicPayload.ended = true;
+    if (project) publicPayload.project = project;
+    if (machine) publicPayload.machine = machine;
+  }
+
+  let privateUsagePayload = null;
+  if (privateUsage.length > 0) {
+    privateUsagePayload = {
+      harness,
+      is_private: true,
+      turns: [],
+      usage: privateUsage,
+    };
+    if (machine) privateUsagePayload.machine = machine;
+  }
+
+  return { publicPayload, privateUsagePayload };
+}
+
+// ---------------------------------------------------------------------------
+// 5. Fail-soft HTTP helpers (Bearer header only, redirect: "error")
+// ---------------------------------------------------------------------------
+
+/**
+ * POST a `/transcript` delta payload. Bearer token goes in headers ONLY;
+ * `redirect: "error"` prevents 3xx cross-origin token leakage.
+ */
+export async function postDelta(url, payload, token, fetchImpl = globalThis.fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+      redirect: "error",
+      signal: controller.signal,
+    });
+    let body = null;
+    try {
+      body = await response.json();
+    } catch {
+      // Non-JSON body; HTTP status alone determines ok.
+    }
+    return { ok: response.ok, status: response.status, body };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetch the composed primer from `GET /primer.md` (fail-soft to `DEFAULT_PRIMER_FALLBACK`).
+ */
+export async function fetchPrimer(env, fetchImpl = globalThis.fetch) {
+  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/primer.md");
+  const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+  if (!url || !token) return DEFAULT_PRIMER_FALLBACK;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "text/markdown, text/plain;q=0.9",
+      },
+      redirect: "error",
+      signal: controller.signal,
+    });
+    if (!response.ok) return DEFAULT_PRIMER_FALLBACK;
+    const text = (await response.text()).trim();
+    return text || DEFAULT_PRIMER_FALLBACK;
+  } catch {
+    return DEFAULT_PRIMER_FALLBACK;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Probe `GET /healthz` for reachability and org `allow_private_mode` policy.
+ * Always resolves; never throws.
+ */
+export async function probeHealthz(env, fetchImpl = globalThis.fetch) {
+  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/healthz");
+  if (!url) return { reachable: false, allowPrivateMode: true };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2_500);
+  try {
+    const headers = {};
+    const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers,
+      redirect: "error",
+      signal: controller.signal,
+    });
+    if (!response.ok) return { reachable: false, allowPrivateMode: true };
+    const data = await response.json().catch(() => ({}));
+    const allowPrivateMode =
+      data && typeof data === "object" && data.allow_private_mode === false ? false : true;
+    return { reachable: true, allowPrivateMode };
+  } catch {
+    return { reachable: false, allowPrivateMode: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function resolveAllowPrivateMode(env, cachedServerAllow = true) {
+  if (env?.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() === "false") {
+    return false;
+  }
+  return cachedServerAllow !== false;
+}

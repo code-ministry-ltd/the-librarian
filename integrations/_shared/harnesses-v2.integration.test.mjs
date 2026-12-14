@@ -1,0 +1,885 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { startLibrarianServer } from "../../packages/server-node/dist/index.js";
+import { runCapture as runAntigravityCapture } from "../antigravity/scripts/lib/capture.mjs";
+import {
+  formatInjectSteps,
+  runSessionStart as runAntigravitySessionStart,
+} from "../antigravity/scripts/lib/session-start.mjs";
+import { runCapture as runClaudeCapture } from "../claude/scripts/lib/capture.mjs";
+import { cursorPath as claudeCursorPath } from "../claude/scripts/lib/cursor.mjs";
+import { runSessionStart as runClaudeSessionStart } from "../claude/scripts/lib/session-start.mjs";
+import { runCapture as runCodexCapture } from "../codex/scripts/lib/capture.mjs";
+import { runSessionStart as runCodexSessionStart } from "../codex/scripts/lib/session-start.mjs";
+import { runCapture as runOpenCodeCapture } from "../opencode/plugin/lib/capture.mjs";
+import { makeCursorStore } from "../opencode/plugin/lib/cursor.mjs";
+import { makePrimerInjector } from "../opencode/plugin/lib/primer-inject.mjs";
+import { postDelta, PRIVATE_OFF, PRIVATE_ON, writeServerPolicy } from "./capture-helpers.mjs";
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
+
+describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (Layer 3)", () => {
+  const servers = [];
+  const tempDirs = [];
+
+  function makeTempDir(prefix) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  async function bootServer() {
+    const dataDir = makeTempDir("librarian-int-srv-");
+    const srv = await startLibrarianServer({
+      dataDir,
+      host: "127.0.0.1",
+      port: 0,
+      maintenanceIntervalMs: 0,
+    });
+    servers.push(srv);
+    return srv;
+  }
+
+  function makeWireSpy() {
+    const sent = [];
+    const post = async (url, payload, token) => {
+      sent.push({ url, raw: JSON.stringify(payload), payload });
+      return postDelta(url, payload, token);
+    };
+    return { sent, post };
+  }
+
+  afterEach(async () => {
+    while (servers.length > 0) {
+      await servers.pop().close();
+    }
+    while (tempDirs.length > 0) {
+      fs.rmSync(tempDirs.pop(), { recursive: true, force: true });
+    }
+  });
+
+  it("Claude Code: multi-turn incremental tailing, >2KB Write args sanitized in cursor, cross-window tool pairing, partial-failure retry idempotency, and wire-level privacy", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    const workDir = makeTempDir("librarian-claude-proj-");
+    const repoDir = path.join(workDir, "billing-api");
+    const pluginData = path.join(workDir, "plugin-data");
+    fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+
+    const env = {
+      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
+      LIBRARIAN_AGENT_TOKEN: adminToken,
+      LIBRARIAN_MACHINE: "dev-laptop",
+      CLAUDE_PLUGIN_DATA: pluginData,
+    };
+
+    // SessionStart primer delivery (no CLI side effects).
+    const startText = await runClaudeSessionStart(env);
+    expect(startText).toContain("search_sessions");
+    expect(startText).not.toContain("/journal.md");
+
+    const fakeKey = ["sk", "ant", "claudetestsecret123456789"].join("-");
+    const transcriptFile = path.join(workDir, "claude-session.jsonl");
+    const sessionId = "claude-real-uuid-42";
+
+    // Window 1: public prompt + multi-chunk tool_use with >2 KB Write content & secret key
+    // (result arrives in Window 2!) + enters private span across window boundary.
+    const bigFileBody = `${"export const line = true;\n".repeat(160)}`;
+    const window1 = [
+      {
+        type: "user",
+        timestamp: "2026-12-10T09:00:00.000Z",
+        message: { role: "user", content: `Investigate billing failure using ${fakeKey}` },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-10T09:00:10.000Z",
+        message: {
+          id: "msg_01",
+          role: "assistant",
+          model: "claude-opus-4-6",
+          content: [
+            {
+              type: "tool_use",
+              id: "tu_1",
+              name: "Write",
+              input: { file_path: "/repo/src/webhook.ts", content: bigFileBody, api_key: fakeKey },
+            },
+          ],
+          usage: { input_tokens: 100, cache_read_input_tokens: 5000, output_tokens: 10 },
+        },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-10T09:00:12.000Z",
+        message: {
+          id: "msg_01",
+          role: "assistant",
+          model: "claude-opus-4-6",
+          content: [
+            {
+              type: "tool_use",
+              id: "tu_1",
+              name: "Write",
+              input: { file_path: "/repo/src/webhook.ts", content: bigFileBody, api_key: fakeKey },
+            },
+          ],
+          usage: {
+            input_tokens: 400,
+            cache_read_input_tokens: 8000,
+            cache_creation_input_tokens: 600,
+            output_tokens: 75,
+          },
+        },
+      },
+    ];
+    fs.writeFileSync(
+      transcriptFile,
+      `${window1.map((l) => JSON.stringify(l)).join("\n")}\n`,
+      "utf8",
+    );
+
+    const spy = makeWireSpy();
+    const res1 = await runClaudeCapture(
+      {
+        session_id: sessionId,
+        transcript_path: transcriptFile,
+        cwd: repoDir,
+        hook_event_name: "Stop",
+      },
+      env,
+      { post: spy.post },
+    );
+    expect(res1.posted).toBe(true);
+
+    // Cursor persisted pendingTools safely redacted & collapsed (ZERO raw secret or >2KB body on disk!).
+    const rawCursor = fs.readFileSync(claudeCursorPath(pluginData, sessionId), "utf8");
+    expect(rawCursor).not.toContain(fakeKey);
+    expect(rawCursor).not.toContain("export const line = true;");
+    expect(rawCursor).toContain("/repo/src/webhook.ts");
+
+    // Window 2: failed tool_result pairs with Window 1's pending tool, compaction marker,
+    // private span + anonymous private usage, then toggle OFF + resumed public turn!
+    const window2 = [
+      {
+        type: "user",
+        timestamp: "2026-12-10T09:00:15.000Z",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tu_1",
+              is_error: true,
+              content: "EACCES: permission denied writing /repo/src/webhook.ts",
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        isCompactSummary: true,
+        timestamp: "2026-12-10T09:01:00.000Z",
+        message: { role: "user", content: "Compacted summary: reproduced webhook EACCES bug." },
+      },
+      {
+        type: "user",
+        timestamp: "2026-12-10T09:02:00.000Z",
+        message: { role: "user", content: `${PRIVATE_ON} private medical notes` },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-10T09:02:10.000Z",
+        message: {
+          id: "msg_priv_02",
+          role: "assistant",
+          model: "claude-opus-4-6",
+          content: [{ type: "text", text: "Private diagnosis response" }],
+          usage: { input_tokens: 250, cache_read_input_tokens: 1000, output_tokens: 60 },
+        },
+      },
+      {
+        type: "user",
+        timestamp: "2026-12-10T09:03:00.000Z",
+        message: { role: "user", content: PRIVATE_OFF },
+      },
+      {
+        type: "assistant",
+        timestamp: "2026-12-10T09:03:05.000Z",
+        message: {
+          id: "msg_03",
+          role: "assistant",
+          model: "claude-opus-4-6",
+          content: [{ type: "text", text: "Fixed webhook retry handler." }],
+          usage: { input_tokens: 120, cache_read_input_tokens: 3000, output_tokens: 45 },
+        },
+      },
+    ];
+    fs.appendFileSync(
+      transcriptFile,
+      `${window2.map((l) => JSON.stringify(l)).join("\n")}\n`,
+      "utf8",
+    );
+
+    // Partial failure test: publicPayload succeeds (200), privateUsagePayload fails (500) ->
+    // cursor is held -> retry succeeds -> ZERO duplicate turns in SQLite thanks to explicit turn.seq!
+    let failPrivOnce = true;
+    const partialFailPost = async (url, payload, token) => {
+      spy.sent.push({ url, raw: JSON.stringify(payload), payload });
+      if (payload.is_private === true && failPrivOnce) {
+        failPrivOnce = false;
+        return { ok: false, status: 500, body: null };
+      }
+      return postDelta(url, payload, token);
+    };
+    const partialRes = await runClaudeCapture(
+      {
+        session_id: sessionId,
+        transcript_path: transcriptFile,
+        cwd: repoDir,
+        hook_event_name: "Stop",
+      },
+      env,
+      { post: partialFailPost },
+    );
+    expect(partialRes.posted).toBe(false);
+    expect(partialRes.skipped).toBe("not-acked");
+
+    // Retry succeeds cleanly!
+    const retryRes = await runClaudeCapture(
+      {
+        session_id: sessionId,
+        transcript_path: transcriptFile,
+        cwd: repoDir,
+        hook_event_name: "Stop",
+      },
+      env,
+      { post: spy.post },
+    );
+    expect(retryRes.posted).toBe(true);
+
+    // Wire-level privacy assertions across EVERY request ever sent!
+    for (const req of spy.sent) {
+      expect(req.raw).not.toContain(fakeKey);
+      expect(req.raw).not.toContain("private medical notes");
+      expect(req.raw).not.toContain("Private diagnosis response");
+    }
+    const privReq = spy.sent.find((r) => r.payload.is_private === true);
+    expect(privReq).toBeTruthy();
+    expect(privReq.raw).not.toContain(sessionId);
+    expect(privReq.raw).not.toContain("billing-api");
+    expect(privReq.payload.turns).toEqual([]);
+
+    // Verify ZERO duplicate turns in SQLite after partial-failure retry + paired >2KB Write breadcrumb!
+    const authHeaders = { authorization: `Bearer ${adminToken}` };
+    const win = await (
+      await fetch(`${srv.url}/api/sessions/${sessionId}?mode=window`, { headers: authHeaders })
+    ).json();
+    expect(win.turns).toHaveLength(4); // user1, failed Write tool, compaction, final assistant
+    const toolTurn = win.turns.find((t) => t.role === "tool");
+    expect(toolTurn.tool_name).toBe("Write");
+    expect(toolTurn.tool_ok).toBe(0);
+    expect(toolTurn.text).toContain("/repo/src/webhook.ts");
+    expect(toolTurn.text).toMatch(/<\d+ lines, \d+ chars>/);
+    expect(toolTurn.text).not.toContain("[object Object]");
+
+    const resume = await (
+      await fetch(`${srv.url}/api/sessions/${sessionId}?mode=resume`, { headers: authHeaders })
+    ).json();
+    expect(resume.resumed_from).toBe("compaction");
+
+    const usage = await (
+      await fetch(`${srv.url}/api/analytics/usage?month=2026-12`, { headers: authHeaders })
+    ).json();
+    expect(usage.overview.input_uncached).toBe(400 + 250 + 120);
+    expect(usage.overview.cache_read).toBe(8000 + 1000 + 3000);
+    expect(usage.overview.cache_write).toBe(600);
+    expect(usage.overview.output).toBe(75 + 60 + 45);
+    expect(usage.overview.private_calls).toBe(1);
+
+    // Org compliance (`allow_private_mode: false` via server-policy.json) keeps private-marked turns & `ended: true`!
+    writeServerPolicy(pluginData, { allowPrivateMode: false });
+    const compFile = path.join(workDir, "compliance.jsonl");
+    fs.writeFileSync(
+      compFile,
+      `${JSON.stringify({
+        type: "user",
+        timestamp: "2026-12-10T10:00:00.000Z",
+        message: { role: "user", content: `${PRIVATE_ON} audited work` },
+      })}\n`,
+    );
+    const compSpy = makeWireSpy();
+    const compRes = await runClaudeCapture(
+      {
+        session_id: "claude-comp-1",
+        transcript_path: compFile,
+        cwd: repoDir,
+        hook_event_name: "SessionEnd",
+      },
+      env,
+      { post: compSpy.post },
+    );
+    expect(compRes.posted).toBe(true);
+    expect(compSpy.sent[0].payload.ended).toBe(true);
+    expect(compSpy.sent[0].payload.turns[0].text).toContain("audited work");
+  });
+
+  it("Claude Code fails closed on oversized (>256 KiB) lines, corrupt JSONL, legacy cursors, and resets state on rotation", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    const workDir = makeTempDir("librarian-claude-edge-");
+    const repoDir = path.join(workDir, "edge-repo");
+    const pluginData = path.join(workDir, "plugin-data");
+    fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+
+    const env = {
+      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
+      LIBRARIAN_AGENT_TOKEN: adminToken,
+      CLAUDE_PLUGIN_DATA: pluginData,
+    };
+
+    // 1. Oversized single line (>256 KiB) holds cursor (never skips past a possible private toggle!).
+    const bigFile = path.join(workDir, "oversized.jsonl");
+    fs.writeFileSync(
+      bigFile,
+      `${"x".repeat(270 * 1024)}\n${JSON.stringify({ type: "user", message: { role: "user", content: "after" } })}\n`,
+    );
+    const spy = makeWireSpy();
+    const bigRes = await runClaudeCapture(
+      { session_id: "big-1", transcript_path: bigFile, cwd: repoDir },
+      env,
+      { post: spy.post },
+    );
+    expect(bigRes).toEqual({ posted: false, skipped: "oversized-line" });
+    expect(spy.sent).toHaveLength(0);
+
+    // 2. Corrupt JSONL line mixed with valid line holds cursor (fail-closed!).
+    const corruptFile = path.join(workDir, "corrupt.jsonl");
+    fs.writeFileSync(
+      corruptFile,
+      `{not-valid-json\n${JSON.stringify({ type: "user", message: { role: "user", content: "secret after corrupt toggle" } })}\n`,
+    );
+    const corruptRes = await runClaudeCapture(
+      { session_id: "corrupt-1", transcript_path: corruptFile, cwd: repoDir },
+      env,
+      { post: spy.post },
+    );
+    expect(corruptRes).toEqual({ posted: false, skipped: "corrupt-jsonl" });
+    expect(spy.sent).toHaveLength(0);
+
+    // 3. Legacy cursor (`offset > 0` without boolean `private`) resets cleanly to 0 and rescans!
+    const legacyFile = path.join(workDir, "legacy.jsonl");
+    fs.writeFileSync(
+      legacyFile,
+      `${JSON.stringify({ type: "user", message: { role: "user", content: `${PRIVATE_ON} must stay private` } })}\n` +
+        `${JSON.stringify({ type: "user", message: { role: "user", content: "private follow-up" } })}\n`,
+    );
+    fs.mkdirSync(path.join(pluginData, "cursors"), { recursive: true });
+    fs.writeFileSync(
+      claudeCursorPath(pluginData, "legacy-1"),
+      JSON.stringify({ offset: 40, seq: 1 }),
+    );
+    const legRes = await runClaudeCapture(
+      { session_id: "legacy-1", transcript_path: legacyFile, cwd: repoDir },
+      env,
+      { post: spy.post },
+    );
+    expect(legRes.posted).toBe(false);
+    expect(spy.sent).toHaveLength(0); // Rescanned from 0, saw PRIVATE_ON, shipped NOTHING!
+
+    // 4. Transcript shrink/rotation resets `private: true` back to false cleanly.
+    fs.writeFileSync(
+      legacyFile,
+      `${JSON.stringify({ type: "user", message: { role: "user", content: "Fresh rotated public session" } })}\n`,
+    );
+    const rotRes = await runClaudeCapture(
+      { session_id: "legacy-1", transcript_path: legacyFile, cwd: repoDir },
+      env,
+      { post: spy.post },
+    );
+    expect(rotRes.posted).toBe(true);
+    expect(spy.sent[0].raw).toContain("Fresh rotated public session");
+  });
+
+  it("Codex: incremental two-window tailing, total_token_usage-only delta fallback, OpenAI cache-miss math, private carry-forward, and primer-only SessionStart", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    const workDir = makeTempDir("librarian-codex-proj-");
+    const repoDir = path.join(workDir, "codex-repo");
+    const dataDir = path.join(workDir, "codex-data");
+    fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+
+    const env = {
+      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
+      LIBRARIAN_AGENT_TOKEN: adminToken,
+      LIBRARIAN_MACHINE: "codex-box",
+      CODEX_PLUGIN_DATA: dataDir, // Also verifies legacy CODEX_PLUGIN_DATA fallback!
+    };
+
+    const startLine = await runCodexSessionStart({}, env);
+    const parsedStart = JSON.parse(startLine);
+    expect(parsedStart.hookSpecificOutput.additionalContext).toContain("search_sessions");
+    expect(parsedStart.hookSpecificOutput.additionalContext).not.toContain("/journal.md");
+
+    const rollout = path.join(workDir, "rollout-1.jsonl");
+    const convId = "codex-conv-77";
+    const win1 = [
+      { type: "session_meta", payload: { model: "gpt-5.3-codex" } },
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:00:00.000Z",
+        payload: { type: "user_message", message: "Run the migration tests." },
+      },
+      {
+        type: "response_item",
+        timestamp: "2026-12-11T10:00:05.000Z",
+        payload: {
+          type: "function_call",
+          call_id: "c1",
+          name: "shell",
+          arguments: JSON.stringify({ cmd: "pnpm test" }),
+        },
+      },
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:00:09.000Z",
+        payload: {
+          type: "token_count",
+          info: {
+            total_token_usage: {
+              input_tokens: 1000,
+              cached_input_tokens: 700,
+              output_tokens: 120,
+              reasoning_output_tokens: 40,
+            },
+          },
+        },
+      },
+      // Duplicate identical total_token_usage snapshot — must NOT double count!
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:00:09.500Z",
+        payload: {
+          type: "token_count",
+          info: {
+            total_token_usage: {
+              input_tokens: 1000,
+              cached_input_tokens: 700,
+              output_tokens: 120,
+              reasoning_output_tokens: 40,
+            },
+          },
+        },
+      },
+    ];
+    fs.writeFileSync(rollout, `${win1.map((e) => JSON.stringify(e)).join("\n")}\n`, "utf8");
+
+    const spy = makeWireSpy();
+    expect(
+      (
+        await runCodexCapture(
+          { session_id: convId, transcript_path: rollout, cwd: repoDir, hook_event_name: "Stop" },
+          env,
+          { post: spy.post },
+        )
+      ).posted,
+    ).toBe(true);
+
+    // Window 2: cross-window tool output + compaction + total_token_usage-only delta inside private span!
+    const win2 = [
+      {
+        type: "response_item",
+        timestamp: "2026-12-11T10:00:12.000Z",
+        payload: {
+          type: "function_call_output",
+          call_id: "c1",
+          output: "Exit code: 1\nSQLITE_CONSTRAINT: UNIQUE constraint failed",
+        },
+      },
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:01:00.000Z",
+        payload: { type: "context_compacted", summary: "Compacted after migration failure." },
+      },
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:02:00.000Z",
+        payload: { type: "user_message", message: `${PRIVATE_ON} secret salary info` },
+      },
+      {
+        type: "event_msg",
+        timestamp: "2026-12-11T10:02:10.000Z",
+        payload: {
+          type: "token_count",
+          info: {
+            // total_token_usage-only delta: +500 input, +200 cached => 300 uncached!
+            total_token_usage: {
+              input_tokens: 1500,
+              cached_input_tokens: 900,
+              output_tokens: 200,
+              reasoning_output_tokens: 40,
+            },
+          },
+        },
+      },
+    ];
+    fs.appendFileSync(rollout, `${win2.map((e) => JSON.stringify(e)).join("\n")}\n`, "utf8");
+
+    expect(
+      (
+        await runCodexCapture(
+          { session_id: convId, transcript_path: rollout, cwd: repoDir, hook_event_name: "Stop" },
+          env,
+          { post: spy.post },
+        )
+      ).posted,
+    ).toBe(true);
+
+    for (const req of spy.sent) {
+      expect(req.raw).not.toContain("secret salary info");
+    }
+    const privReq = spy.sent.find((r) => r.payload.is_private === true);
+    expect(privReq.raw).not.toContain(convId);
+    expect(privReq.raw).not.toContain("codex-repo");
+
+    const usage = await (
+      await fetch(`${srv.url}/api/analytics/usage?month=2026-12`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      })
+    ).json();
+    expect(usage.overview.input_uncached).toBe(600);
+    expect(usage.overview.cache_read).toBe(900);
+    expect(usage.overview.output).toBe(200);
+    expect(usage.overview.reasoning).toBe(40);
+    expect(usage.overview.private_calls).toBe(1);
+  });
+
+  it("OpenCode: waits for in-flight running tool before advancing cursor, captures compaction, assistant tokens/cost, private stripping, and cached primer", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    const workDir = makeTempDir("librarian-opencode-proj-");
+    const repoDir = path.join(workDir, "opencode-app");
+    fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+
+    const env = {
+      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
+      LIBRARIAN_AGENT_TOKEN: adminToken,
+      LIBRARIAN_MACHINE: "oc-laptop",
+    };
+
+    const injector = makePrimerInjector({ env });
+    expect(await injector.systemFor("oc-1")).toBe(await injector.systemFor("oc-1"));
+
+    const store = makeCursorStore();
+    const spy = makeWireSpy();
+
+    // Tick 1: user message + in-flight assistant message with `"running"` tool!
+    // Cursor MUST stop before m2 so m2's completed tool & tokens are NOT skipped!
+    const tick1Messages = [
+      {
+        info: { id: "m1", role: "user", time: { created: Date.UTC(2026, 11, 12, 8, 0) } },
+        parts: [
+          { type: "text", text: "Injected noise", synthetic: true },
+          { type: "text", text: "Check cache headers on /primer.md" },
+        ],
+      },
+      {
+        info: { id: "m2", role: "assistant", time: { created: Date.UTC(2026, 11, 12, 8, 1) } },
+        parts: [
+          {
+            type: "tool",
+            tool: "bash",
+            state: { status: "running", input: { cmd: "curl -i /primer.md" } },
+          },
+        ],
+      },
+    ];
+    expect(
+      (
+        await runOpenCodeCapture(
+          {
+            sessionID: "oc-sess-55",
+            messages: tick1Messages,
+            env,
+            ended: false,
+            directory: repoDir,
+          },
+          { store, post: spy.post },
+        )
+      ).posted,
+    ).toBe(true);
+    expect(store.read("oc-sess-55").count).toBe(1); // stopped before in-flight m2!
+
+    // Tick 2: m2 finishes with error + tokens + compaction message + private span!
+    const tick2Messages = [
+      tick1Messages[0],
+      {
+        info: {
+          id: "m2",
+          role: "assistant",
+          modelID: "claude-sonnet-4-6",
+          providerID: "anthropic",
+          cost: 0.042,
+          tokens: { input: 500, output: 110, reasoning: 20, cache: { read: 4000, write: 200 } },
+          time: {
+            created: Date.UTC(2026, 11, 12, 8, 1),
+            completed: Date.UTC(2026, 11, 12, 8, 1, 5),
+          },
+        },
+        parts: [
+          { type: "text", text: "Checked cache headers." },
+          {
+            type: "tool",
+            tool: "bash",
+            state: { status: "error", input: { cmd: "curl -i /primer.md" }, error: "ECONNREFUSED" },
+          },
+        ],
+      },
+      {
+        info: {
+          id: "m_cmp",
+          role: "assistant",
+          summary: true,
+          time: { created: Date.UTC(2026, 11, 12, 8, 2) },
+        },
+        parts: [{ type: "text", text: "Compacted OpenCode session." }],
+      },
+      {
+        info: { id: "m3", role: "user", time: { created: Date.UTC(2026, 11, 12, 8, 3) } },
+        parts: [{ type: "text", text: `${PRIVATE_ON} private credentials audit` }],
+      },
+      {
+        info: {
+          id: "m4",
+          role: "assistant",
+          modelID: "claude-sonnet-4-6",
+          providerID: "anthropic",
+          tokens: { input: 150, output: 30, cache: { read: 900, write: 0 } },
+          time: {
+            created: Date.UTC(2026, 11, 12, 8, 4),
+            completed: Date.UTC(2026, 11, 12, 8, 4, 2),
+          },
+        },
+        parts: [{ type: "text", text: "Private audit reply" }],
+      },
+    ];
+    expect(
+      (
+        await runOpenCodeCapture(
+          {
+            sessionID: "oc-sess-55",
+            messages: tick2Messages,
+            env,
+            ended: true,
+            directory: repoDir,
+          },
+          { store, post: spy.post },
+        )
+      ).posted,
+    ).toBe(true);
+
+    for (const req of spy.sent) {
+      expect(req.raw).not.toContain("Injected noise");
+      expect(req.raw).not.toContain("private credentials audit");
+      expect(req.raw).not.toContain("Private audit reply");
+    }
+    const privReq = spy.sent.find((r) => r.payload.is_private === true);
+    expect(privReq.raw).not.toContain("oc-sess-55");
+    expect(privReq.raw).not.toContain("opencode-app");
+
+    // Verify completed m2 tool & compaction marker arrived cleanly in SQLite!
+    const win = await (
+      await fetch(`${srv.url}/api/sessions/oc-sess-55?mode=window`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      })
+    ).json();
+    expect(win.turns.some((t) => t.role === "tool" && t.tool_ok === 0)).toBe(true);
+    expect(win.turns.some((t) => t.role === "compaction")).toBe(true);
+  });
+
+  it("Antigravity: SessionStart primer delivery, Gemini cache-miss math, wire-level private stripping, failed tool calls, and fail-closed truncation", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    const workDir = makeTempDir("librarian-agy-proj-");
+    const repoDir = path.join(workDir, "agy-repo");
+    const pluginData = path.join(workDir, "agy-data");
+    fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
+
+    const env = {
+      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
+      LIBRARIAN_AGENT_TOKEN: adminToken,
+      LIBRARIAN_MACHINE: "agy-host",
+      PLUGIN_DATA: pluginData,
+    };
+
+    expect(JSON.parse(formatInjectSteps("Primer line"))).toEqual({
+      injectSteps: [{ systemMessage: { systemMessage: "Primer line" } }],
+    });
+    const sessionStartOut = JSON.parse(await runAntigravitySessionStart({}, env));
+    expect(sessionStartOut.injectSteps[0].systemMessage.systemMessage).toContain("search_sessions");
+
+    const transcriptFull = path.join(workDir, "transcript_full.jsonl");
+    const transcriptCompact = path.join(workDir, "transcript.jsonl");
+    fs.writeFileSync(transcriptCompact, "{}\n");
+    const rows = [
+      {
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-13T11:00:00.000Z",
+        content:
+          "<USER_REQUEST>Build the SQLite exporter.</USER_REQUEST><ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>",
+      },
+      {
+        status: "DONE",
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        step_id: "s1",
+        model: "gemini-3-pro",
+        provider: "google",
+        usage: {
+          prompt_token_count: 1000,
+          cached_content_token_count: 600,
+          candidates_token_count: 150,
+          thoughts_token_count: 50,
+        },
+        created_at: "2026-12-13T11:00:10.000Z",
+        content: "Running tests first.",
+        tool_calls: [{ id: "tc-1", name: "run_command", arguments: { cmd: "pnpm test" } }],
+      },
+      {
+        status: "ERROR",
+        type: "TOOL_RESULT",
+        tool_call_id: "tc-1",
+        exit_code: 2,
+        stderr: "TypeError: cannot read property db",
+        created_at: "2026-12-13T11:00:15.000Z",
+      },
+      // Private span with Gemini usage -> anonymous usage ships, prose/sessionId/project stripped!
+      {
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-13T11:01:00.000Z",
+        content: `<USER_REQUEST>${PRIVATE_ON} private agy secret</USER_REQUEST>`,
+      },
+      {
+        status: "DONE",
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        step_id: "s2",
+        model: "gemini-3-pro",
+        provider: "google",
+        usage: {
+          prompt_token_count: 500,
+          cached_content_token_count: 200,
+          candidates_token_count: 80,
+        },
+        created_at: "2026-12-13T11:01:05.000Z",
+        content: "Private agy reply",
+      },
+      {
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-13T11:02:00.000Z",
+        content: `<USER_REQUEST>${PRIVATE_OFF}</USER_REQUEST>`,
+      },
+      // Truncated content -> must fail closed into private mode!
+      {
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        truncated_fields: ["content"],
+        content: "truncated...",
+      },
+      {
+        status: "DONE",
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        content: "Should never ship after truncation sentinel",
+      },
+    ];
+    fs.writeFileSync(transcriptFull, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
+
+    const spy = makeWireSpy();
+    const res = await runAntigravityCapture(
+      { conversationId: "agy-conv-9", transcriptPath: transcriptCompact, cwd: repoDir },
+      env,
+      { post: spy.post },
+    );
+    expect(res.posted).toBe(true);
+    expect(spy.sent).toHaveLength(2);
+    for (const req of spy.sent) {
+      expect(req.raw).not.toContain("private agy secret");
+      expect(req.raw).not.toContain("Private agy reply");
+      expect(req.raw).not.toContain("Should never ship after truncation sentinel");
+    }
+    const privReq = spy.sent.find((r) => r.payload.is_private === true);
+    expect(privReq.raw).not.toContain("agy-conv-9");
+    expect(privReq.raw).not.toContain("agy-repo");
+
+    // Verify Gemini cache-miss math: s1 uncached = 1000-600 = 400; s2 uncached = 500-200 = 300.
+    const usage = await (
+      await fetch(`${srv.url}/api/analytics/usage?month=2026-12`, {
+        headers: { authorization: `Bearer ${adminToken}` },
+      })
+    ).json();
+    expect(usage.overview.input_uncached).toBe(700);
+    expect(usage.overview.cache_read).toBe(800);
+    expect(usage.overview.output).toBe(230);
+    expect(usage.overview.reasoning).toBe(50);
+    expect(usage.overview.private_calls).toBe(1);
+  });
+
+  it("enforces sacred v2 contracts: zero journal/handoff/takeover files and aligned /toggle-private + /continue commands", () => {
+    const forbidden = [
+      "integrations/claude/commands/handoff.md",
+      "integrations/claude/commands/takeover.md",
+      "integrations/claude/scripts/on-session-start-journal.mjs",
+      "integrations/claude/scripts/lib/journal.mjs",
+      "integrations/claude/scripts/block-memory-write.mjs",
+      "integrations/codex/scripts/lib/journal.mjs",
+      "integrations/antigravity/skills/handoff/SKILL.md",
+      "integrations/antigravity/skills/takeover/SKILL.md",
+      "integrations/antigravity/scripts/on-session-start-journal.mjs",
+      "integrations/antigravity/scripts/lib/journal.mjs",
+      "integrations/opencode/commands/handoff.md",
+      "integrations/opencode/commands/takeover.md",
+      "integrations/opencode/plugin/lib/journal.mjs",
+      "integrations/opencode/plugin/lib/journal-inject.mjs",
+    ];
+    for (const rel of forbidden) {
+      expect(
+        fs.existsSync(path.join(REPO_ROOT, rel)),
+        `Forbidden v1 file still exists: ${rel}`,
+      ).toBe(false);
+    }
+
+    const requiredContinue = [
+      "integrations/claude/commands/continue.md",
+      "integrations/opencode/commands/continue.md",
+      "integrations/antigravity/skills/continue/SKILL.md",
+    ];
+    for (const rel of requiredContinue) {
+      const text = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+      expect(text).toContain("list_sessions");
+      expect(text).toContain('mode": "resume"');
+    }
+
+    const requiredPrivate = [
+      "integrations/claude/commands/toggle-private.md",
+      "integrations/opencode/commands/toggle-private.md",
+      "integrations/antigravity/skills/toggle-private/SKILL.md",
+    ];
+    for (const rel of requiredPrivate) {
+      const text = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+      expect(text).toContain(PRIVATE_ON);
+      expect(text).toContain(PRIVATE_OFF);
+      expect(text).not.toContain("store_handoff");
+      expect(text).not.toContain("flag_memory");
+    }
+  });
+});

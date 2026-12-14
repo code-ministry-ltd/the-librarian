@@ -21,8 +21,12 @@ export default tseslint.config(
       "**/coverage/**",
       "**/public/**",
       "pnpm-lock.yaml",
-      // Legacy v1 integrations remain in-tree until upgraded in Phase 3.
-      "integrations/**",
+      // Remaining v1 integrations upgraded in PR 3B (Pi, Cordis, Hermes).
+      "integrations/pi/**",
+      "integrations/cordis/**",
+      "integrations/hermes/**",
+      // OpenCode TS plugin imports Bun-runtime peer `@opencode-ai/plugin`.
+      "integrations/opencode/plugin/librarian-capture.ts",
       // Local untracked planning scratch, if present.
       "tasks/**",
     ],
