@@ -4,7 +4,7 @@
 // Invariants (AGENTS.md §2, §6):
 // - Zero `/journal.md` hooks and zero `/handoff` or `/takeover` slash commands.
 // - Bearer tokens go in `Authorization` headers or 0600 env/config files, never URLs.
-// - Writes `/continue` and `/toggle-private` where the harness uses markdown commands.
+// - Fail closed when an existing JSON config cannot be parsed (never clobber user config!).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -44,14 +44,28 @@ export interface HarnessWireOutcome {
   readonly note: string;
 }
 
-function readJsonObject(filePath: string): Record<string, unknown> {
+function readExistingJsonObject(
+  filePath: string,
+):
+  | { readonly ok: true; readonly data: Record<string, unknown> }
+  | { readonly ok: false; readonly reason: string } {
+  if (!fs.existsSync(filePath)) return { ok: true, data: {} };
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
+    const raw = fs.readFileSync(filePath, "utf8");
+    if (!raw.trim()) return { ok: true, data: {} };
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        reason: `${filePath} does not contain a JSON object; refusing to overwrite.`,
+      };
+    }
+    return { ok: true, data: parsed as Record<string, unknown> };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: `Could not parse ${filePath} (${err instanceof Error ? err.message : "invalid JSON"}); left untouched to avoid clobbering existing settings.`,
+    };
   }
 }
 
@@ -93,29 +107,52 @@ function upsertEnvLine(filePath: string, key: string, value: string): void {
 }
 
 function upsertCodexToml(existing: string, target: HarnessWireTarget): string {
-  // Replace any existing `[mcp_servers.librarian]` (and nested `.http_headers`) block cleanly.
   const lines = existing.split(/\r?\n/);
   const kept: string[] = [];
   let skipping = false;
+  let inFeatures = false;
+  let sawFeatures = false;
+  let sawCodexHooks = false;
+
   for (const line of lines) {
     const trimmed = line.trim();
     if (/^\[/.test(trimmed)) {
+      if (inFeatures && !sawCodexHooks) {
+        kept.push("codex_hooks = true");
+        sawCodexHooks = true;
+      }
       skipping =
         trimmed === "[mcp_servers.librarian]" || trimmed.startsWith("[mcp_servers.librarian.");
+      inFeatures = trimmed === "[features]";
+      if (inFeatures) sawFeatures = true;
     }
-    if (!skipping) kept.push(line);
+    if (!skipping) {
+      if (inFeatures && /^codex_hooks\s*=/.test(trimmed)) {
+        kept.push("codex_hooks = true");
+        sawCodexHooks = true;
+      } else {
+        kept.push(line);
+      }
+    }
+  }
+  if (inFeatures && !sawCodexHooks) {
+    kept.push("codex_hooks = true");
   }
   while (kept.length > 0 && kept[kept.length - 1]!.trim() === "") kept.pop();
 
-  const block = [
+  const additions: string[] = [];
+  if (!sawFeatures) {
+    additions.push("[features]", "codex_hooks = true", "");
+  }
+  additions.push(
     "[mcp_servers.librarian]",
     `url = ${JSON.stringify(target.mcpUrl)}`,
     "",
     "[mcp_servers.librarian.http_headers]",
     `Authorization = ${JSON.stringify(`Bearer ${target.token}`)}`,
     'X-Librarian-Harness = "codex"',
-  ];
-  return `${[...kept, ...(kept.length > 0 ? [""] : []), ...block].join("\n")}\n`;
+  );
+  return `${[...kept, ...(kept.length > 0 ? [""] : []), ...additions].join("\n")}\n`;
 }
 
 export function detectInstalledHarnesses(
@@ -148,19 +185,30 @@ export function detectInstalledHarnesses(
   return found;
 }
 
-export function parseHarnessList(raw: string | undefined): HarnessId[] | null {
-  if (!raw) return null;
+type ParseHarnessListResult =
+  | { readonly ok: true; readonly harnesses: HarnessId[] | null }
+  | { readonly ok: false; readonly invalid: readonly string[] };
+
+export function parseHarnessList(raw: string | undefined): ParseHarnessListResult {
+  if (!raw) return { ok: true, harnesses: null };
   const parts = raw
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
+  if (parts.length === 0) return { ok: true, harnesses: null };
   const valid: HarnessId[] = [];
+  const invalid: string[] = [];
   for (const p of parts) {
-    if (ALL_HARNESSES.includes(p as HarnessId) && !valid.includes(p as HarnessId)) {
-      valid.push(p as HarnessId);
+    if (ALL_HARNESSES.includes(p as HarnessId)) {
+      if (!valid.includes(p as HarnessId)) valid.push(p as HarnessId);
+    } else {
+      invalid.push(p);
     }
   }
-  return valid;
+  if (invalid.length > 0) {
+    return { ok: false, invalid };
+  }
+  return { ok: true, harnesses: valid };
 }
 
 export function wireHarness(
@@ -185,7 +233,9 @@ export function wireHarness(
       path.join(cmdDir, "toggle-private.md"),
     ];
     if (!dry) {
-      const cfg = readJsonObject(claudeJson);
+      const existing = readExistingJsonObject(claudeJson);
+      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
+      const cfg = existing.data;
       const mcpServers =
         cfg.mcpServers && typeof cfg.mcpServers === "object" && !Array.isArray(cfg.mcpServers)
           ? { ...(cfg.mcpServers as Record<string, unknown>) }
@@ -202,7 +252,6 @@ export function wireHarness(
       fs.mkdirSync(cmdDir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(cmdDir, "continue.md"), CONTINUE_MD, "utf8");
       fs.writeFileSync(path.join(cmdDir, "toggle-private.md"), TOGGLE_PRIVATE_MD, "utf8");
-      // Remove stale v1 handoff/takeover commands if present.
       for (const stale of ["handoff.md", "takeover.md"]) {
         try {
           fs.unlinkSync(path.join(cmdDir, stale));
@@ -217,7 +266,7 @@ export function wireHarness(
       files,
       note: dry
         ? "[dry-run] Would wire Claude Code MCP server and /continue + /toggle-private commands."
-        : "Wired Claude Code Streamable HTTP MCP + /continue & /toggle-private commands.",
+        : "Wired Claude Code Streamable HTTP MCP + /continue & /toggle-private commands (install Claude plugin for Stop auto-capture).",
     };
   }
 
@@ -240,8 +289,8 @@ export function wireHarness(
       wired: true,
       files: [tomlPath],
       note: dry
-        ? "[dry-run] Would update ~/.codex/config.toml [mcp_servers.librarian]."
-        : "Wired Codex Streamable HTTP MCP server in ~/.codex/config.toml.",
+        ? "[dry-run] Would update ~/.codex/config.toml [features] codex_hooks + [mcp_servers.librarian]."
+        : "Wired Codex Streamable HTTP MCP + [features] codex_hooks in ~/.codex/config.toml.",
     };
   }
 
@@ -254,7 +303,9 @@ export function wireHarness(
       path.join(cmdDir, "toggle-private.md"),
     ];
     if (!dry) {
-      const cfg = readJsonObject(ocFile);
+      const existing = readExistingJsonObject(ocFile);
+      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
+      const cfg = existing.data;
       const mcp =
         cfg.mcp && typeof cfg.mcp === "object" && !Array.isArray(cfg.mcp)
           ? { ...(cfg.mcp as Record<string, unknown>) }
@@ -288,14 +339,15 @@ export function wireHarness(
     const envPath = path.join(hermesHome, ".env");
     const files = [cfgPath, envPath];
     if (!dry) {
-      const existing = readJsonObject(cfgPath);
+      const existing = readExistingJsonObject(cfgPath);
+      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
       writeJsonAtomic(
         cfgPath,
         {
-          ...existing,
+          ...existing.data,
           endpoint: target.mcpUrl,
           machine: target.machine,
-          auto_save: existing.auto_save !== false,
+          auto_save: existing.data.auto_save !== false,
         },
         0o600,
       );
@@ -316,8 +368,16 @@ export function wireHarness(
       ? path.join(home, ".gemini", "antigravity-cli")
       : path.join(home, ".gemini", "antigravity");
     const mcpFile = path.join(agDir, "mcp_config.json");
+    const workflowDir = path.join(agDir, "global_workflows");
+    const files = [
+      mcpFile,
+      path.join(workflowDir, "continue.md"),
+      path.join(workflowDir, "toggle-private.md"),
+    ];
     if (!dry) {
-      const cfg = readJsonObject(mcpFile);
+      const existing = readExistingJsonObject(mcpFile);
+      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
+      const cfg = existing.data;
       const mcpServers =
         cfg.mcpServers && typeof cfg.mcpServers === "object" && !Array.isArray(cfg.mcpServers)
           ? { ...(cfg.mcpServers as Record<string, unknown>) }
@@ -330,21 +390,26 @@ export function wireHarness(
         },
       };
       writeJsonAtomic(mcpFile, { ...cfg, mcpServers }, 0o600);
+      fs.mkdirSync(workflowDir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(path.join(workflowDir, "continue.md"), CONTINUE_MD, "utf8");
+      fs.writeFileSync(path.join(workflowDir, "toggle-private.md"), TOGGLE_PRIVATE_MD, "utf8");
     }
     return {
       harness,
       wired: true,
-      files: [mcpFile],
+      files,
       note: dry
-        ? "[dry-run] Would update Antigravity mcp_config.json."
-        : "Wired Antigravity Streamable HTTP MCP entry in mcp_config.json.",
+        ? "[dry-run] Would update Antigravity mcp_config.json and /continue + /toggle-private workflows."
+        : "Wired Antigravity Streamable HTTP MCP + /continue & /toggle-private workflows.",
     };
   }
 
   if (harness === "pi") {
     const piSettings = path.join(home, ".pi", "agent", "settings.json");
     if (!dry) {
-      const cfg = readJsonObject(piSettings);
+      const existing = readExistingJsonObject(piSettings);
+      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
+      const cfg = existing.data;
       const packages = Array.isArray(cfg.packages) ? [...(cfg.packages as unknown[])] : [];
       if (!packages.includes("npm:@the-librarian/pi-extension")) {
         packages.push("npm:@the-librarian/pi-extension");
@@ -361,7 +426,6 @@ export function wireHarness(
     };
   }
 
-  // Aeven / DeepSeek Harness (Cordis bundle plugin reads LIBRARIAN_MCP_URL & LIBRARIAN_AGENT_TOKEN).
   const envSnippet = path.join(xdgConfig, "the-librarian", "env.sh");
   return {
     harness,

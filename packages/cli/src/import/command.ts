@@ -1,6 +1,7 @@
 // `librarian import` command runner: backfills historical turns, tool breadcrumbs,
 // and historical usage_events/usage_daily across all 8 harnesses via HTTP or direct SQLite.
 
+import fs from "node:fs";
 import path from "node:path";
 import { ingestTranscriptDelta, type TranscriptDeltaInput } from "@the-librarian/core";
 import {
@@ -8,6 +9,7 @@ import {
   defaultDataDir,
   deriveServerOrigin,
   readClientConfig,
+  resolveHome,
   resolveMachine,
   type HarnessId,
 } from "../client-config.js";
@@ -15,6 +17,7 @@ import { checkNode24 } from "../node-version.js";
 import { readAllHarnesses, type ImportedConversation } from "./readers.js";
 
 const CHUNK_SIZE = 500;
+const HTTP_TIMEOUT_MS = 30_000;
 
 export interface ImportOptions {
   readonly harnesses?: readonly HarnessId[] | undefined;
@@ -44,7 +47,6 @@ function buildConversationDeltas(conv: ImportedConversation): TranscriptDeltaInp
   const deltas: TranscriptDeltaInput[] = [];
   let seq = 0;
 
-  // Ship public turns + public usage in <=500-item chunks so even giant sessions stay bounded.
   const totalPublicChunks = Math.max(
     Math.ceil(conv.publicTurns.length / CHUNK_SIZE),
     Math.ceil(conv.publicUsage.length / CHUNK_SIZE),
@@ -67,7 +69,6 @@ function buildConversationDeltas(conv: ImportedConversation): TranscriptDeltaInp
     });
   }
 
-  // Ship anonymous private usage separately with ZERO conv_id, ZERO project, ZERO prose.
   for (let i = 0; i < conv.privateUsage.length; i += CHUNK_SIZE) {
     const slice = conv.privateUsage.slice(i, i + CHUNK_SIZE);
     deltas.push({
@@ -88,17 +89,22 @@ async function postDeltaHttp(
   token: string,
   delta: TranscriptDeltaInput,
   fetchImpl: typeof fetch,
-): Promise<{ ok: boolean; status: number }> {
-  const res = await fetchImpl(`${origin}/transcript`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(delta),
-    redirect: "error",
-  });
-  return { ok: res.ok, status: res.status };
+): Promise<{ ok: boolean; status: number; error?: string }> {
+  try {
+    const res = await fetchImpl(`${origin}/transcript`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(delta),
+      redirect: "error",
+      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch (e) {
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : "network error" };
+  }
 }
 
 export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary> {
@@ -108,10 +114,17 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   const harnesses = opts.harnesses && opts.harnesses.length > 0 ? opts.harnesses : ALL_HARNESSES;
   const machine = resolveMachine(opts.machine, env);
 
-  // SQLite-backed harnesses or --direct require Node 24's built-in `node:sqlite`.
-  const needsSqlite =
-    opts.direct === true || harnesses.includes("opencode") || harnesses.includes("hermes");
-  if (needsSqlite) {
+  // Only require Node 24's built-in `node:sqlite` when --direct is used OR when a
+  // SQLite-backed harness DB actually exists on disk (lets JSONL-only machines run on Node 22).
+  const home = resolveHome(env);
+  const xdgData = env.XDG_DATA_HOME?.trim() || path.join(home, ".local", "share");
+  const hermesHome = env.HERMES_HOME?.trim() || path.join(home, ".hermes");
+  const hasSqliteSource =
+    (harnesses.includes("opencode") &&
+      fs.existsSync(path.join(xdgData, "opencode", "opencode.db"))) ||
+    (harnesses.includes("hermes") && fs.existsSync(path.join(hermesHome, "state.db")));
+
+  if (opts.direct === true || hasSqliteSource) {
     const nodeCheck = checkNode24();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
@@ -176,6 +189,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   const problems: string[] = [];
   let sessionsScanned = 0;
   let sessionsImported = 0;
+  let uploadFailures = 0;
   let turnsImported = 0;
   let usageImported = 0;
   let privateUsageImported = 0;
@@ -216,7 +230,8 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
           } else if (origin && token) {
             const res = await postDeltaHttp(origin, token, delta, fetchImpl);
             if (!res.ok) {
-              problems.push(`${conv.harness}:${conv.convId}: HTTP ${res.status}`);
+              problems.push(`${conv.harness}:${conv.convId}: ${res.error ?? `HTTP ${res.status}`}`);
+              uploadFailures += 1;
               convOk = false;
               break;
             }
@@ -246,7 +261,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   );
 
   return {
-    exitCode: 0,
+    exitCode: uploadFailures > 0 ? 1 : 0,
     sessionsScanned,
     sessionsImported,
     turnsImported,

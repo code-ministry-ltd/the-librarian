@@ -309,37 +309,35 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
             if (typeof msg.content === "string" && msg.content.trim()) {
               events.push({ kind: "turn", turn: { role: "user", text: msg.content.trim(), ts } });
             } else if (Array.isArray(msg.content)) {
-              const prose: string[] = [];
-              for (const b of msg.content) {
-                if (!isRecord(b)) continue;
-                if (b.type === "text" && typeof b.text === "string" && b.text.trim()) {
-                  prose.push(b.text.trim());
-                } else if (b.type === "tool_result") {
-                  const id = typeof b.tool_use_id === "string" ? b.tool_use_id : "";
-                  const p = id ? pendingTools.get(id) : undefined;
-                  if (id) pendingTools.delete(id);
-                  const isErr = b.is_error === true;
-                  const outText = extractResultText(b.content);
-                  const bc = formatToolBreadcrumb({
-                    toolName: p?.name ?? "tool",
-                    args: p?.args,
-                    ok: !isErr,
-                    ...(isErr ? { error: outText } : { output: outText }),
-                  });
-                  events.push({
-                    kind: "turn",
-                    turn: {
-                      role: "tool",
-                      text: bc.text,
-                      ts,
-                      tool_name: bc.toolName,
-                      tool_ok: bc.toolOk,
-                    },
-                  });
-                }
+              // Emit text blocks BEFORE tool_result blocks so any `[librarian:private=on]`
+              // in the same message suppresses its tool breadcrumbs too.
+              const prose = textBlocks(msg.content, "text");
+              if (prose) {
+                events.push({ kind: "turn", turn: { role: "user", text: prose, ts } });
               }
-              if (prose.length > 0) {
-                events.push({ kind: "turn", turn: { role: "user", text: prose.join("\n"), ts } });
+              for (const b of msg.content) {
+                if (!isRecord(b) || b.type !== "tool_result") continue;
+                const id = typeof b.tool_use_id === "string" ? b.tool_use_id : "";
+                const p = id ? pendingTools.get(id) : undefined;
+                if (id) pendingTools.delete(id);
+                const isErr = b.is_error === true;
+                const outText = extractResultText(b.content);
+                const bc = formatToolBreadcrumb({
+                  toolName: p?.name ?? "tool",
+                  args: p?.args,
+                  ok: !isErr,
+                  ...(isErr ? { error: outText } : { output: outText }),
+                });
+                events.push({
+                  kind: "turn",
+                  turn: {
+                    role: "tool",
+                    text: bc.text,
+                    ts,
+                    tool_name: bc.toolName,
+                    tool_ok: bc.toolOk,
+                  },
+                });
               }
             }
           } else if (msg.role === "assistant") {
@@ -386,7 +384,7 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           }
         }
 
-        if (cwd && isProjectIgnored(cwd, env)) {
+        if (isProjectIgnored(cwd, env)) {
           skippedIgnored += 1;
           continue;
         }
@@ -432,13 +430,22 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
       let model = "unknown";
       let subagent = false;
       let usageIdx = 0;
+      let lastTotalUsageKey = "";
       const pendingCalls = new Map<string, { name: string; args: unknown }>();
       const events: RawImportEvent[] = [];
 
       for (const e of jsonLines(file)) {
-        if (!isRecord(e) || !isRecord(e.payload)) continue;
-        const p = e.payload;
+        if (!isRecord(e)) continue;
         const ts = toIso(e.timestamp) ?? new Date().toISOString();
+        if (e.type === "compacted") {
+          events.push({
+            kind: "turn",
+            turn: { role: "compaction", text: "Context compacted.", ts },
+          });
+          continue;
+        }
+        if (!isRecord(e.payload)) continue;
+        const p = e.payload;
 
         if (e.type === "session_meta") {
           if (typeof p.id === "string") convId ??= p.id;
@@ -464,7 +471,48 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           if (text) events.push({ kind: "turn", turn: { role: "user", text, ts } });
           continue;
         }
+        if (
+          e.type === "event_msg" &&
+          (p.type === "mcp_tool_call_end" || p.type === "patch_apply_end")
+        ) {
+          const toolName =
+            typeof p.tool_name === "string"
+              ? p.tool_name
+              : p.type === "patch_apply_end"
+                ? "apply_patch"
+                : "mcp_tool";
+          const isErr = p.success === false || Boolean(p.error);
+          const outText =
+            typeof p.error === "string"
+              ? p.error
+              : typeof p.stderr === "string" && p.stderr
+                ? p.stderr
+                : extractResultText(p.result ?? p.output);
+          const bc = formatToolBreadcrumb({
+            toolName,
+            args: p.arguments ?? p.changes,
+            ok: !isErr,
+            ...(isErr ? { error: outText } : { output: outText }),
+          });
+          events.push({
+            kind: "turn",
+            turn: {
+              role: "tool",
+              text: bc.text,
+              ts,
+              tool_name: bc.toolName,
+              tool_ok: bc.toolOk,
+            },
+          });
+          continue;
+        }
         if (e.type === "event_msg" && p.type === "token_count" && isRecord(p.info)) {
+          const tot = isRecord(p.info.total_token_usage) ? p.info.total_token_usage : null;
+          if (tot) {
+            const totalKey = `${nonNegInt(tot.input_tokens)}:${nonNegInt(tot.cached_input_tokens)}:${nonNegInt(tot.output_tokens)}:${nonNegInt(tot.reasoning_output_tokens)}`;
+            if (totalKey === lastTotalUsageKey) continue;
+            lastTotalUsageKey = totalKey;
+          }
           const last = isRecord(p.info.last_token_usage) ? p.info.last_token_usage : null;
           if (last) {
             const totalIn = nonNegInt(last.input_tokens);
@@ -496,12 +544,18 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           if (p.type === "message" && p.role === "assistant") {
             const text = textBlocks(p.content, "output_text");
             if (text) events.push({ kind: "turn", turn: { role: "assistant", text, ts } });
-          } else if (p.type === "function_call" && typeof p.call_id === "string") {
+          } else if (
+            (p.type === "function_call" || p.type === "custom_tool_call") &&
+            typeof p.call_id === "string"
+          ) {
             pendingCalls.set(p.call_id, {
               name: typeof p.name === "string" ? p.name : "tool",
-              args: p.arguments,
+              args: p.arguments ?? p.input,
             });
-          } else if (p.type === "function_call_output" && typeof p.call_id === "string") {
+          } else if (
+            (p.type === "function_call_output" || p.type === "custom_tool_call_output") &&
+            typeof p.call_id === "string"
+          ) {
             const call = pendingCalls.get(p.call_id);
             pendingCalls.delete(p.call_id);
             const outText = typeof p.output === "string" ? p.output : extractResultText(p.output);
@@ -527,7 +581,7 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
       }
 
       if (subagent || !convId) continue;
-      if (cwd && isProjectIgnored(cwd, env)) {
+      if (isProjectIgnored(cwd, env)) {
         skippedIgnored += 1;
         continue;
       }
@@ -781,38 +835,41 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
           }
           if (info.role !== "user" && info.role !== "assistant") continue;
           const parts = partsByMsg.get(String(m.id)) ?? [];
-          const textParts: string[] = [];
-          for (const part of parts) {
-            if (part.type === "text" && typeof part.text === "string" && part.text.trim()) {
-              textParts.push(part.text.trim());
-            } else if (part.type === "tool") {
-              const state = isRecord(part.state) ? part.state : {};
-              const status = typeof state.status === "string" ? state.status : "completed";
-              const isErr = status === "error";
-              const bc = formatToolBreadcrumb({
-                toolName: typeof part.tool === "string" ? part.tool : "tool",
-                args: state.input,
-                ok: !isErr,
-                ...(isErr
-                  ? { error: extractResultText(state.error ?? state.output) }
-                  : { output: extractResultText(state.output) }),
-              });
-              events.push({
-                kind: "turn",
-                turn: {
-                  role: "tool",
-                  text: bc.text,
-                  ts,
-                  tool_name: bc.toolName,
-                  tool_ok: bc.toolOk,
-                },
-              });
-            }
-          }
+          const textParts = parts
+            .filter(
+              (part) => part.type === "text" && typeof part.text === "string" && part.text.trim(),
+            )
+            .map((part) => String(part.text).trim());
+          // Emit message prose BEFORE tool parts so any `[librarian:private=on]` marker
+          // in the same message suppresses its tool breadcrumbs too.
           if (textParts.length > 0) {
             events.push({
               kind: "turn",
               turn: { role: info.role, text: textParts.join("\n"), ts },
+            });
+          }
+          for (const part of parts) {
+            if (part.type !== "tool") continue;
+            const state = isRecord(part.state) ? part.state : {};
+            const status = typeof state.status === "string" ? state.status : "completed";
+            const isErr = status === "error";
+            const bc = formatToolBreadcrumb({
+              toolName: typeof part.tool === "string" ? part.tool : "tool",
+              args: state.input,
+              ok: !isErr,
+              ...(isErr
+                ? { error: extractResultText(state.error ?? state.output) }
+                : { output: extractResultText(state.output) }),
+            });
+            events.push({
+              kind: "turn",
+              turn: {
+                role: "tool",
+                text: bc.text,
+                ts,
+                tool_name: bc.toolName,
+                tool_ok: bc.toolOk,
+              },
             });
           }
           if (info.role === "assistant" && isRecord(info.tokens)) {
@@ -977,6 +1034,12 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
 
 const ANTIGRAVITY_PRODUCTS = ["antigravity-cli", "antigravity", "antigravity-ide"] as const;
 
+function unwrapAntigravityUserText(raw: string): string {
+  const trimmed = raw.trim();
+  const match = /^<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>$/.exec(trimmed);
+  return match ? match[1]!.trim() : trimmed;
+}
+
 function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
@@ -996,8 +1059,10 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
     };
   }
 
+  const globalIgnored = isProjectIgnored(null, env);
   const conversations: ImportedConversation[] = [];
   const problems: string[] = [];
+  let skippedIgnored = 0;
 
   for (const brain of brains) {
     for (const dirent of fs.readdirSync(brain, { withFileTypes: true })) {
@@ -1011,18 +1076,35 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
           ? compactFile
           : null;
       if (!file) continue;
+      if (globalIgnored) {
+        skippedIgnored += 1;
+        continue;
+      }
 
       try {
         const events: RawImportEvent[] = [];
+        const pendingTools = new Map<string, { name: string; args: unknown }>();
         let hasUserExplicit = false;
+        let usageIdx = 0;
+
         for (const e of jsonLines(file)) {
           if (!isRecord(e)) continue;
-          const ts = toIso(e.timestamp) ?? new Date().toISOString();
+          const ts = toIso(e.created_at ?? e.timestamp) ?? new Date().toISOString();
           const truncated =
             Array.isArray(e.truncated_fields) && e.truncated_fields.includes("content");
+
+          if (e.type === "CONTEXT_SUMMARY" || e.type === "COMPACTION") {
+            const summary =
+              typeof e.content === "string" && e.content.trim()
+                ? e.content.trim()
+                : "Context compacted.";
+            events.push({ kind: "turn", turn: { role: "compaction", text: summary, ts } });
+            continue;
+          }
+
           if (e.type === "USER_INPUT" && e.source === "USER_EXPLICIT") {
             hasUserExplicit = true;
-            const raw = typeof e.content === "string" ? e.content.trim() : "";
+            const raw = typeof e.content === "string" ? unwrapAntigravityUserText(e.content) : "";
             if (raw || truncated) {
               events.push({ kind: "turn", turn: { role: "user", text: raw, ts, truncated } });
             }
@@ -1031,6 +1113,80 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
             if (raw || truncated) {
               events.push({ kind: "turn", turn: { role: "assistant", text: raw, ts, truncated } });
             }
+            if (Array.isArray(e.tool_calls)) {
+              for (const tc of e.tool_calls) {
+                if (!isRecord(tc)) continue;
+                const tcId = typeof tc.id === "string" ? tc.id : "";
+                const tcName = typeof tc.name === "string" ? tc.name : "tool";
+                if (tcId) pendingTools.set(tcId, { name: tcName, args: tc.args ?? tc.arguments });
+              }
+            }
+            const rawUsage = isRecord(e.usage)
+              ? e.usage
+              : isRecord(e.token_usage)
+                ? e.token_usage
+                : null;
+            if (rawUsage) {
+              const cacheRead = nonNegInt(
+                rawUsage.cached_content_token_count ??
+                  rawUsage.cache_read ??
+                  rawUsage.cached_tokens,
+              );
+              const promptTotal = nonNegInt(
+                rawUsage.prompt_token_count ?? rawUsage.prompt_tokens ?? rawUsage.input_tokens,
+              );
+              const inputUncached =
+                typeof rawUsage.input_uncached === "number"
+                  ? nonNegInt(rawUsage.input_uncached)
+                  : Math.max(0, promptTotal - cacheRead);
+              const output = nonNegInt(
+                rawUsage.candidates_token_count ??
+                  rawUsage.output_tokens ??
+                  rawUsage.completion_tokens,
+              );
+              const reasoning = nonNegInt(
+                rawUsage.thoughts_token_count ?? rawUsage.reasoning_tokens ?? rawUsage.reasoning,
+              );
+              if (inputUncached + cacheRead + output + reasoning > 0) {
+                usageIdx += 1;
+                events.push({
+                  kind: "usage",
+                  usage: {
+                    id: `${dirent.name}:ag-${usageIdx}`,
+                    model: typeof e.model === "string" ? e.model : "gemini",
+                    provider: "google",
+                    ts,
+                    input_uncached: inputUncached,
+                    cache_read: cacheRead,
+                    cache_write: 0,
+                    output,
+                    reasoning,
+                  },
+                });
+              }
+            }
+          } else if (e.type === "TOOL_RESULT") {
+            const tcId = typeof e.tool_call_id === "string" ? e.tool_call_id : "";
+            const call = tcId ? pendingTools.get(tcId) : undefined;
+            if (tcId) pendingTools.delete(tcId);
+            const isErr = Boolean(e.is_error ?? e.error);
+            const outText = extractResultText(e.error ?? e.content ?? e.output);
+            const bc = formatToolBreadcrumb({
+              toolName: call?.name ?? (typeof e.tool_name === "string" ? e.tool_name : "tool"),
+              args: call?.args,
+              ok: !isErr,
+              ...(isErr ? { error: outText } : { output: outText }),
+            });
+            events.push({
+              kind: "turn",
+              turn: {
+                role: "tool",
+                text: bc.text,
+                ts,
+                tool_name: bc.toolName,
+                tool_ok: bc.toolOk,
+              },
+            });
           }
         }
         if (!hasUserExplicit) continue;
@@ -1052,13 +1208,68 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
   return {
     harness: "antigravity",
     conversations,
-    skippedIgnored: 0,
+    skippedIgnored,
     problems,
     source: brains[0] ?? null,
   };
 }
 
 // ── 7 & 8. Cordis (Aeven & DeepSeek Harness): $AVN_HOME / $DSH_HOME sessions ──
+
+const MAX_GUNZIP_BYTES = 64 * 1024 * 1024;
+
+function extractCordisUsage(raw: unknown, id: string, ts: string): UsageEventInput | null {
+  if (!isRecord(raw)) return null;
+  const u = isRecord(raw.usage) ? raw.usage : raw;
+  const promptDetails = isRecord(u.prompt_tokens_details) ? u.prompt_tokens_details : {};
+  const completionDetails = isRecord(u.completion_tokens_details)
+    ? u.completion_tokens_details
+    : {};
+  const cacheRead = nonNegInt(
+    u.cache_read ??
+      u.cache_read_input_tokens ??
+      u.cached_tokens ??
+      promptDetails.cached_tokens ??
+      u.prompt_cache_hit_tokens,
+  );
+  const cacheWrite = nonNegInt(u.cache_write ?? u.cache_creation_input_tokens);
+  const inputUncached =
+    typeof u.input_uncached === "number"
+      ? nonNegInt(u.input_uncached)
+      : typeof u.prompt_cache_miss_tokens === "number"
+        ? nonNegInt(u.prompt_cache_miss_tokens)
+        : typeof u.prompt_tokens === "number"
+          ? Math.max(0, nonNegInt(u.prompt_tokens) - cacheRead)
+          : nonNegInt(u.input_tokens ?? u.input);
+  const output = nonNegInt(u.output ?? u.output_tokens ?? u.completion_tokens);
+  const reasoning = nonNegInt(
+    u.reasoning ?? u.reasoning_tokens ?? completionDetails.reasoning_tokens,
+  );
+  if (inputUncached + cacheRead + cacheWrite + output + reasoning === 0) return null;
+  const model =
+    typeof raw.model === "string" && raw.model.trim()
+      ? raw.model.trim()
+      : typeof u.model === "string" && u.model.trim()
+        ? u.model.trim()
+        : "unknown";
+  const provider =
+    typeof raw.provider === "string" && raw.provider.trim()
+      ? raw.provider.trim()
+      : typeof u.provider === "string" && u.provider.trim()
+        ? u.provider.trim()
+        : undefined;
+  return {
+    id,
+    model,
+    ...(provider ? { provider } : {}),
+    ts,
+    input_uncached: inputUncached,
+    cache_read: cacheRead,
+    cache_write: cacheWrite,
+    output,
+    reasoning,
+  };
+}
 
 function readCordisFamily(
   harness: "aeven" | "deepseek-harness",
@@ -1079,14 +1290,69 @@ function readCordisFamily(
   for (const file of listFiles(rootDir, (n) => n.endsWith(".jsonl") || n.endsWith(".jsonl.gz"))) {
     try {
       const rawText = file.endsWith(".gz")
-        ? zlib.gunzipSync(fs.readFileSync(file)).toString("utf8")
+        ? zlib
+            .gunzipSync(fs.readFileSync(file), { maxOutputLength: MAX_GUNZIP_BYTES })
+            .toString("utf8")
         : fs.readFileSync(file, "utf8");
       const convId = path.basename(file).replace(/\.jsonl(?:\.gz)?$/, "");
       let cwd: string | undefined;
-      const events: RawImportEvent[] = [];
+      let usageIdx = 0;
+      const sequenced: Array<{ seq: number; ev: RawImportEvent }> = [];
+      const pendingTools = new Map<string, { seq: number; name: string; args: unknown }>();
 
+      const pushToolResult = (seq: number, raw: Record<string, unknown>, ts: string): void => {
+        const id =
+          typeof raw.tool_use_id === "string"
+            ? raw.tool_use_id
+            : typeof raw.tool_call_id === "string"
+              ? raw.tool_call_id
+              : typeof raw.id === "string"
+                ? raw.id
+                : "";
+        const pending = id ? pendingTools.get(id) : undefined;
+        if (id) pendingTools.delete(id);
+        const isErr = Boolean(raw.is_error ?? raw.isError ?? raw.error);
+        const outText = extractResultText(raw.error ?? raw.content ?? raw.output);
+        const bc = formatToolBreadcrumb({
+          toolName: pending?.name ?? (typeof raw.name === "string" ? raw.name : "tool"),
+          args: pending?.args,
+          ok: !isErr,
+          ...(isErr ? { error: outText } : { output: outText }),
+        });
+        sequenced.push({
+          seq,
+          ev: {
+            kind: "turn",
+            turn: {
+              role: "tool",
+              text: bc.text,
+              ts,
+              tool_name: bc.toolName,
+              tool_ok: bc.toolOk,
+            },
+          },
+        });
+      };
+
+      const scanContentTools = (seq: number, content: unknown, ts: string): void => {
+        if (!Array.isArray(content)) return;
+        for (const b of content) {
+          if (!isRecord(b)) continue;
+          if (b.type === "tool_use" || b.type === "tool_call" || b.type === "toolCall") {
+            const id =
+              typeof b.id === "string" ? b.id : typeof b.call_id === "string" ? b.call_id : "";
+            const name = typeof b.name === "string" ? b.name : "tool";
+            if (id) pendingTools.set(id, { seq, name, args: b.input ?? b.arguments });
+          } else if (b.type === "tool_result" || b.type === "toolResult") {
+            pushToolResult(seq, b, ts);
+          }
+        }
+      };
+
+      let lineIdx = 0;
       for (const line of rawText.split("\n")) {
         if (!line.trim()) continue;
+        lineIdx += 1;
         let e: unknown;
         try {
           e = JSON.parse(line);
@@ -1094,24 +1360,68 @@ function readCordisFamily(
           continue;
         }
         if (!isRecord(e)) continue;
+        const evSeq = typeof e.seq === "number" ? e.seq : lineIdx;
         const ts = toIso(e.time ?? e.timestamp) ?? new Date().toISOString();
         const data = isRecord(e.data) ? e.data : {};
+
         if (e.type === "session/header" || e.type === "session/meta") {
           if (typeof data.cwd === "string") cwd ??= data.cwd;
+        } else if (e.type === "session/rewind") {
+          const rewindSeq = typeof data.seq === "number" ? data.seq : -1;
+          if (rewindSeq >= 0) {
+            for (let i = sequenced.length - 1; i >= 0; i--) {
+              if (sequenced[i]!.seq >= rewindSeq) sequenced.splice(i, 1);
+            }
+            for (const [id, p] of pendingTools.entries()) {
+              if (p.seq >= rewindSeq) pendingTools.delete(id);
+            }
+          }
         } else if (e.type === "user/message") {
           const text = textBlocks(data.content, "text");
-          if (text) events.push({ kind: "turn", turn: { role: "user", text, ts } });
+          const sourceKind = isRecord(data.source) ? data.source.kind : undefined;
+          if (sourceKind !== undefined && sourceKind !== "user") {
+            if (text && (text.includes(PRIVATE_ON) || text.includes(PRIVATE_OFF))) {
+              sequenced.push({
+                seq: evSeq,
+                ev: { kind: "turn", turn: { role: "user", text, ts } },
+              });
+            }
+          } else if (text) {
+            sequenced.push({
+              seq: evSeq,
+              ev: { kind: "turn", turn: { role: "user", text, ts } },
+            });
+          }
+          scanContentTools(evSeq, data.content, ts);
         } else if (e.type === "assistant/message") {
           const msg = isRecord(data.message) ? data.message : data;
           const text = textBlocks(msg.content, "text");
-          if (text) events.push({ kind: "turn", turn: { role: "assistant", text, ts } });
+          if (text) {
+            sequenced.push({
+              seq: evSeq,
+              ev: { kind: "turn", turn: { role: "assistant", text, ts } },
+            });
+          }
+          scanContentTools(evSeq, msg.content, ts);
+          const u =
+            extractCordisUsage(msg, `${convId}:${evSeq}:${++usageIdx}`, ts) ??
+            extractCordisUsage(data, `${convId}:${evSeq}:${usageIdx}`, ts);
+          if (u) sequenced.push({ seq: evSeq, ev: { kind: "usage", usage: u } });
+        } else if (e.type === "tool/result") {
+          pushToolResult(evSeq, data, ts);
+        } else if (e.type === "turn/end") {
+          const u = extractCordisUsage(data, `${convId}:${evSeq}:${++usageIdx}`, ts);
+          if (u) sequenced.push({ seq: evSeq, ev: { kind: "usage", usage: u } });
         } else if (e.type === "session/compact" || e.type === "compaction") {
           const summary = typeof data.summary === "string" ? data.summary : "Context compacted.";
-          events.push({ kind: "turn", turn: { role: "compaction", text: summary, ts } });
+          sequenced.push({
+            seq: evSeq,
+            ev: { kind: "turn", turn: { role: "compaction", text: summary, ts } },
+          });
         }
       }
 
-      if (cwd && isProjectIgnored(cwd, env)) {
+      if (isProjectIgnored(cwd, env)) {
         skippedIgnored += 1;
         continue;
       }
@@ -1120,7 +1430,7 @@ function readCordisFamily(
         rawConvId: convId,
         machine,
         cwd,
-        events,
+        events: sequenced.map((s) => s.ev),
         allowPrivateMode: allowPrivate,
         sinceIso: opts.since,
       });

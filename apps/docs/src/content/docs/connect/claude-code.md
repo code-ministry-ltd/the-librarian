@@ -13,6 +13,8 @@ npx @the-librarian/cli install --harnesses claude
 
 This wires `~/.claude.json` with `Authorization: Bearer <token>` and `X-Librarian-Harness: claude`, installs `/continue` and `/toggle-private` under `~/.claude/commands/`, and removes any stale v1 `/handoff` or `/takeover` commands.
 
+To enable automatic `Stop` transcript & token-usage capture, install the Claude Code plugin from `integrations/claude` (or the marketplace) and export `LIBRARIAN_MCP_URL` + `LIBRARIAN_AGENT_TOKEN` via `source ~/.config/the-librarian/env.sh`.
+
 ## What gets captured
 
 - Verbatim `user` and `assistant` turns (secrets redacted client-side before upload).

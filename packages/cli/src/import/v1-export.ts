@@ -95,7 +95,9 @@ function collectMarkdownMemories(rootDir: string, includeArchived: boolean): Exp
         const title =
           (typeof meta.title === "string" && meta.title) ||
           entry.name.replace(/\.md$/, "").replace(/[-_]+/g, " ");
-        const tags = Array.isArray(meta.tags) ? meta.tags : [];
+        const tags = Array.isArray(meta.tags)
+          ? meta.tags.map((t) => redactSecrets(t).redacted.trim()).filter(Boolean)
+          : [];
         const cleanBody = redactSecrets(body).redacted.trim();
         if (!cleanBody) continue;
         out.push({
@@ -160,11 +162,13 @@ async function collectSqliteMemories(
         if (typeof r.tags === "string" && r.tags.trim()) {
           try {
             const parsed = JSON.parse(r.tags) as unknown;
-            if (Array.isArray(parsed)) tags = parsed.map(String);
+            if (Array.isArray(parsed)) {
+              tags = parsed.map((t) => redactSecrets(String(t)).redacted.trim()).filter(Boolean);
+            }
           } catch {
             tags = r.tags
               .split(",")
-              .map((s) => s.trim())
+              .map((s) => redactSecrets(s).redacted.trim())
               .filter(Boolean);
           }
         }
@@ -174,7 +178,14 @@ async function collectSqliteMemories(
     } finally {
       db.close();
     }
-  } catch {
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes("node:sqlite") || msg.includes("ERR_UNKNOWN_BUILTIN_MODULE")) {
+      throw new Error(
+        `Reading ${candidates[0]} requires Node 24 LTS (node:sqlite). Upgrade to Node 24 or export markdown vault files.`,
+        { cause: e },
+      );
+    }
     return [];
   }
 }
@@ -194,7 +205,13 @@ export async function runImportV1(
 
   const includeArchived = Boolean(opts.includeArchived);
   const mdMemories = collectMarkdownMemories(resolvedDir, includeArchived);
-  const dbMemories = await collectSqliteMemories(resolvedDir, includeArchived);
+  let dbMemories: ExportedV1Memory[];
+  try {
+    dbMemories = await collectSqliteMemories(resolvedDir, includeArchived);
+  } catch (e) {
+    err((e as Error).message);
+    return { exitCode: 1, count: 0, outPath: null, markdown: "" };
+  }
 
   // Dedupe by normalized title when both vault markdown and SQLite exist in the same 1.x dir.
   const deduped = new Map<string, ExportedV1Memory>();
@@ -224,7 +241,7 @@ export async function runImportV1(
     opts.outPath ?? path.join(opts.cwd ?? process.cwd(), "librarian-v1-memories.md"),
   );
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-  fs.writeFileSync(targetPath, markdown, "utf8");
+  fs.writeFileSync(targetPath, markdown, { encoding: "utf8", mode: 0o600 });
 
   out(`Exported ${memories.length} active Librarian 1.x memory item(s) to ${targetPath}`);
   out("");

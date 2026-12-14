@@ -21,11 +21,6 @@ export const ALL_HARNESSES: readonly HarnessId[] = [
   "deepseek-harness",
 ];
 
-export interface RepoShelfRoute {
-  readonly mcpUrl: string;
-  readonly token?: string | undefined;
-}
-
 export interface ClientConfig {
   readonly version: 2;
   readonly mode: InstallMode;
@@ -33,9 +28,9 @@ export interface ClientConfig {
   readonly token: string;
   readonly machine: string;
   readonly dataDir?: string | undefined;
+  readonly bindHost?: string | undefined;
+  readonly bindPort?: number | undefined;
   readonly wiredHarnesses: readonly HarnessId[];
-  /** Optional Phase 5 repo-to-shelf routing map (repo basename or glob -> target shelf). */
-  readonly repos?: Readonly<Record<string, RepoShelfRoute>> | undefined;
   readonly updatedAt: string;
 }
 
@@ -130,6 +125,13 @@ export function readClientConfig(
     const wired = Array.isArray(parsed.wiredHarnesses)
       ? parsed.wiredHarnesses.filter((h): h is HarnessId => ALL_HARNESSES.includes(h as HarnessId))
       : [];
+    const bindPort =
+      typeof parsed.bindPort === "number" &&
+      Number.isInteger(parsed.bindPort) &&
+      parsed.bindPort > 0 &&
+      parsed.bindPort <= 65535
+        ? parsed.bindPort
+        : undefined;
     return {
       version: 2,
       mode,
@@ -140,10 +142,11 @@ export function readClientConfig(
           ? parsed.machine
           : resolveMachine(undefined, env),
       ...(typeof parsed.dataDir === "string" && parsed.dataDir ? { dataDir: parsed.dataDir } : {}),
-      wiredHarnesses: wired,
-      ...(parsed.repos && typeof parsed.repos === "object"
-        ? { repos: parsed.repos as Readonly<Record<string, RepoShelfRoute>> }
+      ...(typeof parsed.bindHost === "string" && parsed.bindHost
+        ? { bindHost: parsed.bindHost }
         : {}),
+      ...(bindPort !== undefined ? { bindPort } : {}),
+      wiredHarnesses: wired,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {
@@ -191,7 +194,7 @@ export function writeEnvShellSnippet(
 }
 
 // ---------------------------------------------------------------------------
-// `.librarianignore` evaluation (exact mirror of integrations/_shared)
+// `.librarianignore` evaluation (mirrors integrations/_shared/capture-helpers.mjs)
 // ---------------------------------------------------------------------------
 
 function globToRegExp(pattern: string, allowSubdirPrefix = false): RegExp {
@@ -210,7 +213,7 @@ function matchIgnoreRules(
   projectName: string | null,
 ): boolean {
   const normPath = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
-  const segments = normPath.split("/").filter(Boolean);
+  const segments = normPath ? normPath.split("/").filter(Boolean) : [];
   let ignored = false;
   for (const raw of rules) {
     const trimmed = raw.trim();
@@ -224,6 +227,8 @@ function matchIgnoreRules(
     let matched: boolean;
     if (body === "*" || body === "**" || body === ".") {
       matched = true;
+    } else if (!normPath) {
+      matched = false;
     } else if (body.includes("/")) {
       const rx = globToRegExp(body.startsWith("/") ? body : `**/${body}`, true);
       matched = rx.test(normPath) || globToRegExp(body, true).test(normPath);
@@ -271,10 +276,7 @@ export function isProjectIgnored(
   cwd: string | undefined | null,
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  if (!cwd || !cwd.trim()) return false;
   try {
-    const resolved = path.resolve(cwd.trim());
-    const projectName = deriveProject(resolved);
     const home = path.resolve(resolveHome(env));
     const homeIgnore = path.join(home, ".librarianignore");
     const globalIgnore = path.join(defaultConfigDir(env), "ignore");
@@ -288,6 +290,13 @@ export function isProjectIgnored(
       }
     }
 
+    // Even when `cwd` is absent (e.g. Antigravity), still honour global wildcard opt-outs (`*`, `**`, `.`).
+    if (!cwd || !cwd.trim()) {
+      return allRules.length > 0 ? matchIgnoreRules(allRules, "", null) : false;
+    }
+
+    const resolved = path.resolve(cwd.trim());
+    const projectName = deriveProject(resolved);
     const stopDir = findGitRoot(resolved) || resolved;
     const chain: string[] = [];
     let cur = resolved;

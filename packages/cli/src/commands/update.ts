@@ -10,6 +10,7 @@ import {
   writeEnvShellSnippet,
 } from "../client-config.js";
 import { wireHarness } from "../harnesses.js";
+import { checkNode24 } from "../node-version.js";
 import { defaultCommandRunner, installNativeService, type CommandRunner } from "../service.js";
 import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
 
@@ -36,7 +37,9 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
     return 1;
   }
 
+  let serviceFailed = false;
   const useDocker = Boolean(opts.docker || cfg.mode === "docker");
+
   if (useDocker) {
     const dataDir = cfg.dataDir ?? defaultDataDir(env);
     const composePath = path.join(dataDir, "docker-compose.yml");
@@ -45,21 +48,47 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
     } else {
       const pull = runCmd("docker", ["compose", "-f", composePath, "pull"]);
       const up = pull.ok ? runCmd("docker", ["compose", "-f", composePath, "up", "-d"]) : pull;
-      out(up.ok ? "Updated Docker container." : `Docker update failed: ${up.stderr.trim()}`);
+      if (!up.ok) {
+        err(`Docker update failed: ${up.stderr.trim() || "command failed"}`);
+        serviceFailed = true;
+      } else {
+        out("Updated and restarted Docker container.");
+      }
     }
   } else if (cfg.mode === "local") {
+    const nodeCheck = checkNode24();
+    if (!nodeCheck.ok) {
+      err(nodeCheck.message);
+      return 1;
+    }
     const dataDir = cfg.dataDir ?? defaultDataDir(env);
-    const parsedUrl = new URL(cfg.mcpUrl);
-    const host = parsedUrl.hostname || DEFAULT_LOCAL_HOST;
-    const port = parsedUrl.port ? Number.parseInt(parsedUrl.port, 10) : DEFAULT_LOCAL_PORT;
+    let fallbackHost = DEFAULT_LOCAL_HOST;
+    let fallbackPort = DEFAULT_LOCAL_PORT;
+    try {
+      const parsedUrl = new URL(cfg.mcpUrl);
+      if (parsedUrl.hostname) fallbackHost = parsedUrl.hostname;
+      if (parsedUrl.port) {
+        const p = Number.parseInt(parsedUrl.port, 10);
+        if (Number.isInteger(p) && p > 0 && p <= 65535) fallbackPort = p;
+      }
+    } catch {
+      err(`Malformed mcpUrl in client config: ${cfg.mcpUrl}`);
+      return 1;
+    }
+    const host = cfg.bindHost ?? fallbackHost;
+    const port = cfg.bindPort ?? fallbackPort;
     const cliBinPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin.js");
     const svc = installNativeService(
       { nodePath: process.execPath, cliBinPath, dataDir, host, port },
       { platform: opts.platform, env, run: runCmd, dryRun: dry },
     );
     out(svc.note);
+    if (!dry && !svc.started) {
+      serviceFailed = true;
+    }
   }
 
+  let harnessFailed = false;
   for (const h of cfg.wiredHarnesses) {
     const res = wireHarness(
       h,
@@ -67,14 +96,18 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
       { env, dryRun: dry },
     );
     out(`  [${res.harness}] ${res.note}`);
+    if (!res.wired) harnessFailed = true;
   }
 
   if (!dry) {
     const next = { ...cfg, updatedAt: new Date().toISOString() };
     writeClientConfig(next, env);
     writeEnvShellSnippet(next, env);
-    out("Update complete.");
   }
 
+  if (serviceFailed || harnessFailed) {
+    return 1;
+  }
+  if (!dry) out("Update complete.");
   return 0;
 }

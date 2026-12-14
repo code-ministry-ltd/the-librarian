@@ -16,9 +16,10 @@ import {
   defaultCommandRunner,
   installNativeService,
   renderDockerCompose,
+  validateBindHost,
   type CommandRunner,
 } from "../service.js";
-import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
+import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, parsePositiveInt } from "../usage.js";
 
 interface ServerCommandOptions {
   readonly subcommand: string;
@@ -71,7 +72,11 @@ export async function runDoctor(opts: {
     const origin = deriveServerOrigin(cfg.mcpUrl);
     if (origin) {
       try {
-        const hRes = await fetchImpl(`${origin}/healthz`, { method: "GET", redirect: "error" });
+        const hRes = await fetchImpl(`${origin}/healthz`, {
+          method: "GET",
+          redirect: "error",
+          signal: AbortSignal.timeout(5_000),
+        });
         checks.push(`healthz: ${hRes.ok ? "ok" : `HTTP ${hRes.status}`} (${origin}/healthz)`);
         if (!hRes.ok) hasError = true;
       } catch {
@@ -84,6 +89,7 @@ export async function runDoctor(opts: {
           method: "GET",
           headers: { authorization: `Bearer ${cfg.token}` },
           redirect: "error",
+          signal: AbortSignal.timeout(5_000),
         });
         checks.push(`primer auth: ${pRes.status === 200 ? "ok" : `HTTP ${pRes.status}`}`);
         if (pRes.status !== 200) hasError = true;
@@ -117,22 +123,59 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   const out = opts.writeOut ?? ((s) => process.stdout.write(`${s}\n`));
   const err = opts.writeErr ?? ((s) => process.stderr.write(`${s}\n`));
   const runCmd = opts.runCmd ?? defaultCommandRunner;
+  const fetchImpl = opts.fetchImpl ?? fetch;
   const platform = opts.platform ?? process.platform;
   const cfg = readClientConfig(env);
   const dataDir = path.resolve(opts.dataDir ?? cfg?.dataDir ?? defaultDataDir(env));
-  const host = opts.host ?? env.LIBRARIAN_HOST?.trim() ?? DEFAULT_LOCAL_HOST;
-  const port =
-    opts.port ??
-    (env.LIBRARIAN_PORT ? Number.parseInt(env.LIBRARIAN_PORT, 10) : DEFAULT_LOCAL_PORT);
 
-  if (opts.subcommand === "doctor" || opts.subcommand === "status") {
-    const res = await runDoctor({
-      dataDir,
-      env,
-      fetchImpl: opts.fetchImpl,
-      writeOut: out,
-    });
+  let host: string;
+  try {
+    host = validateBindHost(
+      opts.host ?? env.LIBRARIAN_HOST?.trim() ?? cfg?.bindHost ?? DEFAULT_LOCAL_HOST,
+    );
+  } catch (e) {
+    err((e as Error).message);
+    return 1;
+  }
+
+  let port = opts.port ?? cfg?.bindPort ?? DEFAULT_LOCAL_PORT;
+  if (opts.port === undefined && env.LIBRARIAN_PORT?.trim()) {
+    const parsedEnvPort = parsePositiveInt(env.LIBRARIAN_PORT, { min: 1, max: 65535 });
+    if (parsedEnvPort === null) {
+      err(`Invalid LIBRARIAN_PORT: ${env.LIBRARIAN_PORT}`);
+      return 1;
+    }
+    port = parsedEnvPort;
+  }
+
+  if (opts.subcommand === "doctor") {
+    const res = await runDoctor({ dataDir, env, fetchImpl, writeOut: out });
     return res.exitCode;
+  }
+
+  if (opts.subcommand === "status") {
+    // Works even for standalone `server up` installs without a client.json.
+    if (cfg) {
+      const res = await runDoctor({ dataDir, env, fetchImpl, writeOut: out });
+      return res.exitCode;
+    }
+    const localOrigin = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+    try {
+      const hRes = await fetchImpl(`${localOrigin}/healthz`, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (hRes.ok) {
+        out(`server: reachable (${localOrigin}/healthz) | data: ${dataDir}`);
+        return 0;
+      }
+      out(`server: unhealthy HTTP ${hRes.status} (${localOrigin}/healthz)`);
+      return 1;
+    } catch {
+      out(`server: unreachable (${localOrigin}/healthz)`);
+      return 1;
+    }
   }
 
   if (opts.subcommand === "up") {
@@ -221,7 +264,8 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   }
 
   if (opts.subcommand === "logs") {
-    const lines = String(opts.lines ?? 50);
+    const lineCount = opts.lines ?? 50;
+    const lines = String(lineCount);
     if (opts.docker) {
       const composePath = path.join(dataDir, "docker-compose.yml");
       const res = runCmd("docker", ["compose", "-f", composePath, "logs", "--tail", lines]);
@@ -241,13 +285,19 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
       return res.ok ? 0 : 1;
     }
     if (platform === "darwin") {
-      const logFile = path.join(dataDir, "logs", "server.err.log");
-      if (!fs.existsSync(logFile)) {
-        out(`No log file yet at ${logFile}`);
+      const logFiles = [
+        path.join(dataDir, "logs", "server.out.log"),
+        path.join(dataDir, "logs", "server.err.log"),
+      ].filter((f) => fs.existsSync(f));
+      if (logFiles.length === 0) {
+        out(`No log files yet under ${path.join(dataDir, "logs")}`);
         return 0;
       }
-      const all = fs.readFileSync(logFile, "utf8").split("\n");
-      out(all.slice(-Number(lines)).join("\n"));
+      for (const f of logFiles) {
+        const all = fs.readFileSync(f, "utf8").split("\n");
+        out(`==> ${path.basename(f)} <==`);
+        out(all.slice(-lineCount).join("\n"));
+      }
       return 0;
     }
     err(`Unsupported platform for logs: ${platform}`);

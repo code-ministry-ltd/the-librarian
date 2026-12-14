@@ -1,5 +1,6 @@
 // Main CLI command router for `@the-librarian/cli`.
 
+import { ALL_HARNESSES } from "./client-config.js";
 import { runInstall } from "./commands/install.js";
 import { runDoctor, runServerCommand } from "./commands/server.js";
 import { runUpdate } from "./commands/update.js";
@@ -7,7 +8,14 @@ import { parseHarnessList } from "./harnesses.js";
 import { runImport } from "./import/command.js";
 import { runImportV1 } from "./import/v1-export.js";
 import type { CommandRunner } from "./service.js";
-import { boolFlag, CLI_VERSION, cliUsage, parseArgs, stringFlag } from "./usage.js";
+import {
+  boolFlag,
+  CLI_VERSION,
+  cliUsage,
+  parseArgs,
+  parsePositiveInt,
+  stringFlag,
+} from "./usage.js";
 
 export interface RunCliDeps {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -38,8 +46,9 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
 
   if (command === "install") {
     const portStr = stringFlag(flags, "port");
-    const port = portStr ? Number.parseInt(portStr, 10) : undefined;
-    if (portStr && (!Number.isFinite(port) || (port ?? 0) <= 0 || (port ?? 0) > 65535)) {
+    const port =
+      portStr !== undefined ? parsePositiveInt(portStr, { min: 1, max: 65535 }) : undefined;
+    if (portStr !== undefined && port === null) {
       err(`Invalid --port: ${portStr}`);
       return 1;
     }
@@ -58,7 +67,7 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
       cloudUrl: stringFlag(flags, "cloud-url"),
       dataDir: stringFlag(flags, "data-dir"),
       host: stringFlag(flags, "host"),
-      port,
+      port: port ?? undefined,
       machine: stringFlag(flags, "machine"),
       harnessesRaw: stringFlag(flags, "harnesses"),
       noService: boolFlag(flags, "no-service"),
@@ -89,15 +98,27 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
   if (command === "server") {
     const sub = positionals[1] ?? "status";
     const portStr = stringFlag(flags, "port");
+    const port =
+      portStr !== undefined ? parsePositiveInt(portStr, { min: 1, max: 65535 }) : undefined;
+    if (portStr !== undefined && port === null) {
+      err(`Invalid --port: ${portStr}`);
+      return 1;
+    }
     const linesStr = stringFlag(flags, "lines");
+    const lines =
+      linesStr !== undefined ? parsePositiveInt(linesStr, { min: 1, max: 100_000 }) : undefined;
+    if (linesStr !== undefined && lines === null) {
+      err(`Invalid --lines: ${linesStr} (expected positive integer)`);
+      return 1;
+    }
     return runServerCommand({
       subcommand: sub,
       foreground: boolFlag(flags, "foreground"),
       docker: boolFlag(flags, "docker"),
       dataDir: stringFlag(flags, "data-dir"),
       host: stringFlag(flags, "host"),
-      port: portStr ? Number.parseInt(portStr, 10) : undefined,
-      lines: linesStr ? Number.parseInt(linesStr, 10) : undefined,
+      port: port ?? undefined,
+      lines: lines ?? undefined,
       env: deps.env,
       platform: deps.platform,
       fetchImpl: deps.fetchImpl,
@@ -119,9 +140,15 @@ export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Pr
 
   if (command === "import") {
     const rawHarnesses = stringFlag(flags, "harness") ?? stringFlag(flags, "harnesses");
-    const harnesses = parseHarnessList(rawHarnesses) ?? undefined;
+    const parsed = parseHarnessList(rawHarnesses);
+    if (!parsed.ok) {
+      err(
+        `Unknown harness(es): ${parsed.invalid.join(", ")}. Valid values: ${ALL_HARNESSES.join(", ")}`,
+      );
+      return 1;
+    }
     const res = await runImport({
-      harnesses,
+      harnesses: parsed.harnesses ?? undefined,
       since: stringFlag(flags, "since"),
       dryRun: boolFlag(flags, "dry-run"),
       direct: boolFlag(flags, "direct"),

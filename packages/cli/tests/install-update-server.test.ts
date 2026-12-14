@@ -94,22 +94,33 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
       return { ok: true, stdout: "", stderr: "" };
     };
 
+    const mockLivePairFetch: typeof fetch = vi.fn(async (input) => {
+      if (String(input).endsWith("/api/pairing/code")) {
+        return new Response(
+          JSON.stringify({ code: "LIVE-9876", expires_at: "2026-12-14T15:00:00Z" }),
+          { status: 201 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
     const output: string[] = [];
     const res = await runInstall({
       mode: "local",
       dataDir,
-      host: "127.0.0.1",
+      host: "100.64.1.5",
       port: 8787,
       machine: "marvin",
       env,
       platform: "linux",
       runCmd,
+      fetchImpl: mockLivePairFetch,
       writeOut: (l) => output.push(l),
       writeErr: (l) => output.push(`ERR:${l}`),
     });
 
     expect(res.exitCode).toBe(0);
-    expect(res.pairingCode).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(res.pairingCode).toBe("LIVE-9876");
     expect(output.join("\n")).toContain("marvin.tail123.ts.net");
     expect(res.wired.map((w) => w.harness).sort()).toEqual([
       "aeven",
@@ -122,33 +133,40 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
       "pi",
     ]);
 
-    // Verify systemd unit written & enabled.
+    // Verify systemd unit written, enabled, AND restarted with bindHost preserved.
     const unitFile = path.join(home, ".config", "systemd", "user", "the-librarian.service");
     expect(fs.existsSync(unitFile)).toBe(true);
     expect(fs.readFileSync(unitFile, "utf8")).toContain("server up --foreground");
-    expect(ran.some((r) => r.cmd === "systemctl" && r.args.includes("enable"))).toBe(true);
+    expect(fs.readFileSync(unitFile, "utf8")).toContain('"100.64.1.5"');
+    expect(ran.some((r) => r.cmd === "systemctl" && r.args.includes("restart"))).toBe(true);
 
     // Verify Claude Code wired cleanly (v2 headers, /continue & /toggle-private, stale handoff removed).
     const claudeJson = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8")) as {
       mcpServers: { librarian: { url: string; headers: Record<string, string> } };
     };
-    expect(claudeJson.mcpServers.librarian.url).toBe("http://127.0.0.1:8787/mcp");
+    expect(claudeJson.mcpServers.librarian.url).toBe("http://100.64.1.5:8787/mcp");
     expect(claudeJson.mcpServers.librarian.headers["X-Librarian-Harness"]).toBe("claude");
     expect(fs.existsSync(path.join(home, ".claude", "commands", "continue.md"))).toBe(true);
     expect(fs.existsSync(path.join(home, ".claude", "commands", "toggle-private.md"))).toBe(true);
     expect(fs.existsSync(path.join(home, ".claude", "commands", "handoff.md"))).toBe(false);
     expect(fs.existsSync(path.join(home, ".claude", "commands", "takeover.md"))).toBe(false);
 
-    // Verify Codex TOML & Hermes 0600 files.
+    // Verify Codex TOML enables codex_hooks + MCP server, and Antigravity workflows written.
     const codexToml = fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8");
+    expect(codexToml).toContain("codex_hooks = true");
     expect(codexToml).toContain("[mcp_servers.librarian]");
     expect(codexToml).toContain('X-Librarian-Harness = "codex"');
+    expect(
+      fs.existsSync(
+        path.join(home, ".gemini", "antigravity-cli", "global_workflows", "continue.md"),
+      ),
+    ).toBe(true);
     expect(fs.statSync(path.join(home, ".hermes", ".env")).mode & 0o777).toBe(0o600);
     expect(
       fs.statSync(path.join(home, ".config", "the-librarian", "client.json")).mode & 0o777,
     ).toBe(0o600);
 
-    // Verify `librarian update` refreshes service & wired harnesses cleanly.
+    // Verify `librarian update` preserves non-loopback bindHost & restarts systemd cleanly.
     const updateOut: string[] = [];
     const updateCode = await runCli(["update"], {
       env,
@@ -159,6 +177,7 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     });
     expect(updateCode).toBe(0);
     expect(updateOut.join("\n")).toContain("Update complete.");
+    expect(fs.readFileSync(unitFile, "utf8")).toContain('"100.64.1.5"');
   });
 
   it("pairs a remote machine against a real running server-node and passes `librarian doctor`", async () => {
@@ -258,22 +277,185 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     });
   });
 
-  it("renders valid systemd, launchd, and Docker Compose service templates", () => {
+  it("renders valid systemd (escaping %), launchd, and Docker Compose YAML and rejects host injection", () => {
     const spec = {
       nodePath: "/usr/bin/node",
       cliBinPath: "/opt/lib/bin.js",
-      dataDir: "/home/user/.local/share/the-librarian",
+      dataDir: "/home/user/%data/the-librarian",
       host: "127.0.0.1",
       port: 8787,
     };
-    expect(renderSystemdUnit(spec)).toContain("ExecStart=");
+    const unit = renderSystemdUnit(spec);
+    expect(unit).toContain("ExecStart=");
+    expect(unit).toContain("%%data");
     expect(renderLaunchdPlist(spec)).toContain("net.codeministry.the-librarian");
+
     const compose = renderDockerCompose({
-      dataDir: spec.dataDir,
+      dataDir: "/home/user/data",
       host: spec.host,
       port: spec.port,
     });
     expect(compose).toContain("ghcr.io/code-ministry-ltd/the-librarian:v2");
-    expect(compose).toContain("127.0.0.1:8787:8787");
+    expect(compose).toContain('- "127.0.0.1:8787:8787"');
+    expect(compose).toContain('- "/home/user/data:/data"');
+
+    expect(() =>
+      renderSystemdUnit({ ...spec, host: "127.0.0.1\nExecStartPost=/bin/sh" }),
+    ).toThrow();
+    expect(() =>
+      renderDockerCompose({ dataDir: "/tmp/d", host: '127.0.0.1" evil', port: 8787 }),
+    ).toThrow();
+  });
+
+  it("handles --docker, --dry-run, macOS launchd, server up/down/status/logs, Cloud origin rejection, malformed JSON refusal, and flag validation", async () => {
+    const home = makeTempDir("librarian-cli-extra-");
+    const dataDir = path.join(home, "data");
+    const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+    const noopRun = () => ({ ok: true, stdout: "ok\n", stderr: "" });
+
+    // 1. --dry-run writes zero files.
+    const dryCode = await runCli(["install", "--local", "--data-dir", dataDir, "--dry-run"], {
+      env,
+      runCmd: noopRun,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(dryCode).toBe(0);
+    expect(fs.existsSync(dataDir)).toBe(false);
+    expect(readClientConfig(env)).toBeNull();
+
+    // 2. Rejects unknown harness typo & invalid --port/--lines.
+    const errLogs: string[] = [];
+    expect(
+      await runCli(["install", "--harnesses", "claude-code"], {
+        env,
+        writeOut: () => {},
+        writeErr: (l) => errLogs.push(l),
+      }),
+    ).toBe(1);
+    expect(errLogs.join("\n")).toContain("Unknown harness");
+    expect(
+      await runCli(["server", "logs", "--lines", "0"], {
+        env,
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    ).toBe(1);
+
+    // 3. Refuses to clobber malformed ~/.claude.json & preserves existing Codex MCP entries.
+    fs.writeFileSync(path.join(home, ".claude.json"), "{invalid json");
+    fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, ".codex", "config.toml"),
+      '[mcp_servers.other]\nurl = "https://other.test/mcp"\n',
+    );
+
+    const dockerCode = await runCli(
+      ["install", "--docker", "--data-dir", dataDir, "--harnesses", "claude,codex"],
+      { env, runCmd: noopRun, writeOut: () => {}, writeErr: () => {} },
+    );
+    expect(dockerCode).toBe(0);
+    expect(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).toBe("{invalid json");
+    const codexCfg = fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8");
+    expect(codexCfg).toContain("[mcp_servers.other]");
+    expect(codexCfg).toContain("[mcp_servers.librarian]");
+    expect(fs.readFileSync(path.join(dataDir, "docker-compose.yml"), "utf8")).toContain(
+      `- ${JSON.stringify(`${dataDir}:/data`)}`,
+    );
+
+    // 4. `update --docker`, `server down --docker`, `server logs --docker`, unknown server subcommand.
+    expect(
+      await runCli(["update", "--docker"], {
+        env,
+        runCmd: noopRun,
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    ).toBe(0);
+    expect(
+      await runCli(["server", "down", "--docker", "--data-dir", dataDir], {
+        env,
+        runCmd: noopRun,
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    ).toBe(0);
+    expect(
+      await runCli(["server", "logs", "--docker", "--data-dir", dataDir, "--lines", "10"], {
+        env,
+        runCmd: noopRun,
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    ).toBe(0);
+    expect(await runCli(["server", "bogus"], { env, writeOut: () => {}, writeErr: () => {} })).toBe(
+      1,
+    );
+
+    // 5. macOS launchd install + logs (both out & err).
+    const macHome = makeTempDir("librarian-cli-mac-");
+    const macData = path.join(macHome, "data");
+    const macEnv = { HOME: macHome, XDG_CONFIG_HOME: path.join(macHome, ".config") };
+    expect(
+      await runCli(["server", "up", "--data-dir", macData], {
+        env: macEnv,
+        platform: "darwin",
+        runCmd: noopRun,
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    ).toBe(0);
+    expect(
+      fs.existsSync(
+        path.join(macHome, "Library", "LaunchAgents", "net.codeministry.the-librarian.plist"),
+      ),
+    ).toBe(true);
+    fs.writeFileSync(path.join(macData, "logs", "server.out.log"), "boot ok\n");
+    fs.writeFileSync(path.join(macData, "logs", "server.err.log"), "warn line\n");
+    const macLogs: string[] = [];
+    expect(
+      await runCli(["server", "logs", "--data-dir", macData, "--lines", "5"], {
+        env: macEnv,
+        platform: "darwin",
+        writeOut: (l) => macLogs.push(l),
+      }),
+    ).toBe(0);
+    expect(macLogs.join("\n")).toContain("boot ok");
+    expect(macLogs.join("\n")).toContain("warn line");
+
+    // 6. Cloud device-login rejects cross-origin mcp_url!
+    const evilFetch: typeof fetch = vi.fn(async (input) => {
+      if (String(input).endsWith("/api/device/start")) {
+        return new Response(
+          JSON.stringify({
+            device_code: "d1",
+            user_code: "ABCD-1234",
+            verification_uri: "https://the-librarian.codeministry.net/device",
+            interval: 1,
+            expires_in: 30,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          status: "approved",
+          token: ["evil", "tok", "1"].join("-"),
+          mcp_url: "https://attacker.example.com/mcp",
+        }),
+        { status: 200 },
+      );
+    });
+    const cloudErrs: string[] = [];
+    expect(
+      await runCli(["install", "--cloud"], {
+        env: macEnv,
+        fetchImpl: evilFetch,
+        sleepMs: async () => {},
+        writeOut: () => {},
+        writeErr: (l) => cloudErrs.push(l),
+      }),
+    ).toBe(1);
+    expect(cloudErrs.join("\n")).toContain("untrusted mcp_url");
   });
 });

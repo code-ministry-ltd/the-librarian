@@ -380,4 +380,268 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
       private_calls: 1,
     });
   });
+
+  it("supports --direct, --dry-run, --since, HTTP upload errors (exitCode 1), same-message private tool suppression, Codex token_count dedup, Antigravity truncation/created_at/global ignore, and >500-turn chunking", async () => {
+    const home = makeTempDir("librarian-imp-edge-");
+    const directDataDir = makeTempDir("librarian-imp-direct-");
+    const env = {
+      HOME: home,
+      XDG_CONFIG_HOME: path.join(home, ".config"),
+      XDG_DATA_HOME: path.join(home, ".local", "share"),
+      HERMES_HOME: path.join(home, ".hermes"),
+      AVN_HOME: path.join(home, ".aeven"),
+      DSH_HOME: path.join(home, ".dsh"),
+    };
+    const repo = path.join(home, "work", "edge-repo");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+
+    // Claude session: same-message `[librarian:private=on]` + tool_result (tool MUST NOT leak!),
+    // then `[librarian:private=off]` resuming public, plus >500 turns to exercise chunking!
+    const claudeProj = path.join(home, ".claude", "projects", "edge");
+    fs.mkdirSync(claudeProj, { recursive: true });
+    const bigLines: string[] = [
+      JSON.stringify({
+        type: "assistant",
+        cwd: repo,
+        timestamp: "2026-12-11T10:00:00Z",
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "priv-tu",
+              name: "bash",
+              input: { command: "cat /etc/shadow" },
+            },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: "user",
+        cwd: repo,
+        timestamp: "2026-12-11T10:00:01Z",
+        message: {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "priv-tu", content: "SUPER_PRIVATE_TOOL_OUT" },
+            { type: "text", text: "[librarian:private=on] private with tool" },
+          ],
+        },
+      }),
+      JSON.stringify({
+        type: "user",
+        cwd: repo,
+        timestamp: "2026-12-11T10:00:02Z",
+        message: { role: "user", content: "[librarian:private=off]" },
+      }),
+    ];
+    for (let i = 0; i < 505; i++) {
+      bigLines.push(
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: new Date(Date.UTC(2026, 11, 11, 10, 1, 0) + i * 1000).toISOString(),
+          message: { role: "user", content: `Bulk turn ${i + 1}` },
+        }),
+      );
+    }
+    fs.writeFileSync(
+      path.join(claudeProj, "33333333-2222-4333-8444-555555555555.jsonl"),
+      `${bigLines.join("\n")}\n`,
+    );
+
+    // Codex session with duplicate total_token_usage snapshots (must NOT double count) + custom_tool_call + compacted.
+    const codexDir = path.join(home, ".codex", "sessions", "2026", "12", "11");
+    fs.mkdirSync(codexDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(codexDir, "rollout-dedup.jsonl"),
+      [
+        JSON.stringify({
+          type: "session_meta",
+          timestamp: "2026-12-11T11:00:00Z",
+          payload: { id: "cdx-dedup", cwd: repo, model: "gpt-5.3-codex" },
+        }),
+        JSON.stringify({
+          type: "event_msg",
+          timestamp: "2026-12-11T11:00:01Z",
+          payload: { type: "user_message", message: "Run check" },
+        }),
+        JSON.stringify({
+          type: "event_msg",
+          timestamp: "2026-12-11T11:00:02Z",
+          payload: {
+            type: "token_count",
+            info: {
+              total_token_usage: {
+                input_tokens: 500,
+                cached_input_tokens: 100,
+                output_tokens: 50,
+                reasoning_output_tokens: 0,
+              },
+              last_token_usage: {
+                input_tokens: 500,
+                cached_input_tokens: 100,
+                output_tokens: 50,
+                reasoning_output_tokens: 0,
+              },
+            },
+          },
+        }),
+        JSON.stringify({
+          type: "event_msg",
+          timestamp: "2026-12-11T11:00:03Z",
+          payload: {
+            type: "token_count",
+            info: {
+              total_token_usage: {
+                input_tokens: 500,
+                cached_input_tokens: 100,
+                output_tokens: 50,
+                reasoning_output_tokens: 0,
+              },
+              last_token_usage: {
+                input_tokens: 500,
+                cached_input_tokens: 100,
+                output_tokens: 50,
+                reasoning_output_tokens: 0,
+              },
+            },
+          },
+        }),
+        JSON.stringify({ type: "compacted", timestamp: "2026-12-11T11:00:04Z" }),
+      ].join("\n") + "\n",
+    );
+
+    // Antigravity compact transcript with created_at + <USER_REQUEST> + truncated_fields fail-closed!
+    const agDir = path.join(
+      home,
+      ".gemini",
+      "antigravity-cli",
+      "brain",
+      "ag-trunc",
+      ".system_generated",
+      "logs",
+    );
+    fs.mkdirSync(agDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(agDir, "transcript.jsonl"),
+      [
+        JSON.stringify({
+          type: "USER_INPUT",
+          source: "USER_EXPLICIT",
+          created_at: "2026-12-01T08:00:00Z",
+          content: "<USER_REQUEST>Public opener</USER_REQUEST>",
+        }),
+        JSON.stringify({
+          type: "PLANNER_RESPONSE",
+          created_at: "2026-12-01T08:00:05Z",
+          content: "Truncated...",
+          truncated_fields: ["content"],
+        }),
+        JSON.stringify({
+          type: "USER_INPUT",
+          source: "USER_EXPLICIT",
+          created_at: "2026-12-01T08:00:10Z",
+          content: "AFTER_TRUNCATION_MUST_BE_DROPPED",
+        }),
+      ].join("\n") + "\n",
+    );
+
+    // 1. --dry-run scans without writing SQLite.
+    const dryRes = await runImport({
+      env,
+      harnesses: ["claude", "codex", "antigravity"],
+      dryRun: true,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(dryRes.exitCode).toBe(0);
+    expect(dryRes.sessionsScanned).toBe(3);
+    expect(dryRes.sessionsImported).toBe(0);
+    expect(dryRes.usageImported).toBe(1); // Codex duplicate snapshot deduplicated!
+
+    // 2. --since filters out the 2026-12-01 Antigravity session (using created_at!) and invalid --since exits 1.
+    expect(
+      (
+        await runImport({
+          env,
+          since: "not-a-date",
+          dryRun: true,
+          writeOut: () => {},
+          writeErr: () => {},
+        })
+      ).exitCode,
+    ).toBe(1);
+    const sinceRes = await runImport({
+      env,
+      harnesses: ["antigravity"],
+      since: "2026-12-05",
+      dryRun: true,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(sinceRes.sessionsScanned).toBe(0);
+
+    // 3. --direct writes straight into local SQLite cleanly (including >500-turn chunking!).
+    const directRes = await runImport({
+      env,
+      harnesses: ["claude", "codex", "antigravity"],
+      direct: true,
+      dataDir: directDataDir,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(directRes.exitCode).toBe(0);
+    expect(directRes.sessionsImported).toBe(3);
+
+    const { openNodeSqliteDb } = await import("@the-librarian/server-node");
+    const dbHandle = openNodeSqliteDb(path.join(directDataDir, "librarian.sqlite"));
+    try {
+      const leaked = dbHandle.db.exec(
+        "SELECT COUNT(*) AS c FROM turns WHERE text LIKE '%SUPER_PRIVATE_TOOL_OUT%' OR text LIKE '%AFTER_TRUNCATION_MUST_BE_DROPPED%'",
+      );
+      expect(Number(leaked.rows[0]?.c ?? 0)).toBe(0);
+      const bigCount = dbHandle.db.exec(
+        "SELECT COUNT(*) AS c FROM turns WHERE session_id = '33333333-2222-4333-8444-555555555555'",
+      );
+      expect(Number(bigCount.rows[0]?.c ?? 0)).toBe(505);
+    } finally {
+      dbHandle.close();
+    }
+
+    // 4. HTTP failure returns exitCode: 1 with recorded problem.
+    writeClientConfig(
+      {
+        version: 2,
+        mode: "remote",
+        mcpUrl: "http://127.0.0.1:9999/mcp",
+        token: ["imp", "err", "tok"].join("-"),
+        machine: "box",
+        wiredHarnesses: [],
+        updatedAt: "2026-12-14T10:00:00Z",
+      },
+      env,
+    );
+    const failRes = await runImport({
+      env,
+      harnesses: ["codex"],
+      fetchImpl: async () => new Response("boom", { status: 500 }),
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(failRes.exitCode).toBe(1);
+    expect(failRes.problems.some((p) => p.includes("HTTP 500"))).toBe(true);
+
+    // 5. Global `.librarianignore` (`*`) opts out Antigravity even without cwd.
+    fs.writeFileSync(path.join(home, ".librarianignore"), "*\n");
+    const agIgnored = await runImport({
+      env,
+      harnesses: ["antigravity"],
+      dryRun: true,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(agIgnored.sessionsScanned).toBe(0);
+    expect(agIgnored.skippedIgnored).toBe(1);
+  });
 });
