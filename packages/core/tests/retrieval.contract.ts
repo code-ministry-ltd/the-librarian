@@ -230,6 +230,14 @@ export function runRetrievalContract(createDb: () => SqlDb): void {
   expect(countOnly.total_count).toBe(5);
   expect(countOnly.sessions).toEqual([]);
 
+  const failedOnly = listSessions(
+    db,
+    { has_failed_tools: true },
+    { caller: aliceClaude, nowMs: baseTime + 2500 },
+  );
+  expect(failedOnly.total_count).toBe(1);
+  expect(failedOnly.sessions.map((s) => s.session_id)).toEqual(["syn-12"]);
+
   // 2. search_sessions: FTS5 + context_before/after + MAX_CONTEXT_TURN_CHARS + scope="turns" + exact + OR/NOT title match + FTS syntax errors.
   const ftsRateLimiter = searchSessions(
     db,

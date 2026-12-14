@@ -308,6 +308,7 @@ export function createLibrarianApp(
         member_id: q.member_id,
         sort: q.sort === "oldest" ? "oldest" : "newest",
         count_only: parseOptionalBoolParam(q.count_only),
+        has_failed_tools: parseOptionalBoolParam(q.has_failed_tools),
         limit: parseOptionalIntParam(q.limit),
         offset: parseOptionalIntParam(q.offset),
       },

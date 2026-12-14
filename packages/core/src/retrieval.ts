@@ -183,6 +183,7 @@ function appendSessionFilters(
 export interface ListSessionsInput extends CommonSessionFilters {
   sort?: "newest" | "oldest" | undefined;
   count_only?: boolean | undefined;
+  has_failed_tools?: boolean | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
 }
@@ -226,6 +227,11 @@ export function listSessions(
   const where: string[] = [];
   const params: SqlParam[] = [];
   appendSessionFilters(where, params, input, "s.started_at");
+  if (input.has_failed_tools === true) {
+    where.push(
+      "EXISTS (SELECT 1 FROM turns t WHERE t.session_id = s.id AND t.role = 'tool' AND t.tool_ok = 0)",
+    );
+  }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
   let totalRowsRead = 0;

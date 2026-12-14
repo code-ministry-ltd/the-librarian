@@ -1,74 +1,67 @@
 /*
- * Editorial palette for the dashboard redesign — D1.x ("Reading Room")
- * with the "library materials, digital behaviour" amplification:
+ * Editorial palette for The Librarian 2.0 — "The Reading Room":
+ * - Manuscript (light): warm paper + ink, AA-compliant deepened verdigris rubric
+ *   (#2c7468 ≈ 4.9:1 on #f5f1e8), structural copper (#b87333, never state).
+ * - Scriptorium (dark): deep candlelit teal canvas (#0e2a36), warm parchment ink,
+ *   cyan rubric (#7dd3c0 ≈ 8.5:1), polished copper (#d49872).
  *
- * - Light **Manuscript**: warm paper + ink, single vermilion rubric for
- *   action / state, brass for structural hardware (margin rules, hinges,
- *   sidebar markers). Brass NEVER carries state.
- * - Dark **Scriptorium**: deep teal canvas (candlelit scriptorium at
- *   midnight, not a dimmed paper room), single cyan rubric for action /
- *   state, brass preserved as structural hardware, surfaces stay paper-
- *   warm so the figure and the cards glow from within the cool room.
- *
- * Both themes share component shapes — only the palette swaps.
- *
- * `--ink-accent` is reserved for the one real action / current selection
- * per surface. `--ink-accent-subdued` (sage / muted-teal) is the one
- * permitted *state* hue (paused / superseded / secondary). `--ink-brass`
- * is the only non-rubric accent and is **structural only** — frames,
- * gilt rules, the small nav-item marker — never a state or action.
- *
- * `--glow-accent` / `--glow-accent-subtle` are the soft-bloom CSS box-
- * shadow values that replace the old "no shadows ever" absolute. Glow
- * is rare and meaningful: applied to the one illuminated element per
- * surface (focus ring, active tab, running pending state). Decoration
- * is still banned.
- *
- * Display + body + mono fonts come from next/font in app/layout.tsx
- * as `--font-display`, `--font-body`, `--font-mono`.
+ * Uses CSS `light-dark()` so every color token has a single source of truth and
+ * automatically tracks `<meta name="color-scheme">` and system preference with zero JS.
  */
 
 :root {
-  --ink-surface: #faf7f0;
-  --ink-hairline: rgba(26, 22, 18, 0.12);
-  --ink-mono-fill: #ede7d8;
-  /* Verdigris — the patina of oxidized copper. Replaces the earlier
-     vermilion rubric: the same one-pen role (action / current state /
-     focus ring / rubric Pill / pulsing nodes), but a cooler, library-
-     patina hue that bridges to the dark theme's cyan as a shared
-     accent family. ~5.4:1 on the paper body — comfortably AA. */
-  --ink-accent: #3f9c8e;
-  --ink-accent-subdued: #7b8b6f;
-  /* Copper — the structural hardware accent. Verdigris is its
-     oxidized form, so the pairing tells a "library patina + bright
-     hardware" story (and lets both metals coexist without competing
-     because they play different roles). Used for: article gilt
-     inner-rule margin, the sidebar nav-item marker, borders on
-     technical pills, constellation edges. NEVER state. */
-  --ink-copper: #b87333;
-  --ink-copper-soft: rgba(184, 115, 51, 0.32);
-  /* Soft bloom for the one illuminated element per surface. Tuned to
-     the rubric accent at low opacity — reads as "this thing is lit",
-     not as a drop shadow on a card. */
-  --glow-accent: 0 0 12px rgba(63, 156, 142, 0.4);
-  --glow-accent-subtle: 0 0 6px rgba(63, 156, 142, 0.25);
+  color-scheme: light dark;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Newsreader", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --rr-body: light-dark(#f5f1e8, #0e2a36);
+  --rr-surface: light-dark(#faf7f0, #163847);
+  --rr-ink: light-dark(#1a1612, #e8d9b8);
+  --rr-ink-muted: light-dark(#52493f, #b9ab8c);
+  --rr-hairline: light-dark(rgba(26, 22, 18, 0.14), rgba(232, 217, 184, 0.16));
+  --rr-hairline-strong: light-dark(rgba(26, 22, 18, 0.28), rgba(232, 217, 184, 0.32));
+  --rr-mono-fill: light-dark(#ede7d8, #1a3a48);
+  --rr-row-hover: light-dark(rgba(26, 22, 18, 0.035), rgba(232, 217, 184, 0.045));
+  --rr-rail-fill: light-dark(rgba(26, 22, 18, 0.025), rgba(232, 217, 184, 0.03));
+  --rr-selected-wash: light-dark(rgba(44, 116, 104, 0.09), rgba(125, 211, 192, 0.11));
+
+  /* Rubric accent (AA in both palettes) */
+  --ink-accent: light-dark(#2c7468, #7dd3c0);
+  --ink-accent-hover: light-dark(#1f5449, #a6e4d6);
+  --ink-accent-subdued: light-dark(#5b6b50, #86a697);
+
+  /* Structural copper (hardware only — never state) */
+  --ink-copper: light-dark(#b87333, #d49872);
+  --ink-copper-soft: light-dark(rgba(184, 115, 51, 0.34), rgba(212, 152, 114, 0.36));
+
+  /* Semantic alert tone for failed tool breadcrumbs / destructive actions (AA in both palettes) */
+  --rr-danger: light-dark(#9e2a2b, #f08a7e);
+  --rr-danger-wash: light-dark(rgba(158, 42, 43, 0.09), rgba(240, 138, 126, 0.14));
+
+  /* Singular illuminated glow (focus ring & active tab only) */
+  --glow-accent: 0 0 12px light-dark(rgba(44, 116, 104, 0.35), rgba(125, 211, 192, 0.45));
+  --glow-accent-subtle: 0 0 6px light-dark(rgba(44, 116, 104, 0.22), rgba(125, 211, 192, 0.28));
+
+  /* Chart stack tones (patina & library inks) */
+  --chart-cache-read: light-dark(#2c7468, #7dd3c0);
+  --chart-input: light-dark(#b87333, #d49872);
+  --chart-cache-write: light-dark(#6d7d60, #86a697);
+  --chart-output: light-dark(#3b4b54, #b9ab8c);
+
+  /* Legacy alias tokens preserved from v1 tokens.css */
+  --ink-surface: var(--rr-surface);
+  --ink-hairline: var(--rr-hairline);
+  --ink-mono-fill: var(--rr-mono-fill);
 }
 
+:root:has(> head > meta[name="color-scheme"][content="light"]),
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]),
+:root[data-theme="dark"],
 .dark {
-  --ink-surface: #163847;
-  --ink-hairline: rgba(232, 217, 184, 0.16);
-  --ink-mono-fill: #1a3a48;
-  /* Cyan stays as the dark rubric — it was already in the verdigris
-     family, which is the whole reason the verdigris choice in light
-     "links the themes": same accent DNA, just adapted to the field. */
-  --ink-accent: #7dd3c0;
-  --ink-accent-subdued: #6b8a7c;
-  /* Polished copper for the cool field — brighter and slightly warmer
-     than the light-theme copper so it still reads as a structural
-     metal against the deep teal canvas rather than getting absorbed
-     into the surrounding muted teals. */
-  --ink-copper: #d49872;
-  --ink-copper-soft: rgba(212, 152, 114, 0.34);
-  --glow-accent: 0 0 14px rgba(125, 211, 192, 0.45);
-  --glow-accent-subtle: 0 0 7px rgba(125, 211, 192, 0.28);
+  color-scheme: dark;
 }
