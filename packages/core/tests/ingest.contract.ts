@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { getUsageAnalytics } from "../src/analytics.js";
 import { migrate } from "../src/db/migrate.js";
 import type { SqlDb } from "../src/db/types.js";
 import {
@@ -572,4 +573,47 @@ export function runIngestContract(createDb: () => SqlDb): void {
       }),
     "DELTA_TOO_LARGE",
   );
+
+  // Team usage breakdowns: per-member spend (org shelves attribute usage to the member who
+  // uploaded it) and per-project spend, both summing to the month's overview.
+  const teamDb = createDb();
+  migrate(teamDb);
+  const usageDelta = (conv: string, project: string, id: string, output: number) => ({
+    conv_id: conv,
+    harness: "claude",
+    project,
+    usage: [
+      {
+        id,
+        ts: "2026-11-20T10:00:00.000Z",
+        model: "opus-4.6",
+        input_uncached: 1000,
+        cache_read: 0,
+        cache_write: 0,
+        output,
+        reasoning: 0,
+        cost_usd: output / 1000,
+      },
+    ],
+  });
+  ingestTranscriptDelta(teamDb, usageDelta("t-1", "billing", "a1", 500), { memberId: "alice" });
+  ingestTranscriptDelta(teamDb, usageDelta("t-2", "web", "a2", 1500), { memberId: "alice" });
+  ingestTranscriptDelta(teamDb, usageDelta("t-3", "billing", "b1", 3000), { memberId: "bob" });
+  const team = getUsageAnalytics(teamDb, { month: "2026-11" });
+  expect(team.breakdowns.members.map((m) => [m.key, m.total_tokens])).toEqual([
+    ["bob", 4000],
+    ["alice", 4000],
+  ]);
+  expect(team.breakdowns.members[0]!.cost_usd).toBeCloseTo(3, 6);
+  expect(team.breakdowns.members[1]!.cost_usd).toBeCloseTo(2, 6);
+  expect(team.breakdowns.projects.map((p) => [p.key, p.total_tokens])).toEqual([
+    ["billing", 5500],
+    ["web", 2500],
+  ]);
+  const projectCost = team.breakdowns.projects.reduce((s, p) => s + p.cost_usd, 0);
+  expect(projectCost).toBeCloseTo(team.overview.cost_usd, 6);
+  // Filtering by member narrows the project breakdown to that member's projects.
+  const aliceOnly = getUsageAnalytics(teamDb, { month: "2026-11", member_id: "alice" });
+  expect(aliceOnly.breakdowns.members.map((m) => m.key)).toEqual(["alice"]);
+  expect(aliceOnly.breakdowns.projects.map((p) => p.key)).toEqual(["web", "billing"]);
 }

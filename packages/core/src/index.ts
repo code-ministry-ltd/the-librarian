@@ -13,6 +13,7 @@ export {
   readPricingOverrides,
   writePricingOverrides,
   type DailySparklinePoint,
+  type DimensionBreakdownItem,
   type McpAnalyticsFilter,
   type McpAnalyticsResult,
   type McpCallerBreakdownItem,

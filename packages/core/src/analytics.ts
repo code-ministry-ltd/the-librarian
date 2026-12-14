@@ -44,6 +44,11 @@ export interface PlatformBreakdownItem extends TokenBucketSummary {
   models: ModelBreakdownItem[];
 }
 
+/** Spend for one member (org shelves) or one project; `key` is the member id or project. */
+export interface DimensionBreakdownItem extends TokenBucketSummary {
+  key: string;
+}
+
 export interface DailySparklinePoint {
   day: string;
   calls: number;
@@ -90,6 +95,11 @@ export interface UsageAnalyticsResult {
   monthly_trend: MonthlyTrendPoint[];
   daily_sparkline: DailySparklinePoint[];
   platforms: PlatformBreakdownItem[];
+  /** Per-member spend (only rows with a member id, i.e. org shelves) and per-project spend. */
+  breakdowns: {
+    members: DimensionBreakdownItem[];
+    projects: DimensionBreakdownItem[];
+  };
   top_sessions: TopSessionUsageItem[];
   facets: {
     months: string[];
@@ -105,6 +115,8 @@ interface DailyAggRow extends SqlRow {
   month: string;
   harness: string;
   model: string;
+  member_id: string;
+  project: string;
   has_exact: number;
   call_count: number;
   input_uncached: number;
@@ -414,7 +426,7 @@ export function getUsageAnalytics(
   // 1. Selected month's daily rows from `usage_daily`, partitioned by whether
   //    exact provider cost is present so exact rows never suppress estimated rows.
   const monthRows = db.queryReadOnly<DailyAggRow>(
-    `SELECT day, month, harness, model,
+    `SELECT day, month, harness, model, member_id, project,
             CASE WHEN cost_usd_exact > 0 THEN 1 ELSE 0 END AS has_exact,
             SUM(call_count) AS call_count,
             SUM(input_uncached) AS input_uncached,
@@ -425,7 +437,7 @@ export function getUsageAnalytics(
             SUM(cost_usd_exact) AS cost_usd_exact
      FROM usage_daily
      WHERE month = ? ${dimSql}
-     GROUP BY day, month, harness, model, has_exact
+     GROUP BY day, month, harness, model, member_id, project, has_exact
      ORDER BY day ASC`,
     [targetMonth, ...dimParams],
   ).rows;
@@ -441,9 +453,22 @@ export function getUsageAnalytics(
     }
   >();
 
+  const memberMap = new Map<string, TokenBucketSummary>();
+  const projectMap = new Map<string, TokenBucketSummary>();
+  const addTo = (map: Map<string, TokenBucketSummary>, key: string, c: ComputedRowContribution) => {
+    let bucket = map.get(key);
+    if (!bucket) {
+      bucket = emptyBucket();
+      map.set(key, bucket);
+    }
+    applyContribution(bucket, c);
+  };
+
   for (const row of monthRows) {
     const contrib = computeRowContribution(row, row.model, priceCache, overrides);
     applyContribution(overviewBase, contrib);
+    if (row.member_id) addTo(memberMap, row.member_id, contrib);
+    addTo(projectMap, row.project ?? "", contrib);
 
     let dayEntry = dayMap.get(row.day);
     if (!dayEntry) {
@@ -517,6 +542,12 @@ export function getUsageAnalytics(
       return { harness: h, ...p.summary, models };
     })
     .sort((a, b) => b.cost_usd - a.cost_usd || b.total_tokens - a.total_tokens);
+
+  const byCost = (map: Map<string, TokenBucketSummary>): DimensionBreakdownItem[] =>
+    Array.from(map.entries())
+      .map(([key, summary]) => ({ key, ...summary }))
+      .sort((a, b) => b.cost_usd - a.cost_usd || b.total_tokens - a.total_tokens);
+  const breakdowns = { members: byCost(memberMap), projects: byCost(projectMap) };
 
   // 2. 12-month trend from `usage_daily` (also partitioned by `has_exact`).
   const startMonth = previousMonthsWindow(targetMonth, 12);
@@ -654,6 +685,7 @@ export function getUsageAnalytics(
     monthly_trend: monthlyTrend,
     daily_sparkline: Array.from(dayMap.values()),
     platforms,
+    breakdowns,
     top_sessions: topSessions,
     facets: {
       months,

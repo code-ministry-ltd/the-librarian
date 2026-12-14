@@ -1,11 +1,12 @@
 // Usage & Spend Dashboard — backed by pre-aggregated `usage_daily`:
 // Month picker, 12-month trend, daily stacked sparkline, platform (harness) breakdown
 // with click-to-drill-down per model, cache hit rate + USD savings, project/machine/member
-// filters, top sessions clickable into L2, and full editable model pricing table.
+// filters, spend by member (org shelves) and by project, top sessions clickable into L2, and
+// full editable model pricing table.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
-import type { ModelPrice } from "@the-librarian/core";
+import type { DimensionBreakdownItem, ModelPrice } from "@the-librarian/core";
 import { DailyStackedChart, MonthlyTrendChart } from "../components/Charts.js";
 import { EmptyState } from "../components/EmptyState.js";
 import type { LibrarianApiClient } from "../lib/api.js";
@@ -16,9 +17,74 @@ interface UsageViewProps {
   api: LibrarianApiClient;
   theme: ColorScheme;
   onOpenSession: (sessionId: string) => void;
+  /** Display name for a member id (Cloud org shelves pass member emails). */
+  memberLabel?: ((memberId: string) => string) | undefined;
 }
 
-export function UsageView({ api, theme, onOpenSession }: UsageViewProps) {
+function BreakdownTable({
+  title,
+  dimension,
+  rows,
+  label,
+  onSelect,
+}: {
+  title: string;
+  dimension: string;
+  rows: readonly DimensionBreakdownItem[];
+  label: (key: string) => string;
+  onSelect: (key: string) => void;
+}) {
+  return (
+    <section className="rr-section" aria-label={title}>
+      <div className="rr-section-head">
+        <h2 style={{ fontSize: "1.05rem" }}>{title}</h2>
+      </div>
+      <div className="rr-table-wrap">
+        <table className="rr-table">
+          <thead>
+            <tr>
+              <th>{dimension}</th>
+              <th className="rr-num">Calls</th>
+              <th className="rr-num">Tokens</th>
+              <th className="rr-num">Cache Hit %</th>
+              <th className="rr-num">Cost</th>
+              <th className="rr-num">Saved</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key || "(none)"}>
+                <td>
+                  {r.key ? (
+                    <button
+                      type="button"
+                      className="rr-btn rr-btn-ghost rr-btn-sm rr-mono"
+                      style={{ padding: 0, textAlign: "left" }}
+                      title={`Filter by this ${dimension.toLowerCase()}`}
+                      onClick={() => onSelect(r.key)}
+                    >
+                      {label(r.key)}
+                    </button>
+                  ) : (
+                    <span className="rr-muted">(none or private)</span>
+                  )}
+                </td>
+                <td className="rr-num">{r.calls.toLocaleString("en-US")}</td>
+                <td className="rr-num">{formatTokens(r.total_tokens)}</td>
+                <td className="rr-num">{formatPercent(r.cache_hit_rate)}</td>
+                <td className="rr-num">{formatUsd(r.cost_usd)}</td>
+                <td className="rr-num">{formatUsd(r.cache_savings_usd)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+export function UsageView({ api, theme, onOpenSession, memberLabel }: UsageViewProps) {
+  const labelForMember = memberLabel ?? ((id: string) => id);
   const qc = useQueryClient();
 
   const [month, setMonth] = useState("");
@@ -178,7 +244,7 @@ export function UsageView({ api, theme, onOpenSession }: UsageViewProps) {
               <option value="">All members</option>
               {(data?.facets.members ?? []).map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {labelForMember(m)}
                 </option>
               ))}
             </select>
@@ -474,6 +540,26 @@ export function UsageView({ api, theme, onOpenSession }: UsageViewProps) {
               </table>
             </div>
           </section>
+
+          {data.breakdowns.members.length > 0 ? (
+            <BreakdownTable
+              title={`Spend by Member (${data.month})`}
+              dimension="Member"
+              rows={data.breakdowns.members}
+              label={labelForMember}
+              onSelect={setMemberId}
+            />
+          ) : null}
+
+          {data.breakdowns.projects.length > 1 ? (
+            <BreakdownTable
+              title={`Spend by Project (${data.month})`}
+              dimension="Project"
+              rows={data.breakdowns.projects}
+              label={(p) => p}
+              onSelect={setProject}
+            />
+          ) : null}
 
           {data.top_sessions.length > 0 ? (
             <section className="rr-section">

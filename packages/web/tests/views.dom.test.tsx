@@ -336,7 +336,23 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
   });
 
   it("supports Cloud extension tabs, custom renderAuthGate, mode=cloud panel hiding, and non-401 error state", async () => {
-    const { api, adminToken } = await bootSeededServer();
+    const { api: realApi, adminToken } = await bootSeededServer();
+    // Org shelves attribute usage to members; the self-hosted seed has none, so decorate the
+    // real analytics answer with one member to exercise the Spend by Member table + labels.
+    const api = {
+      ...realApi,
+      getUsageAnalytics: async (params?: Parameters<typeof realApi.getUsageAnalytics>[0]) => {
+        const r = await realApi.getUsageAnalytics(params);
+        return {
+          ...r,
+          facets: { ...r.facets, members: ["usr_alice"] },
+          breakdowns: {
+            ...r.breakdowns,
+            members: [{ key: "usr_alice", ...r.overview }],
+          },
+        };
+      },
+    };
 
     // Render with custom Cloud auth gate & extension tab.
     render(
@@ -344,6 +360,7 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
         apiClient={api}
         mode="cloud"
         brandBadge="Cloud"
+        memberLabel={(id) => (id === "usr_alice" ? "alice@example.test" : id)}
         renderAuthGate={({ onAuthenticated }) => (
           <button
             type="button"
@@ -372,6 +389,16 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     const billingTab = await screen.findByRole("button", { name: /billing & plan/i });
     fireEvent.click(billingTab);
     expect(screen.getByText("Cloud Billing Slot Content")).toBeTruthy();
+
+    // Usage & Spend shows spend per member under the member's display label.
+    fireEvent.click(screen.getByRole("button", { name: /usage & spend/i }));
+    expect(await screen.findByText(/spend by member/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "alice@example.test" }));
+    await waitFor(() =>
+      expect((screen.getByRole("combobox", { name: /member/i }) as HTMLSelectElement).value).toBe(
+        "usr_alice",
+      ),
+    );
 
     // Note: server returns mode: "self-hosted" in /api/auth/me; verify non-401 500 error shows Retry screen (not LoginGate).
     cleanup();
