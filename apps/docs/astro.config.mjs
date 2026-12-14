@@ -62,7 +62,11 @@ export default defineConfig({
       sidebar: [
         {
           label: "Start here (v2)",
-          items: [{ slug: "start-here/what-is-the-librarian" }, { slug: "start-here/install" }],
+          items: [
+            { slug: "start-here/what-is-the-librarian" },
+            { slug: "start-here/install" },
+            { slug: "guides/dashboard" },
+          ],
         },
         {
           label: "Reference (v2)",

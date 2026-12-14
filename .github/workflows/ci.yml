@@ -55,7 +55,7 @@ jobs:
         run: pnpm check:docs
 
   docs:
-    name: Docs site (build, links & accessibility)
+    name: Docs site & Web UI smoke (Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -83,12 +83,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-docs-${{ runner.os }}-${{ hashFiles('apps/docs/package.json', 'pnpm-lock.yaml') }}
+          key: playwright-docs-${{ runner.os }}-${{ hashFiles('apps/docs/package.json', 'packages/web/package.json', 'pnpm-lock.yaml') }}
           restore-keys: |
             playwright-docs-${{ runner.os }}-
 
       - name: Install Playwright browser
         run: pnpm --filter @librarian/docs test:a11y:install
 
-      - name: Accessibility check (axe / WCAG 2.1 AA)
+      - name: Accessibility check (docs site — axe / WCAG 2.1 AA)
         run: pnpm --filter @librarian/docs test:a11y
+
+      - name: Web dashboard thin primary-flow smoke & WCAG 2.1 AA (light + dark)
+        run: pnpm test:e2e

@@ -3,6 +3,7 @@
 .DS_Store
 node_modules
 data
+tasks
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
@@ -10,9 +11,14 @@ npm-debug.log
 
 # Build outputs (regenerated inside the image)
 packages/*/dist
-apps/*/.next
+packages/*/dist-app
 apps/*/dist
 **/*.tsbuildinfo
+
+# Non-server workspace directories
+apps/docs/src
+apps/docs/tests
+integrations
 
 # Editor / IDE
 .vscode
@@ -28,4 +34,4 @@ apps/*/dist
 coverage
 playwright-report
 test-results
-apps/dashboard/test-results
+packages/web/test-results

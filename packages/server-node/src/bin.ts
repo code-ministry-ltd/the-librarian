@@ -6,6 +6,7 @@
 import os from "node:os";
 import path from "node:path";
 import { startLibrarianServer } from "./server.js";
+import { resolveStaticDir } from "./static.js";
 
 function defaultDataDir(): string {
   const xdg = process.env.XDG_DATA_HOME;
@@ -22,7 +23,7 @@ async function main(): Promise<void> {
   const parsedPort = rawPort ? Number(rawPort) : 8787;
   const port =
     Number.isInteger(parsedPort) && parsedPort >= 0 && parsedPort <= 65535 ? parsedPort : 8787;
-  const staticDir = process.env.LIBRARIAN_STATIC_DIR?.trim() || null;
+  const staticDir = resolveStaticDir(process.env);
 
   const running = await startLibrarianServer({
     dataDir,

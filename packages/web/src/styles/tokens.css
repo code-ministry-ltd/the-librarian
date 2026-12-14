@@ -18,7 +18,7 @@
   --rr-body: light-dark(#f5f1e8, #0e2a36);
   --rr-surface: light-dark(#faf7f0, #163847);
   --rr-ink: light-dark(#1a1612, #e8d9b8);
-  --rr-ink-muted: light-dark(#52493f, #b9ab8c);
+  --rr-ink-muted: light-dark(#52493f, #c7ba9c);
   --rr-hairline: light-dark(rgba(26, 22, 18, 0.14), rgba(232, 217, 184, 0.16));
   --rr-hairline-strong: light-dark(rgba(26, 22, 18, 0.28), rgba(232, 217, 184, 0.32));
   --rr-mono-fill: light-dark(#ede7d8, #1a3a48);
@@ -36,8 +36,8 @@
   --ink-copper-soft: light-dark(rgba(184, 115, 51, 0.34), rgba(212, 152, 114, 0.36));
 
   /* Semantic alert tone for failed tool breadcrumbs / destructive actions (AA in both palettes) */
-  --rr-danger: light-dark(#9e2a2b, #f08a7e);
-  --rr-danger-wash: light-dark(rgba(158, 42, 43, 0.09), rgba(240, 138, 126, 0.14));
+  --rr-danger: light-dark(#9e2a2b, #ffaba1);
+  --rr-danger-wash: light-dark(rgba(158, 42, 43, 0.09), rgba(240, 138, 126, 0.12));
 
   /* Singular illuminated glow (focus ring & active tab only) */
   --glow-accent: 0 0 12px light-dark(rgba(44, 116, 104, 0.35), rgba(125, 211, 192, 0.45));

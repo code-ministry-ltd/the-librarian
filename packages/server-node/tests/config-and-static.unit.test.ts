@@ -6,6 +6,7 @@ import {
   MAX_ACTIVE_PAIRING_CODES,
   openConfigStore,
   PAIRING_CODE_TTL_MS,
+  resolveStaticDir,
   serveStaticAsset,
 } from "../src/index.js";
 
@@ -135,5 +136,41 @@ describe("config.ts & static.ts invariants (Layer 1 unit tests)", () => {
       staticDir,
     );
     expect(missingPng?.status).toBe(404);
+  });
+
+  it("resolves LIBRARIAN_STATIC_DIR overrides, opt-out sentinels, and sibling dist-app auto-discovery", () => {
+    const fakeRepo = makeTempDir("librarian-resolve-static-");
+    const fakeServerDist = path.join(fakeRepo, "packages", "server-node", "dist");
+    const fakeWebDist = path.join(fakeRepo, "packages", "web", "dist-app");
+    fs.mkdirSync(fakeServerDist, { recursive: true });
+    fs.mkdirSync(fakeWebDist, { recursive: true });
+
+    // Without sibling index.html, does not return the empty fakeWebDist directory.
+    expect(resolveStaticDir({}, fakeServerDist)).not.toBe(fakeWebDist);
+
+    // With index.html in sibling packages/web/dist-app, auto-discovers it ahead of node_modules.
+    fs.writeFileSync(path.join(fakeWebDist, "index.html"), "<!doctype html>ok");
+    expect(resolveStaticDir({}, fakeServerDist)).toBe(fakeWebDist);
+
+    // Explicit env path wins; "none" / "off" explicitly disable static serving.
+    expect(resolveStaticDir({ LIBRARIAN_STATIC_DIR: "/custom/ui" }, fakeServerDist)).toBe(
+      "/custom/ui",
+    );
+    expect(resolveStaticDir({ LIBRARIAN_STATIC_DIR: "none" }, fakeServerDist)).toBeNull();
+    expect(resolveStaticDir({ LIBRARIAN_STATIC_DIR: "OFF" }, fakeServerDist)).toBeNull();
+
+    // Installed-package resolution via `node_modules/@the-librarian/web` (using real package.json exports).
+    const realWebPkg = JSON.parse(
+      fs.readFileSync(path.resolve(import.meta.dirname, "../../web/package.json"), "utf8"),
+    ) as { name: string; exports?: Record<string, unknown> };
+    const installedApp = makeTempDir("librarian-installed-pkg-");
+    const installedServerDist = path.join(installedApp, "dist");
+    const installedWebDir = path.join(installedApp, "node_modules", "@the-librarian", "web");
+    const installedWebDist = path.join(installedWebDir, "dist-app");
+    fs.mkdirSync(installedServerDist, { recursive: true });
+    fs.mkdirSync(installedWebDist, { recursive: true });
+    fs.writeFileSync(path.join(installedWebDir, "package.json"), JSON.stringify(realWebPkg));
+    fs.writeFileSync(path.join(installedWebDist, "index.html"), "<!doctype html>installed");
+    expect(resolveStaticDir({}, installedServerDist)).toBe(installedWebDist);
   });
 });
