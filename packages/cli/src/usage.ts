@@ -1,0 +1,133 @@
+// Canonical CLI usage text (consumed by `scripts/docs-gen.mjs`) and zero-dep arg parser.
+
+export const CLI_VERSION = "2.0.0-alpha.0";
+export const DEFAULT_CLOUD_URL = "https://the-librarian.codeministry.net";
+export const DEFAULT_LOCAL_PORT = 8787;
+export const DEFAULT_LOCAL_HOST = "127.0.0.1";
+
+export function cliUsage(): string {
+  return [
+    `The Librarian CLI v${CLI_VERSION} — Lossless transcript memory & token analytics for AI agents`,
+    "",
+    "Usage:",
+    "  librarian <command> [options]",
+    "",
+    "Commands:",
+    "  install               Set up local Node 24 server, pair a remote self-hosted server, or connect Cloud, and wire detected harnesses",
+    "  update                Refresh local daemon service (or Docker image) and re-wire configured harnesses",
+    "  server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor",
+    "  import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine",
+    "  import-v1 <dir>       Export active Librarian 1.x memories to markdown for optional primer folding and guide v2 transcript import",
+    "  status                Show connected server, daemon state, and wired harnesses",
+    "  doctor                Run end-to-end health, auth, permission, and harness diagnostics",
+    "",
+    "Install options:",
+    "  --local               Install/configure local Node 24 background service (default, zero Docker)",
+    "  --remote <url>        Connect to a remote self-hosted Librarian (e.g. over Tailscale)",
+    "  --pair-code <code>    Exchange an 8-char pairing code from a remote Librarian (with --remote)",
+    "  --token <token>       Explicit bearer token (alternative to --pair-code)",
+    "  --cloud               Connect to The Librarian Cloud via browser device-login",
+    `  --cloud-url <url>     Override Cloud origin (default ${DEFAULT_CLOUD_URL})`,
+    "  --harnesses <list>    Comma-separated harnesses to wire (default: auto-detect all installed)",
+    "                        Values: claude,codex,opencode,pi,hermes,antigravity,aeven,deepseek-harness",
+    "  --data-dir <path>     Self-hosted server data directory (default ~/.local/share/the-librarian)",
+    `  --host <host>         Bind host for local server (default ${DEFAULT_LOCAL_HOST})`,
+    `  --port <port>         Bind port for local server (default ${DEFAULT_LOCAL_PORT})`,
+    "  --machine <label>     Override machine label (default: hostname)",
+    "  --docker              Use Docker Compose instead of native Node 24 systemd/launchd service",
+    "  --no-service          Skip systemd/launchd service installation (write config & wire harnesses only)",
+    "  --dry-run             Preview planned changes without writing files or starting services",
+    "",
+    "Server subcommands:",
+    "  librarian server up [--foreground] [--docker] [--host <h>] [--port <p>] [--data-dir <dir>]",
+    "  librarian server down [--docker] [--data-dir <dir>]",
+    "  librarian server status [--data-dir <dir>]",
+    "  librarian server logs [--docker] [--lines <n>] [--data-dir <dir>]",
+    "  librarian server doctor [--data-dir <dir>]",
+    "",
+    "Import options:",
+    "  --harness <list>      Comma-separated harnesses to import (default: all 8)",
+    "  --since <YYYY-MM-DD>  Only import sessions with activity on or after this UTC date",
+    "  --direct              Write directly into local SQLite under --data-dir instead of POST /transcript",
+    "  --data-dir <path>     Local server data directory (with --direct)",
+    "  --dry-run             Scan and report counts without uploading or writing",
+    "",
+    "Import-v1 options:",
+    "  librarian import-v1 <old-data-dir> [--out <path>] [--include-archived]",
+    "",
+    "Global flags:",
+    "  -h, --help            Show this help text",
+    "  -v, --version         Print CLI version",
+    "",
+  ].join("\n");
+}
+
+interface ParsedArgs {
+  readonly positionals: readonly string[];
+  readonly flags: Readonly<Record<string, string | boolean>>;
+}
+
+const VALUE_FLAGS = new Set([
+  "remote",
+  "pair-code",
+  "token",
+  "cloud-url",
+  "harnesses",
+  "harness",
+  "data-dir",
+  "host",
+  "port",
+  "machine",
+  "since",
+  "out",
+  "lines",
+]);
+
+export function parseArgs(argv: readonly string[]): ParsedArgs {
+  const positionals: string[] = [];
+  const flags: Record<string, string | boolean> = {};
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg === "-h" || arg === "--help") {
+      flags.help = true;
+      continue;
+    }
+    if (arg === "-v" || arg === "--version") {
+      flags.version = true;
+      continue;
+    }
+    if (arg.startsWith("--")) {
+      const eqIdx = arg.indexOf("=");
+      if (eqIdx > 2) {
+        const key = arg.slice(2, eqIdx);
+        flags[key] = arg.slice(eqIdx + 1);
+        continue;
+      }
+      const key = arg.slice(2);
+      if (VALUE_FLAGS.has(key) && i + 1 < argv.length && !argv[i + 1]!.startsWith("--")) {
+        flags[key] = argv[i + 1]!;
+        i += 1;
+      } else {
+        flags[key] = true;
+      }
+      continue;
+    }
+    positionals.push(arg);
+  }
+
+  return { positionals, flags };
+}
+
+export function stringFlag(flags: ParsedArgs["flags"], key: string): string | undefined {
+  const v = flags[key];
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+export function boolFlag(flags: ParsedArgs["flags"], key: string): boolean {
+  return flags[key] === true;
+}

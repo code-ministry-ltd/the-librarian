@@ -1,0 +1,23 @@
+---
+title: Aeven (Cordis)
+description: Connect Aeven to The Librarian 2.0 via @the-librarian/cordis-plugin (native Streamable HTTP MCP, primer injection, and in-process capture).
+---
+
+Aeven connects to The Librarian 2.0 via the `@the-librarian/cordis-plugin` bundle (`cordis.avn.patch.yml`), which mounts `@aeven/mcp-client` for the 4 read-only v2 search tools alongside in-process `session/event` capture, `/continue`, and `/toggle-private`.
+
+## Setup
+
+1. Run the CLI installer and source the generated environment file:
+
+```sh
+npx @the-librarian/cli install --harnesses aeven
+source ~/.config/the-librarian/env.sh
+```
+
+2. Add `@the-librarian/cordis-plugin` to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
+
+## Backfill existing Aeven sessions
+
+```sh
+librarian import --harness aeven
+```
