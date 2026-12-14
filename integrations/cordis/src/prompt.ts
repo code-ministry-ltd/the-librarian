@@ -5,7 +5,11 @@
 // Setting `interpolate: false` guarantees `{{...}}` sequences in the primer or
 // user Global AGENTS.md addendum are rendered literally, never template-expanded.
 
-import { DEFAULT_PRIMER_FALLBACK } from "./capture-helpers.mjs";
+import {
+  DEFAULT_PRIMER_FALLBACK,
+  privateModeBanner,
+  probeShelfPolicy,
+} from "./capture-helpers.mjs";
 import type { RuntimeConfig } from "./config.js";
 import { fetchPrimer, probeHealthz, type HealthzStatus } from "./http.js";
 import type { CordisSystemPromptService } from "./types.js";
@@ -47,8 +51,26 @@ export async function buildPromptState(
     return { health: emptyHealth, text: "" };
   }
 
-  const health = await probeHealthz(runtime.origin, runtime.timeoutMs, fetchImpl);
-  const sections: string[] = [buildAwarenessBanner(runtime, health)];
+  const [healthz, policy] = await Promise.all([
+    probeHealthz(runtime.origin, runtime.timeoutMs, fetchImpl),
+    // The authenticated shelf policy is per account (an org member gets their org's policy);
+    // `/healthz` is anonymous and cannot know it.
+    probeShelfPolicy(
+      { LIBRARIAN_MCP_URL: `${runtime.origin}/mcp`, LIBRARIAN_AGENT_TOKEN: runtime.token },
+      fetchImpl,
+    ),
+  ]);
+  const health: HealthzStatus = {
+    ...healthz,
+    allowPrivateMode: policy.reachable ? policy.allowPrivateMode : healthz.allowPrivateMode,
+  };
+  const sections: string[] = [
+    buildAwarenessBanner(runtime, health),
+    privateModeBanner({
+      allowPrivateMode: health.allowPrivateMode,
+      orgName: policy.orgName,
+    }),
+  ];
 
   if (runtime.injectPrimer) {
     const fetchedPrimer = health.reachable

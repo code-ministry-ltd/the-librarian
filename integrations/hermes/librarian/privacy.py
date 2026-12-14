@@ -19,6 +19,27 @@ from typing import Any
 PRIVATE_ON = "[librarian:private=on]"
 PRIVATE_OFF = "[librarian:private=off]"
 
+#: What the user is told when an org shelf's admin has disabled private mode
+#: (kept identical to ``PRIVATE_MODE_REFUSAL`` in the JS capture helpers).
+PRIVATE_MODE_REFUSAL = (
+    "Sorry, your organisation owner has not allowed private mode for this shelf. "
+    "This session will continue to be logged."
+)
+
+
+def private_mode_banner(allow_private_mode: bool, org_name: str | None = None) -> str:
+    """Session-context banner shown only when org policy disables private mode."""
+    if allow_private_mode:
+        return ""
+    org = f" ({org_name})" if org_name else ""
+    return (
+        f"Librarian: private mode is disabled by your organisation{org}. Every turn of this "
+        "session is logged to the organisation's shelf.\n"
+        "If the user runs /toggle-private or asks to go private or off the record, do not emit "
+        f'the private-mode marker. Reply exactly: "{PRIVATE_MODE_REFUSAL}"'
+    )
+
+
 MAX_TOOL_ARGS_CHARS = 1024
 MAX_TOOL_FAILURE_DETAIL_CHARS = 2048
 MAX_TOOL_SUCCESS_DETAIL_CHARS = 450

@@ -246,6 +246,15 @@ export function createLibrarianApp(
     await next();
   });
 
+  // Shelf capture policy for harness hooks (`/toggle-private`). Self-hosted shelves are always
+  // personal; Librarian Cloud answers this route itself for org shelves.
+  app.get("/shelf/policy", (c) =>
+    c.json({
+      shelf: { kind: "personal", name: null },
+      allow_private_mode: c.get("auth").allowPrivateMode !== false,
+    }),
+  );
+
   // Session-start Primer (default primer + <=2 KB Global AGENTS.md addendum).
   app.get("/primer.md", (c) => {
     return c.text(readPrimer(deps.db), 200, {

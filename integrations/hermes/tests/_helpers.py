@@ -25,12 +25,14 @@ class FakeClient:
         primer_fail: bool = False,
         allow_private_mode: bool = True,
         healthz_reachable: bool = True,
+        org_name: str | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.primer_fetches = 0
         self.primer_fail = primer_fail
         self.allow_private_mode = allow_private_mode
         self.healthz_reachable = healthz_reachable
+        self.org_name = org_name
         self.posted: list[dict[str, object]] = []
         self._responses = responses or {}
         self._fail = fail or set()
@@ -48,10 +50,11 @@ class FakeClient:
             raise LibrarianClientError("network", "primer could not reach the Librarian")
         return self._primer
 
-    def probe_healthz(self) -> dict[str, bool]:
+    def fetch_shelf_policy(self) -> dict[str, object]:
         return {
             "reachable": self.healthz_reachable,
             "allow_private_mode": self.allow_private_mode,
+            "org_name": self.org_name,
         }
 
     def post_transcript(self, payload: dict[str, object]) -> dict[str, object]:

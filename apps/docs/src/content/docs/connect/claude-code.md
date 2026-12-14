@@ -24,7 +24,7 @@ To enable automatic `Stop` transcript & token-usage capture, install the Claude 
 
 ## Privacy & opt-out
 
-- Run `/toggle-private` (or include `[librarian:private=on]`) to strip all prose, tool calls, project names, and real session IDs client-side before upload. Anonymous token counts continue unless an organisation admin sets `allow_private_mode: false`.
+- Run `/toggle-private` (or include `[librarian:private=on]`) to strip all prose, tool calls, project names, and real session IDs client-side before upload. Anonymous token counts continue. On an organisation shelf whose admin has disabled private mode, `/toggle-private` is refused and everything is captured; see [Private mode](/guides/private-mode/).
 - Add a `.librarianignore` file to any repository (or `~/.config/the-librarian/ignore`) to opt it out completely.
 - Set `LIBRARIAN_AUTO_SAVE=false` to pause capture on a machine.
 

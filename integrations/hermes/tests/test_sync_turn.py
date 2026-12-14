@@ -27,9 +27,10 @@ def _make_recording_provider(
     def transport(
         method: str, url: str, body: bytes | None, headers: dict[str, str], timeout_s: float
     ) -> tuple[int, bytes]:
-        if url.endswith("/healthz"):
+        if url.endswith("/shelf/policy"):
+            assert headers.get("Authorization") == f"Bearer {TOKEN}"
             return 200, json.dumps(
-                {"status": "ok", "allow_private_mode": allow_private_mode}
+                {"shelf": {"kind": "org", "name": "Acme"}, "allow_private_mode": allow_private_mode}
             ).encode("utf-8")
         if url.endswith("/transcript"):
             payload = json.loads(body.decode("utf-8")) if body else {}

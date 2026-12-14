@@ -13,7 +13,12 @@ import {
   postDelta,
   PRIVATE_OFF,
   PRIVATE_ON,
-  probeHealthz,
+  PRIVATE_MODE_REFUSAL,
+  privateModeBanner,
+  probeShelfPolicy,
+  readServerPolicy,
+  refreshShelfPolicy,
+  withPolicyBanner,
   redactSecrets,
   resolveAllowPrivateMode,
   sanitizeArgs,
@@ -254,7 +259,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     expect(compRes.publicTurns[0].text).toContain("audited enterprise prompt");
   });
 
-  it("enforces Bearer-header-only + redirect:error on postDelta, fail-soft fetchPrimer, probeHealthz, and resolveAllowPrivateMode", async () => {
+  it("enforces Bearer-header-only + redirect:error on postDelta, fail-soft fetchPrimer, probeShelfPolicy, and resolveAllowPrivateMode", async () => {
     const fakeTok = ["lib", "bearer", "unitcheck12345"].join("_");
     const calls = [];
     const mockFetch = async (url, init) => {
@@ -262,10 +267,11 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       if (String(url).endsWith("/primer.md")) {
         return new Response("Custom operator primer\n", { status: 200 });
       }
-      if (String(url).endsWith("/healthz")) {
-        return new Response(JSON.stringify({ ok: true, allow_private_mode: false }), {
-          status: 200,
-        });
+      if (String(url).endsWith("/shelf/policy")) {
+        return new Response(
+          JSON.stringify({ shelf: { kind: "org", name: "Acme" }, allow_private_mode: false }),
+          { status: 200 },
+        );
       }
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     };
@@ -297,18 +303,82 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       }),
     ).toBe(DEFAULT_PRIMER_FALLBACK);
 
-    expect(await probeHealthz(env, mockFetch)).toEqual({
+    expect(await probeShelfPolicy(env, mockFetch)).toEqual({
       reachable: true,
       allowPrivateMode: false,
+      orgName: "Acme",
     });
+    const policyCall = calls.find((c) => String(c.url).endsWith("/shelf/policy"));
+    expect(policyCall.init.headers.authorization).toBe(`Bearer ${fakeTok}`);
+    expect(policyCall.init.redirect).toBe("error");
+    const unknown = { reachable: false, allowPrivateMode: true, orgName: null };
     expect(
-      await probeHealthz(env, async () => {
+      await probeShelfPolicy(env, async () => {
         throw new Error("timeout");
       }),
-    ).toEqual({ reachable: false, allowPrivateMode: true });
+    ).toEqual(unknown);
+    expect(await probeShelfPolicy(env, async () => new Response("{}", { status: 404 }))).toEqual(
+      unknown,
+    );
+    expect(await probeShelfPolicy({ LIBRARIAN_MCP_URL: env.LIBRARIAN_MCP_URL }, mockFetch)).toEqual(
+      unknown,
+    );
 
     expect(resolveAllowPrivateMode({}, true)).toBe(true);
     expect(resolveAllowPrivateMode({}, false)).toBe(false);
     expect(resolveAllowPrivateMode({ LIBRARIAN_ALLOW_PRIVATE_MODE: "false" }, true)).toBe(false);
+  });
+
+  it("caches the shelf policy, keeps the last known policy when unreachable, and banners only when disabled", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "lib-policy-"));
+    try {
+      const env = {
+        LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
+        LIBRARIAN_AGENT_TOKEN: ["lib", "policy", "unitcheck12345"].join("_"),
+      };
+      const strict = async () =>
+        new Response(
+          JSON.stringify({ shelf: { kind: "org", name: "Acme" }, allow_private_mode: false }),
+          { status: 200 },
+        );
+      expect(await refreshShelfPolicy(env, dataDir, strict)).toEqual({
+        allowPrivateMode: false,
+        orgName: "Acme",
+      });
+      expect(readServerPolicy(dataDir)).toEqual({ allowPrivateMode: false, orgName: "Acme" });
+      // Offline: the cached org policy stands (no silent fallback to "private allowed").
+      const offline = async () => {
+        throw new Error("ECONNREFUSED");
+      };
+      expect((await refreshShelfPolicy(env, dataDir, offline)).allowPrivateMode).toBe(false);
+      // Local kill-switch override always wins.
+      const relaxed = async () =>
+        new Response(
+          JSON.stringify({ shelf: { kind: "personal", name: null }, allow_private_mode: true }),
+          {
+            status: 200,
+          },
+        );
+      expect(
+        (
+          await refreshShelfPolicy(
+            { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
+            dataDir,
+            relaxed,
+          )
+        ).allowPrivateMode,
+      ).toBe(false);
+
+      expect(privateModeBanner({ allowPrivateMode: true })).toBe("");
+      const banner = privateModeBanner({ allowPrivateMode: false, orgName: "Acme" });
+      expect(banner).toContain("disabled by your organisation (Acme)");
+      expect(banner).toContain(PRIVATE_MODE_REFUSAL);
+      expect(withPolicyBanner("Primer\n", { allowPrivateMode: true })).toBe("Primer");
+      expect(withPolicyBanner("Primer", { allowPrivateMode: false })).toBe(
+        `Primer\n\n${privateModeBanner({ allowPrivateMode: false })}`,
+      );
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });

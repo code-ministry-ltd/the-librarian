@@ -37,6 +37,34 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
     expect(primerCall?.auth).toBe(`Bearer ${token}`);
   });
 
+  it("reads the authenticated shelf policy and adds the org private-mode banner when disabled", async () => {
+    const calls: Array<{ url: string; auth: string | null }> = [];
+    const fetchMock: typeof fetch = vi.fn(async (input, init) => {
+      const u = String(input);
+      calls.push({ url: u, auth: new Headers(init?.headers).get("authorization") });
+      if (u.endsWith("/healthz"))
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (u.endsWith("/shelf/policy")) {
+        return new Response(
+          JSON.stringify({ shelf: { kind: "org", name: "Acme" }, allow_private_mode: false }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const token = ["demo", "policy", "val"].join("-");
+    const runtime = resolveRuntimeConfig(Config({ harness: "aeven", injectPrimer: false }), {
+      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
+      LIBRARIAN_AGENT_TOKEN: token,
+    });
+
+    const state = await buildPromptState(runtime, fetchMock);
+    expect(state.health.allowPrivateMode).toBe(false);
+    expect(state.text).toContain("private mode is disabled by your organisation (Acme)");
+    expect(state.text).toContain("has not allowed private mode");
+    expect(calls.find((c) => c.url.endsWith("/shelf/policy"))?.auth).toBe(`Bearer ${token}`);
+  });
+
   it("omits primer when injectPrimer is false (deepseek-harness default)", async () => {
     const calls: string[] = [];
     const fetchMock: typeof fetch = vi.fn(async (input) => {

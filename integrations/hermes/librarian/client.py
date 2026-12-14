@@ -1,12 +1,13 @@
-"""Minimal HTTP client for The Librarian 2.0 server (MCP tools, primer, capture, healthz).
+"""Minimal HTTP client for The Librarian 2.0 server (MCP tools, primer, capture, shelf policy).
 
 The Librarian's ``/mcp`` is **stateless** JSON-RPC 2.0 over Streamable HTTP:
 no ``initialize`` handshake and no session id are required — a ``tools/call``
 can be POSTed directly with a Bearer token and ``X-Librarian-Harness: hermes``.
 
 The v2 primer lives at ``GET /primer.md`` and authenticates via Bearer token so
-per-user Global ``AGENTS.md`` addenda can be appended. ``GET /healthz`` is
-unauthenticated and never receives credentials.
+per-user Global ``AGENTS.md`` addenda can be appended. ``GET /shelf/policy`` also
+authenticates via Bearer token, so an org member gets their org's
+``allow_private_mode`` policy.
 
 Dependency-light: stdlib ``urllib`` only. The bearer token is sent in the
 ``Authorization`` header only and is NEVER included in URLs, error messages, or
@@ -187,26 +188,32 @@ class LibrarianClient:
         except UnicodeDecodeError as err:
             raise LibrarianClientError("malformed", "primer was not valid UTF-8") from err
 
-    def probe_healthz(self) -> dict[str, bool]:
-        """Probe unauthenticated ``GET /healthz`` for reachability and org
-        ``allow_private_mode`` policy. Never sends credentials and never raises."""
-        default = {"reachable": False, "allow_private_mode": True}
+    def fetch_shelf_policy(self) -> dict[str, object]:
+        """Read this account's shelf policy from the authenticated ``GET /shelf/policy``
+        (the server resolves the shelf from the token, so an org member gets their org's
+        ``allow_private_mode``). Never raises; ``reachable: False`` means "unknown"."""
+        default: dict[str, object] = {
+            "reachable": False,
+            "allow_private_mode": True,
+            "org_name": None,
+        }
         try:
-            url = urllib.parse.urljoin(self._endpoint, "/healthz")
-            status, raw = self._send("healthz", "GET", url, None, {"Accept": "application/json"})
+            url = urllib.parse.urljoin(self._endpoint, "/shelf/policy")
+            headers = {"Accept": "application/json", "Authorization": f"Bearer {self._token}"}
+            status, raw = self._send("shelf policy", "GET", url, None, headers)
             if status != 200:
                 return default
             parsed = json.loads(raw)
         except (LibrarianClientError, ValueError):
             return default
         if not isinstance(parsed, dict):
-            return {"reachable": True, "allow_private_mode": True}
-        allow = parsed.get("allow_private_mode")
-        if not isinstance(allow, bool):
-            allow = parsed.get("allowPrivateMode")
+            return default
+        shelf = parsed.get("shelf")
+        name = shelf.get("name") if isinstance(shelf, dict) else None
         return {
             "reachable": True,
-            "allow_private_mode": allow if isinstance(allow, bool) else True,
+            "allow_private_mode": parsed.get("allow_private_mode") is not False,
+            "org_name": name if isinstance(name, str) and name else None,
         }
 
     def _send(

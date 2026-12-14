@@ -6,6 +6,7 @@
 // compositions without a command registry load cleanly without error.
 
 import { randomUUID } from "node:crypto";
+import { PRIVATE_MODE_REFUSAL } from "./capture-helpers.mjs";
 import { PRIVATE_OFF_MARKER, PRIVATE_ON_MARKER, type PrivateModeRegistry } from "./private-mode.js";
 import type { CordisCommandRuntime, CordisUserMessage } from "./types.js";
 
@@ -23,9 +24,6 @@ const TOGGLE_ON_TEXT =
   "reach the Librarian server's request logs. Remain in this state until explicitly toggled off.";
 
 const TOGGLE_OFF_TEXT = `Private mode is OFF. ${PRIVATE_OFF_MARKER} — normal automatic transcript capture resumed forward-only.`;
-
-const PRIVATE_DISABLED_TEXT =
-  "Private mode is disabled by organization policy; automatic transcript capture remains active.";
 
 function createUserFollowup(text: string): CordisUserMessage {
   return Object.freeze({
@@ -78,7 +76,7 @@ export function registerCommands(
       description: "Toggle in-conversation Librarian private mode (client-side stripping)",
       handler: ({ agent }) => {
         if (!isPrivateModeAllowed()) {
-          return { kind: "error", text: PRIVATE_DISABLED_TEXT };
+          return { kind: "error", text: PRIVATE_MODE_REFUSAL };
         }
         const active = privateMode.toggle(agent.session.id);
         const text = active ? TOGGLE_ON_TEXT : TOGGLE_OFF_TEXT;

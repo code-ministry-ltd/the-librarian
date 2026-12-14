@@ -38,11 +38,17 @@ export declare function deriveServerUrl(
   pathname: string,
 ): string | null;
 export declare function safeSegment(sessionId: string): string;
-export declare function readServerPolicy(dataDir: string): { allowPrivateMode: boolean };
-export declare function writeServerPolicy(
-  dataDir: string,
-  policy: { allowPrivateMode: boolean },
-): void;
+export interface ServerPolicy {
+  allowPrivateMode: boolean;
+  orgName?: string | null;
+}
+export declare const PRIVATE_MODE_REFUSAL: string;
+export declare function readServerPolicy(dataDir: string): {
+  allowPrivateMode: boolean;
+  orgName: string | null;
+};
+export declare function writeServerPolicy(dataDir: string, policy: ServerPolicy): void;
+export declare function privateModeBanner(policy: ServerPolicy | null | undefined): string;
 export declare function pruneOldCursors(
   dataDir: string,
   maxAgeMs?: number,
@@ -170,12 +176,21 @@ export declare function fetchPrimer(
   fetchImpl?: typeof fetch,
 ): Promise<string>;
 
-export declare function probeHealthz(
+export declare function probeShelfPolicy(
   env: Readonly<Record<string, string | undefined>> | undefined,
   fetchImpl?: typeof fetch,
-): Promise<{ reachable: boolean; allowPrivateMode: boolean }>;
+): Promise<{ reachable: boolean; allowPrivateMode: boolean; orgName: string | null }>;
 
 export declare function resolveAllowPrivateMode(
   env: Readonly<Record<string, string | undefined>> | undefined,
   cachedServerAllow?: boolean,
 ): boolean;
+export declare function refreshShelfPolicy(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  dataDir: string,
+  fetchImpl?: typeof fetch,
+): Promise<{ allowPrivateMode: boolean; orgName: string | null }>;
+export declare function withPolicyBanner(
+  text: string | null | undefined,
+  policy: ServerPolicy | null | undefined,
+): string;
