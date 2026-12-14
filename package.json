@@ -19,8 +19,10 @@
     "typecheck": "pnpm --filter './packages/*' run build && pnpm -r run typecheck && tsc --noEmit",
     "knip": "knip",
     "test": "pnpm --filter './packages/*' run build && pnpm -r run test:vitest && vitest run",
+    "test:e2e": "pnpm --filter @the-librarian/core build && pnpm --filter @the-librarian/server-node build && pnpm --filter @the-librarian/web build && pnpm --filter @the-librarian/web test:e2e",
     "test:hermes": "cd integrations/hermes && ruff check . && ruff format --check . && python3 -m py_compile librarian/*.py tests/*.py && pytest",
     "docs:gen": "node --no-warnings scripts/docs-gen.mjs",
+    "docs:screenshots": "node --no-warnings scripts/docs-screenshots.mjs",
     "check:docs": "node --no-warnings scripts/check-docs.mjs",
     "review:prompts": "node --no-warnings scripts/review-prompts.mjs"
   },

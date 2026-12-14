@@ -15,7 +15,8 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
-    "./styles.css": "./src/styles/reading-room.css"
+    "./styles.css": "./src/styles/reading-room.css",
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -28,11 +29,15 @@
     "build": "tsc -p tsconfig.json && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test:vitest": "vitest run",
+    "test:e2e": "playwright test",
     "test": "pnpm run build && pnpm run test:vitest"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@playwright/test": "^1.62.1",
     "@testing-library/react": "^16.3.3",
     "@the-librarian/server-node": "workspace:*",
+    "@types/node": "^24.10.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",

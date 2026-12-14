@@ -7,6 +7,7 @@ const ROUTES = [
   "/",
   "/start-here/what-is-the-librarian/",
   "/start-here/install/",
+  "/guides/dashboard/",
   "/reference/mcp-verbs/",
   "/reference/cli/",
   "/reference/primer/",

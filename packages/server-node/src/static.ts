@@ -2,7 +2,46 @@
 // Enforces strict lexical + symlink-resolved containment and SPA `index.html` fallback.
 
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
+
+function hasIndexHtml(dir: string): boolean {
+  try {
+    return fs.statSync(path.join(dir, "index.html")).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolve the static web UI directory for `librarian-server`:
+ * 1. Explicit `LIBRARIAN_STATIC_DIR` (`"none"` / `"off"` disables static UI serving).
+ * 2. Monorepo sibling `../../web/dist-app` relative to `baseDir`.
+ * 3. Installed `@the-librarian/web/dist-app` resolved via Node module resolution.
+ */
+export function resolveStaticDir(
+  env: Readonly<Record<string, string | undefined>>,
+  baseDir: string = import.meta.dirname,
+): string | null {
+  const explicit = env.LIBRARIAN_STATIC_DIR?.trim();
+  if (explicit) {
+    if (/^(none|off|false)$/i.test(explicit)) return null;
+    return explicit;
+  }
+
+  const siblingDist = path.resolve(baseDir, "../../web/dist-app");
+  if (hasIndexHtml(siblingDist)) return siblingDist;
+
+  try {
+    const req = createRequire(path.join(baseDir, "package.json"));
+    const webPkg = req.resolve("@the-librarian/web/package.json", { paths: [baseDir] });
+    const pkgDist = path.join(path.dirname(webPkg), "dist-app");
+    if (hasIndexHtml(pkgDist)) return pkgDist;
+  } catch {
+    // `@the-librarian/web` not installed alongside server-node; run API-only.
+  }
+  return null;
+}
 
 const MIME_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
