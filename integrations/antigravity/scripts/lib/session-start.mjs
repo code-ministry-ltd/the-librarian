@@ -1,7 +1,7 @@
 // Antigravity `SessionStart` pure orchestrator (testable without CLI side effects).
 
 import { resolveDataDir } from "./capture.mjs";
-import { fetchPrimer, probeHealthz, writeServerPolicy } from "./capture-helpers.mjs";
+import { fetchPrimer, refreshShelfPolicy, withPolicyBanner } from "./capture-helpers.mjs";
 
 export function isSubagentHook(hook) {
   return Boolean(
@@ -22,14 +22,11 @@ export async function runSessionStart(hook, env, deps = {}) {
   try {
     if (isSubagentHook(hook)) return "{}";
     const fetchImpl = deps.fetch ?? globalThis.fetch;
-    const [primer, health] = await Promise.all([
+    const [primer, policy] = await Promise.all([
       fetchPrimer(env, fetchImpl),
-      probeHealthz(env, fetchImpl),
+      refreshShelfPolicy(env, resolveDataDir(env), fetchImpl),
     ]);
-    if (health.reachable) {
-      writeServerPolicy(resolveDataDir(env), { allowPrivateMode: health.allowPrivateMode });
-    }
-    return formatInjectSteps(primer);
+    return formatInjectSteps(withPolicyBanner(primer, policy));
   } catch {
     return "{}";
   }

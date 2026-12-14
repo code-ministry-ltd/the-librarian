@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
-import { COMMAND_SPECS } from "../extensions/librarian/commands.js";
+import { PRIVATE_MODE_REFUSAL } from "../extensions/librarian/capture-helpers.mjs";
+import { COMMAND_SPECS, registerCommands } from "../extensions/librarian/commands.js";
 import librarian from "../extensions/librarian/index.js";
 
 describe("Pi librarian extension entrypoint (v2)", () => {
@@ -82,5 +83,24 @@ describe("Pi librarian extension entrypoint (v2)", () => {
     expect(COMMAND_SPECS.map((c) => c.name)).toEqual(["continue", "toggle-private"]);
     expect(COMMAND_SPECS[0].prompt).toContain("list_sessions");
     expect(COMMAND_SPECS[0].prompt).toContain('mode": "resume"');
+  });
+
+  it("refuses /toggle-private with the org message (and sends no marker prompt) when the shelf disallows private mode", async () => {
+    const sent: string[] = [];
+    const run = async (allowed: boolean) => {
+      const mock = makeMockPi();
+      (mock.pi as unknown as { sendUserMessage: (m: string) => void }).sendUserMessage = (m) =>
+        sent.push(m);
+      registerCommands(mock.pi, async () => allowed);
+      await mock.commandHandlers.get("toggle-private")!("", {
+        ui: { notify: (msg) => mock.notifications.push(msg) },
+      });
+      return mock.notifications;
+    };
+
+    expect(await run(false)).toEqual([PRIVATE_MODE_REFUSAL]);
+    expect(sent).toEqual([]);
+    expect(await run(true)).toEqual([]);
+    expect(sent[0]).toContain("[librarian:private=on|off]");
   });
 });

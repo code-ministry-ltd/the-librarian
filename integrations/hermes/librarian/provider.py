@@ -10,7 +10,8 @@ Invariants:
   ``packages/core/src/mcp-server.ts`` (pinned by ``tests/test_schemas.py``).
   Zero agent write tools.
 - **Primer only — zero unsolicited journal injection**: ``system_prompt_block()``
-  returns ``GET /primer.md`` (fetched once per session with Bearer auth), verbatim.
+  returns ``GET /primer.md`` (fetched once per session with Bearer auth), verbatim,
+  plus a one-paragraph banner only when the org admin has disabled private mode.
 - **Privacy beats convenience**: private mode strips prose, tool calls, project
   names, and real session IDs client-side before upload, shipping only anonymous
   SHA-256 ``priv:<32hex>`` token usage (unless org admin disables private mode via
@@ -510,6 +511,7 @@ class LibrarianProvider(_Base):
         self._session_id: str | None = None
         self._hermes_home: str | None = None
         self._server_allow_private_mode: bool | None = None
+        self._org_name: str | None = None
 
     @property
     def name(self) -> str:
@@ -630,20 +632,21 @@ class LibrarianProvider(_Base):
         self._session_id = None
         self._hermes_home = None
         self._server_allow_private_mode = None
+        self._org_name = None
 
     def system_prompt_block(self) -> str:
-        """Return ONLY ``GET /primer.md`` verbatim (zero unsolicited journal injection)."""
+        """Return ``GET /primer.md`` verbatim (zero unsolicited journal injection), plus the
+        private-mode banner only when the account's org admin has disabled private mode."""
         if self._client is None:
             return ""
-        if self._primer is not None:
-            return self._primer
-        try:
-            primer = self._client.fetch_primer()
-        except LibrarianClientError as err:
-            self._log("warn", f"librarian: primer fetch failed: {err}")
-            return ""
-        self._primer = primer
-        return primer
+        if self._primer is None:
+            try:
+                self._primer = self._client.fetch_primer()
+            except LibrarianClientError as err:
+                self._log("warn", f"librarian: primer fetch failed: {err}")
+                return ""
+        banner = _privacy.private_mode_banner(self._allow_private_mode(), self._org_name)
+        return f"{self._primer.rstrip()}\n\n{banner}" if banner else self._primer
 
     def _auto_save_enabled(self) -> bool:
         if self._config is not None and not self._config.auto_save:
@@ -651,19 +654,28 @@ class LibrarianProvider(_Base):
         val = _read_secret("LIBRARIAN_AUTO_SAVE", self._env) or ""
         return val.strip().lower() != _AUTO_SAVE_OFF
 
+    def _load_shelf_policy(self) -> None:
+        """Read the account's shelf policy once per session (fail-soft)."""
+        if self._server_allow_private_mode is not None or self._client is None:
+            return
+        fetch = getattr(self._client, "fetch_shelf_policy", None)
+        if not callable(fetch):
+            return
+        try:
+            info = fetch()
+        except Exception as err:  # noqa: BLE001 - fail-soft
+            self._log("warn", f"librarian: shelf policy fetch failed (fail-soft): {err}")
+            return
+        if isinstance(info, dict) and info.get("reachable"):
+            self._server_allow_private_mode = info.get("allow_private_mode") is not False
+            org = info.get("org_name")
+            self._org_name = org if isinstance(org, str) and org else None
+
     def _allow_private_mode(self) -> bool:
         env_flag = (_read_secret("LIBRARIAN_ALLOW_PRIVATE_MODE", self._env) or "").strip().lower()
         if env_flag == "false":
             return False
-        if self._server_allow_private_mode is None and self._client is not None:
-            probe = getattr(self._client, "probe_healthz", None)
-            if callable(probe):
-                try:
-                    info = probe()
-                    if isinstance(info, dict) and info.get("reachable"):
-                        self._server_allow_private_mode = bool(info.get("allow_private_mode", True))
-                except Exception as err:  # noqa: BLE001 - fail-soft
-                    self._log("warn", f"librarian: healthz probe failed (fail-soft): {err}")
+        self._load_shelf_policy()
         if self._server_allow_private_mode is False:
             return False
         return True

@@ -1,4 +1,4 @@
-"""Tests for the v2 Hermes HTTP client (MCP tools, Bearer primer, healthz, security guards)."""
+"""Tests for the v2 Hermes HTTP client (MCP tools, Bearer primer, shelf policy, security guards)."""
 
 from __future__ import annotations
 
@@ -126,25 +126,31 @@ def test_call_tool_maps_timeout_http_rpc_and_malformed_json_errors() -> None:
     assert no_text.value.kind == "malformed"
 
 
-def test_probe_healthz_sends_no_auth_header_and_reads_allow_private_mode() -> None:
+def test_fetch_shelf_policy_sends_bearer_and_reads_org_policy() -> None:
     seen: list[dict[str, Any]] = []
 
     def transport(
         method: str, url: str, body: bytes | None, headers: dict[str, str], timeout_s: float
     ) -> tuple[int, bytes]:
         seen.append({"url": url, "headers": headers})
-        return 200, json.dumps({"status": "ok", "allow_private_mode": False}).encode("utf-8")
+        payload = {"shelf": {"kind": "org", "name": "Acme"}, "allow_private_mode": False}
+        return 200, json.dumps(payload).encode("utf-8")
 
     client = LibrarianClient(ENDPOINT, TOKEN, transport=transport)
-    info = client.probe_healthz()
-    assert info == {"reachable": True, "allow_private_mode": False}
-    assert seen[0]["url"] == "https://librarian.example.com/healthz"
-    assert "Authorization" not in seen[0]["headers"]
+    info = client.fetch_shelf_policy()
+    assert info == {"reachable": True, "allow_private_mode": False, "org_name": "Acme"}
+    assert seen[0]["url"] == "https://librarian.example.com/shelf/policy"
+    assert seen[0]["headers"]["Authorization"] == f"Bearer {TOKEN}"
 
 
-def test_probe_healthz_fails_soft_on_network_error() -> None:
-    client = LibrarianClient(ENDPOINT, TOKEN, transport=server_down_transport)
-    assert client.probe_healthz() == {"reachable": False, "allow_private_mode": True}
+def test_fetch_shelf_policy_fails_soft_on_network_error_and_404() -> None:
+    unknown = {"reachable": False, "allow_private_mode": True, "org_name": None}
+    assert (
+        LibrarianClient(ENDPOINT, TOKEN, transport=server_down_transport).fetch_shelf_policy()
+        == unknown
+    )
+    not_found = LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (404, b"{}"))
+    assert not_found.fetch_shelf_policy() == unknown
 
 
 def test_errors_strip_query_string_and_never_leak_bearer_token() -> None:

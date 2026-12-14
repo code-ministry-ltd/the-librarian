@@ -112,6 +112,7 @@ describe("Cordis v2 slash commands", () => {
 
     const res = await invoke("toggle-private");
     expect(res.kind).toBe("error");
+    expect(res.text).toContain("your organisation owner has not allowed private mode");
     expect(priv.isPrivate("sess-1")).toBe(false);
     expect(injected).toHaveLength(0);
   });

@@ -15,6 +15,10 @@ import path from "node:path";
 export const PRIVATE_ON = "[librarian:private=on]";
 export const PRIVATE_OFF = "[librarian:private=off]";
 
+/** What the user is told when an org shelf's admin has disabled private mode. */
+export const PRIVATE_MODE_REFUSAL =
+  "Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged.";
+
 export const MAX_TOOL_ARGS_CHARS = 1024;
 export const MAX_TOOL_FAILURE_DETAIL_CHARS = 2048;
 export const MAX_TOOL_SUCCESS_DETAIL_CHARS = 450;
@@ -559,9 +563,12 @@ export function readServerPolicy(dataDir) {
   try {
     const raw = fs.readFileSync(path.join(dataDir, "server-policy.json"), "utf8");
     const parsed = JSON.parse(raw);
-    return { allowPrivateMode: parsed.allowPrivateMode !== false };
+    return {
+      allowPrivateMode: parsed.allowPrivateMode !== false,
+      orgName: typeof parsed.orgName === "string" && parsed.orgName ? parsed.orgName : null,
+    };
   } catch {
-    return { allowPrivateMode: true };
+    return { allowPrivateMode: true, orgName: null };
   }
 }
 
@@ -570,14 +577,30 @@ export function writeServerPolicy(dataDir, policy) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     const target = path.join(dataDir, "server-policy.json");
     const tmp = `${target}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ allowPrivateMode: policy.allowPrivateMode !== false }), {
-      encoding: "utf8",
-      mode: 0o600,
-    });
+    const orgName = typeof policy.orgName === "string" && policy.orgName ? policy.orgName : null;
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ allowPrivateMode: policy.allowPrivateMode !== false, orgName }),
+      { encoding: "utf8", mode: 0o600 },
+    );
     fs.renameSync(tmp, target);
   } catch {
     // Fail-soft.
   }
+}
+
+/**
+ * Session-start banner shown only when the shelf's org admin has disabled private mode, so
+ * the agent refuses `/toggle-private` with the exact message instead of emitting the marker.
+ * Returns `""` when private mode is allowed.
+ */
+export function privateModeBanner(policy) {
+  if (!policy || policy.allowPrivateMode !== false) return "";
+  const org = typeof policy.orgName === "string" && policy.orgName ? ` (${policy.orgName})` : "";
+  return [
+    `Librarian: private mode is disabled by your organisation${org}. Every turn of this session is logged to the organisation's shelf.`,
+    `If the user runs /toggle-private or asks to go private or off the record, do not emit the private-mode marker. Reply exactly: "${PRIVATE_MODE_REFUSAL}"`,
+  ].join("\n");
 }
 
 export function pruneOldCursors(dataDir, maxAgeMs = 7 * 24 * 60 * 60 * 1000, keepId = null) {
@@ -853,35 +876,64 @@ export async function fetchPrimer(env, fetchImpl = globalThis.fetch) {
 }
 
 /**
- * Probe `GET /healthz` for reachability and org `allow_private_mode` policy.
- * Always resolves; never throws.
+ * Read this account's shelf policy from the authenticated `GET /shelf/policy` (the server
+ * resolves the shelf from the token, so an org member gets their org's policy).
+ * Always resolves; never throws. `reachable: false` means "keep the last cached policy".
  */
-export async function probeHealthz(env, fetchImpl = globalThis.fetch) {
-  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/healthz");
-  if (!url) return { reachable: false, allowPrivateMode: true };
+export async function probeShelfPolicy(env, fetchImpl = globalThis.fetch) {
+  const unreachable = { reachable: false, allowPrivateMode: true, orgName: null };
+  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/shelf/policy");
+  const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+  if (!url || !token) return unreachable;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2_500);
   try {
-    const headers = {};
-    const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
-    if (token) headers.authorization = `Bearer ${token}`;
     const response = await fetchImpl(url, {
       method: "GET",
-      headers,
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       redirect: "error",
       signal: controller.signal,
     });
-    if (!response.ok) return { reachable: false, allowPrivateMode: true };
-    const data = await response.json().catch(() => ({}));
-    const allowPrivateMode =
-      data && typeof data === "object" && data.allow_private_mode === false ? false : true;
-    return { reachable: true, allowPrivateMode };
+    if (!response.ok) return unreachable;
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data !== "object") return unreachable;
+    const name = data.shelf && typeof data.shelf.name === "string" ? data.shelf.name : null;
+    return {
+      reachable: true,
+      allowPrivateMode: data.allow_private_mode !== false,
+      orgName: name || null,
+    };
   } catch {
-    return { reachable: false, allowPrivateMode: true };
+    return unreachable;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Refresh the cached shelf policy at session start: a fresh answer is cached; when the
+ * server is unreachable the last cached policy stands. Applies the local
+ * `LIBRARIAN_ALLOW_PRIVATE_MODE=false` override. Never throws.
+ */
+export async function refreshShelfPolicy(env, dataDir, fetchImpl = globalThis.fetch) {
+  let policy;
+  const fresh = await probeShelfPolicy(env, fetchImpl);
+  if (fresh.reachable) {
+    writeServerPolicy(dataDir, fresh);
+    policy = { allowPrivateMode: fresh.allowPrivateMode, orgName: fresh.orgName };
+  } else {
+    policy = readServerPolicy(dataDir);
+  }
+  return { ...policy, allowPrivateMode: resolveAllowPrivateMode(env, policy.allowPrivateMode) };
+}
+
+/** Append the private-mode banner (if any) to session-start context. */
+export function withPolicyBanner(text, policy) {
+  const banner = privateModeBanner(policy);
+  const base = typeof text === "string" ? text.trimEnd() : "";
+  if (!banner) return base;
+  return base ? `${base}\n\n${banner}` : banner;
 }
 
 export function resolveAllowPrivateMode(env, cachedServerAllow = true) {

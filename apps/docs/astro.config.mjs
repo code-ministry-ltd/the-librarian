@@ -66,6 +66,7 @@ export default defineConfig({
             { slug: "start-here/what-is-the-librarian" },
             { slug: "start-here/install" },
             { slug: "guides/dashboard" },
+            { slug: "guides/private-mode" },
           ],
         },
         {

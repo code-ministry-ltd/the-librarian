@@ -1,7 +1,7 @@
 // Native Pi slash commands for The Librarian 2.0 (`/toggle-private` + `/continue`).
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { PRIVATE_OFF, PRIVATE_ON } from "./capture-helpers.mjs";
+import { PRIVATE_MODE_REFUSAL, PRIVATE_OFF, PRIVATE_ON } from "./capture-helpers.mjs";
 
 const CONTINUE_PROMPT =
   'Call `list_sessions` with `limit: 10` and `sort: "newest"` (or filter by the user\'s hint), ' +
@@ -37,11 +37,19 @@ export const COMMAND_SPECS = [
   },
 ] as const;
 
-export function registerCommands(pi: ExtensionAPI): void {
+export function registerCommands(
+  pi: ExtensionAPI,
+  isPrivateModeAllowed: () => Promise<boolean> = async () => true,
+): void {
   for (const spec of COMMAND_SPECS) {
     pi.registerCommand(spec.name, {
       description: spec.description,
-      handler: async (args: string, _ctx: ExtensionCommandContext) => {
+      handler: async (args: string, ctx: ExtensionCommandContext) => {
+        if (spec.name === "toggle-private" && !(await isPrivateModeAllowed().catch(() => true))) {
+          // Org policy: never emit the marker; capture continues and the user decides.
+          ctx.ui.notify(PRIVATE_MODE_REFUSAL, "warning");
+          return;
+        }
         const input = args.trim();
         pi.sendUserMessage(input ? `${spec.prompt}\n\nUser input: ${input}` : spec.prompt);
       },

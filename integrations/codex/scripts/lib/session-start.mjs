@@ -1,22 +1,20 @@
 // Codex `SessionStart` primer delivery (v2 — zero unsolicited journal injection).
 
 import { resolveDataDir } from "./capture.mjs";
-import { fetchPrimer, probeHealthz, writeServerPolicy } from "./capture-helpers.mjs";
+import { fetchPrimer, refreshShelfPolicy, withPolicyBanner } from "./capture-helpers.mjs";
 
 export async function runSessionStart(hook, env, deps = {}) {
   try {
     if (hook && hook.agent_id) return null;
     const fetchImpl = deps.fetch ?? globalThis.fetch;
-    const [primer, health] = await Promise.all([
+    const [primer, policy] = await Promise.all([
       fetchPrimer(env, fetchImpl),
-      probeHealthz(env, fetchImpl),
+      refreshShelfPolicy(env, resolveDataDir(env), fetchImpl),
     ]);
-    if (health.reachable) {
-      writeServerPolicy(resolveDataDir(env), { allowPrivateMode: health.allowPrivateMode });
-    }
-    if (!primer) return null;
+    const context = withPolicyBanner(primer, policy);
+    if (!context) return null;
     return JSON.stringify({
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: primer },
+      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context },
     });
   } catch {
     return null;

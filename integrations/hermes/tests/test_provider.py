@@ -32,6 +32,19 @@ def test_system_prompt_block_fails_soft_and_retries_after_transient_error() -> N
     assert client.primer_fetches == 2
 
 
+def test_system_prompt_block_adds_org_banner_only_when_private_mode_disabled() -> None:
+    strict = FakeClient(primer=PRIMER, allow_private_mode=False, org_name="Acme")
+    provider = LibrarianProvider(client=strict, config=LibrarianConfig(ENDPOINT, TOKEN))
+    block = provider.system_prompt_block()
+    assert block.startswith(PRIMER.rstrip())
+    assert "private mode is disabled by your organisation (Acme)" in block
+    assert "has not allowed private mode" in block
+
+    relaxed = FakeClient(primer=PRIMER, allow_private_mode=True)
+    provider2 = LibrarianProvider(client=relaxed, config=LibrarianConfig(ENDPOINT, TOKEN))
+    assert provider2.system_prompt_block() == PRIMER
+
+
 def test_handle_tool_call_proxies_v2_read_only_tools_and_rejects_v1_writes() -> None:
     client = FakeClient(responses={"search_sessions": '{"matches":[]}'})
     provider = LibrarianProvider(client=client, config=LibrarianConfig(ENDPOINT, TOKEN))

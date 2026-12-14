@@ -257,6 +257,27 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   );
   expect(healthPost.status).toBe(401);
 
+  // `GET /shelf/policy` requires auth and reports the caller's private-mode policy.
+  expect((await app.fetch(new Request("http://librarian.local/shelf/policy"))).status).toBe(401);
+  const policyRes = await app.fetch(
+    new Request("http://librarian.local/shelf/policy", { headers: authedHeaders }),
+  );
+  expect(await policyRes.json()).toEqual({
+    shelf: { kind: "personal", name: null },
+    allow_private_mode: true,
+  });
+  const strictApp = createLibrarianApp({
+    db,
+    authenticate: () => ({
+      authenticated: true,
+      memberId: "carol",
+      role: "member",
+      allowPrivateMode: false,
+    }),
+  });
+  const strictPolicy = await strictApp.fetch(new Request("http://librarian.local/shelf/policy"));
+  expect(await strictPolicy.json()).toMatchObject({ allow_private_mode: false });
+
   // `extendApp` mounts custom routes inside the auth middleware.
   expect((await app.fetch(new Request("http://librarian.local/api/ext-ping"))).status).toBe(401);
   const extOk = await app.fetch(
