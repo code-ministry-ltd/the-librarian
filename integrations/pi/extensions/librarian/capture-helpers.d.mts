@@ -41,8 +41,25 @@ export declare function safeSegment(sessionId: string): string;
 export interface ServerPolicy {
   allowPrivateMode: boolean;
   orgName?: string | null;
+  /** Why private mode is off: the shelf's org policy, or a local override. */
+  source?: "org" | "local" | null;
+}
+export interface EffectivePolicy {
+  allowPrivateMode: boolean;
+  orgName: string | null;
+  source: "org" | "local" | null;
 }
 export declare const PRIVATE_MODE_REFUSAL: string;
+export declare const LOCAL_PRIVATE_MODE_REFUSAL: string;
+export declare function privateModeRefusal(policy: ServerPolicy | null | undefined): string;
+export declare function applyLocalPolicy(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  policy: ServerPolicy | null | undefined,
+): EffectivePolicy;
+export declare function defaultDataDir(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  harness: string,
+): string;
 export declare function readServerPolicy(dataDir: string): {
   allowPrivateMode: boolean;
   orgName: string | null;
@@ -189,7 +206,7 @@ export declare function refreshShelfPolicy(
   env: Readonly<Record<string, string | undefined>> | undefined,
   dataDir: string,
   fetchImpl?: typeof fetch,
-): Promise<{ allowPrivateMode: boolean; orgName: string | null }>;
+): Promise<EffectivePolicy>;
 export declare function withPolicyBanner(
   text: string | null | undefined,
   policy: ServerPolicy | null | undefined,

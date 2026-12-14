@@ -247,7 +247,9 @@ export function createLibrarianApp(
   });
 
   // Shelf capture policy for harness hooks (`/toggle-private`). Self-hosted shelves are always
-  // personal; Librarian Cloud answers this route itself for org shelves.
+  // personal. Librarian Cloud's Worker answers `/shelf/policy` before requests reach a shelf
+  // Durable Object (it knows the account's org); `deps.extendApp` routes registered later
+  // cannot override this handler.
   app.get("/shelf/policy", (c) =>
     c.json({
       shelf: { kind: "personal", name: null },

@@ -15,7 +15,6 @@ const MAX_PRIMER_BYTES = 64 * 1024;
 export interface HealthzStatus {
   readonly reachable: boolean;
   readonly captureEnabled: boolean;
-  readonly allowPrivateMode: boolean;
 }
 
 type TranscriptDeltaPayload = V2PublicDeltaPayload | V2PrivateUsageDeltaPayload;
@@ -72,7 +71,7 @@ export async function probeHealthz(
 ): Promise<HealthzStatus> {
   const res = await timedFetch(`${origin}/healthz`, { method: "GET" }, timeoutMs, fetchImpl);
   if (!res || !res.ok) {
-    return { reachable: false, captureEnabled: false, allowPrivateMode: true };
+    return { reachable: false, captureEnabled: false };
   }
   try {
     const body = (await res.json()) as Record<string, unknown>;
@@ -83,15 +82,9 @@ export async function probeHealthz(
         : typeof body.captureEnabled === "boolean"
           ? body.captureEnabled
           : true;
-    const allowPrivateMode =
-      typeof body.allow_private_mode === "boolean"
-        ? body.allow_private_mode
-        : typeof body.allowPrivateMode === "boolean"
-          ? body.allowPrivateMode
-          : true;
-    return { reachable: true, captureEnabled, allowPrivateMode };
+    return { reachable: true, captureEnabled };
   } catch {
-    return { reachable: true, captureEnabled: false, allowPrivateMode: true };
+    return { reachable: true, captureEnabled: false };
   }
 }
 

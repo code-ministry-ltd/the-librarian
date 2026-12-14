@@ -15,7 +15,13 @@ import type { Context } from "@deepseek-ai/cordis";
 import { createCaptureController } from "./capture.js";
 import { registerCommands } from "./commands.js";
 import { Config, resolveRuntimeConfig } from "./config.js";
-import { buildPromptState, registerPromptSection, type PromptState } from "./prompt.js";
+import {
+  buildPromptState,
+  cachedPolicy,
+  cordisDataDir,
+  registerPromptSection,
+  type PromptState,
+} from "./prompt.js";
 import { PrivateModeRegistry } from "./private-mode.js";
 import type {
   CordisCommandRuntime,
@@ -55,14 +61,17 @@ export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
   const privateMode = new PrivateModeRegistry();
   const host = ctx as unknown as CordisDynamicContext;
 
+  const dataDir = cordisDataDir();
   let promptState: PromptState = {
-    health: { reachable: false, captureEnabled: false, allowPrivateMode: true },
+    health: { reachable: false, captureEnabled: false },
+    // Start from the cached shelf policy so an org's ban applies before the refresh resolves.
+    policy: cachedPolicy(runtime, dataDir),
     text: "",
   };
   let disposed = false;
 
   if (runtime.configured) {
-    void buildPromptState(runtime)
+    void buildPromptState(runtime, fetch, dataDir)
       .then((next) => {
         if (!disposed) promptState = next;
       })
@@ -71,8 +80,7 @@ export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
       });
   }
 
-  const isPrivateModeAllowed = (): boolean =>
-    runtime.allowPrivateMode && promptState.health.allowPrivateMode;
+  const isPrivateModeAllowed = (): boolean => promptState.policy.allowPrivateMode;
 
   host.inject(["systemPrompt"], (promptCtx) => {
     const systemPrompt = promptCtx.systemPrompt as CordisSystemPromptService | undefined;
@@ -83,7 +91,7 @@ export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
   host.inject(["commands"], (commandCtx) => {
     const commands = commandCtx.commands as CordisCommandRuntime | undefined;
     if (!commands || typeof commands.register !== "function") return;
-    registerCommands(commands, privateMode, isPrivateModeAllowed);
+    registerCommands(commands, privateMode, () => promptState.policy);
   });
 
   const capture = createCaptureController(runtime, privateMode, isPrivateModeAllowed);

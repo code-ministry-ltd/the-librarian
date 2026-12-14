@@ -644,4 +644,77 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
     expect(agIgnored.sessionsScanned).toBe(0);
     expect(agIgnored.skippedIgnored).toBe(1);
   });
+
+  it("ignores private-mode markers when the shelf's org has disabled private mode (everything is imported)", async () => {
+    const home = makeTempDir("librarian-imp-strict-");
+    const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+    writeClientConfig(
+      {
+        version: 2,
+        mode: "remote",
+        mcpUrl: "https://lib.example.test/mcp",
+        token: ["imp", "strict", "tok"].join("-"),
+        machine: "box",
+        wiredHarnesses: [],
+        updatedAt: "2026-12-14T10:00:00Z",
+      },
+      env,
+    );
+    const repo = path.join(home, "work", "org-app");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    const proj = path.join(home, ".claude", "projects", "org-app");
+    fs.mkdirSync(proj, { recursive: true });
+    fs.writeFileSync(
+      path.join(proj, "44444444-2222-4333-8444-555555555555.jsonl"),
+      [
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: "2026-12-10T09:00:00Z",
+          message: { role: "user", content: "[librarian:private=on] Quarterly numbers draft" },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          cwd: repo,
+          timestamp: "2026-12-10T09:00:05Z",
+          message: {
+            id: "msg_strict",
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [{ type: "text", text: "Drafted the numbers." }],
+            usage: { input_tokens: 10, output_tokens: 5 },
+          },
+        }),
+      ].join("\n") + "\n",
+    );
+
+    const run = async (allow: boolean) => {
+      const bodies: string[] = [];
+      const res = await runImport({
+        env,
+        harnesses: ["claude"],
+        fetchImpl: async (url, init) => {
+          if (String(url).endsWith("/shelf/policy")) {
+            return new Response(
+              JSON.stringify({ shelf: { kind: "org", name: "Acme" }, allow_private_mode: allow }),
+              { status: 200 },
+            );
+          }
+          bodies.push(String(init?.body ?? ""));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+        writeOut: () => {},
+        writeErr: () => {},
+      });
+      expect(res.exitCode).toBe(0);
+      return bodies.join("\n");
+    };
+
+    const strict = await run(false);
+    expect(strict).toContain("Quarterly numbers draft");
+    expect(strict).toContain("Drafted the numbers.");
+    const relaxed = await run(true);
+    expect(relaxed).not.toContain("Quarterly numbers draft");
+    expect(relaxed).not.toContain("Drafted the numbers.");
+  });
 });

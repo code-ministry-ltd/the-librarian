@@ -48,6 +48,7 @@ LogFn = Callable[[str, str], None]
 
 _CONFIG_FILENAME = "config.json"
 _PROVIDER_NAME = "librarian"
+_POLICY_CACHE_FILENAME = "server-policy.json"
 _AUTO_SAVE_OFF = "false"
 _PRUNE_MAX_AGE_S = 7 * 24 * 60 * 60
 
@@ -639,13 +640,16 @@ class LibrarianProvider(_Base):
         private-mode banner only when the account's org admin has disabled private mode."""
         if self._client is None:
             return ""
+        allowed = self._allow_private_mode()
+        source = "org" if self._server_allow_private_mode is False else "local"
+        banner = _privacy.private_mode_banner(allowed, self._org_name, source)
         if self._primer is None:
             try:
                 self._primer = self._client.fetch_primer()
             except LibrarianClientError as err:
                 self._log("warn", f"librarian: primer fetch failed: {err}")
-                return ""
-        banner = _privacy.private_mode_banner(self._allow_private_mode(), self._org_name)
+                # The policy banner still applies (it comes from the cached shelf policy).
+                return banner
         return f"{self._primer.rstrip()}\n\n{banner}" if banner else self._primer
 
     def _auto_save_enabled(self) -> bool:
@@ -654,22 +658,62 @@ class LibrarianProvider(_Base):
         val = _read_secret("LIBRARIAN_AUTO_SAVE", self._env) or ""
         return val.strip().lower() != _AUTO_SAVE_OFF
 
+    def _policy_cache_path(self) -> Path | None:
+        if not self._hermes_home:
+            return None
+        return Path(self._hermes_home) / _PROVIDER_NAME / _POLICY_CACHE_FILENAME
+
+    def _read_cached_policy(self) -> None:
+        path = self._policy_cache_path()
+        if path is None:
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            self._server_allow_private_mode = data.get("allow_private_mode") is not False
+            org = data.get("org_name")
+            self._org_name = org if isinstance(org, str) and org else None
+
+    def _write_cached_policy(self) -> None:
+        path = self._policy_cache_path()
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+            payload = {
+                "allow_private_mode": self._server_allow_private_mode is not False,
+                "org_name": self._org_name,
+            }
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh)
+            os.replace(tmp, path)
+        except OSError:
+            pass  # fail-soft
+
     def _load_shelf_policy(self) -> None:
-        """Read the account's shelf policy once per session (fail-soft)."""
+        """Read the account's shelf policy once per session (fail-soft). A fresh answer is
+        cached under hermes_home; when the server is unreachable the last cached policy
+        stands, so an org member who starts offline cannot turn private mode on."""
         if self._server_allow_private_mode is not None or self._client is None:
             return
         fetch = getattr(self._client, "fetch_shelf_policy", None)
-        if not callable(fetch):
-            return
-        try:
-            info = fetch()
-        except Exception as err:  # noqa: BLE001 - fail-soft
-            self._log("warn", f"librarian: shelf policy fetch failed (fail-soft): {err}")
-            return
+        info: Any = None
+        if callable(fetch):
+            try:
+                info = fetch()
+            except Exception as err:  # noqa: BLE001 - fail-soft
+                self._log("warn", f"librarian: shelf policy fetch failed (fail-soft): {err}")
         if isinstance(info, dict) and info.get("reachable"):
             self._server_allow_private_mode = info.get("allow_private_mode") is not False
             org = info.get("org_name")
             self._org_name = org if isinstance(org, str) and org else None
+            self._write_cached_policy()
+        else:
+            self._read_cached_policy()
 
     def _allow_private_mode(self) -> bool:
         env_flag = (_read_secret("LIBRARIAN_ALLOW_PRIVATE_MODE", self._env) or "").strip().lower()
