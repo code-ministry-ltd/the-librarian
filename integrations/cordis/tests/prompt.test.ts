@@ -1,6 +1,19 @@
-import { describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Config, resolveRuntimeConfig } from "../src/config.js";
-import { buildPromptState, registerPromptSection } from "../src/prompt.js";
+import { buildPromptState, cachedPolicy, registerPromptSection } from "../src/prompt.js";
+
+const tempDirs: string[] = [];
+function tempDataDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cordis-policy-"));
+  tempDirs.push(dir);
+  return dir;
+}
+afterEach(() => {
+  while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
 import type { CordisPromptSection, CordisSystemPromptService } from "../src/types.js";
 
 describe("buildPromptState and registerPromptSection (v2 — zero journal)", () => {
@@ -28,7 +41,7 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
       LIBRARIAN_AGENT_TOKEN: token,
     });
 
-    const state = await buildPromptState(runtime, fetchMock);
+    const state = await buildPromptState(runtime, fetchMock, tempDataDir());
     expect(state.health.reachable).toBe(true);
     expect(state.text).toContain("The Librarian is connected");
     expect(state.text).toContain("Use search_sessions and read_session.");
@@ -58,11 +71,24 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
       LIBRARIAN_AGENT_TOKEN: token,
     });
 
-    const state = await buildPromptState(runtime, fetchMock);
-    expect(state.health.allowPrivateMode).toBe(false);
+    const dataDir = tempDataDir();
+    const state = await buildPromptState(runtime, fetchMock, dataDir);
+    expect(state.policy).toEqual({ allowPrivateMode: false, orgName: "Acme", source: "org" });
     expect(state.text).toContain("private mode is disabled by your organisation (Acme)");
     expect(state.text).toContain("has not allowed private mode");
     expect(calls.find((c) => c.url.endsWith("/shelf/policy"))?.auth).toBe(`Bearer ${token}`);
+
+    // Startup and offline: the cached org policy is used synchronously and still refuses.
+    expect(cachedPolicy(runtime, dataDir).allowPrivateMode).toBe(false);
+    const offline = await buildPromptState(
+      runtime,
+      vi.fn(async () => {
+        throw new Error("ECONNREFUSED");
+      }),
+      dataDir,
+    );
+    expect(offline.policy.allowPrivateMode).toBe(false);
+    expect(offline.text).toContain("has not allowed private mode");
   });
 
   it("omits primer when injectPrimer is false (deepseek-harness default)", async () => {
@@ -81,7 +107,7 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
       },
     );
 
-    const state = await buildPromptState(runtime, fetchMock);
+    const state = await buildPromptState(runtime, fetchMock, tempDataDir());
     expect(calls.some((u) => u.endsWith("/primer.md"))).toBe(false);
     expect(calls.some((u) => u.includes("journal"))).toBe(false);
     expect(state.text).toContain("The Librarian is connected");
@@ -97,7 +123,7 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
       LIBRARIAN_AGENT_TOKEN: ["demo", "prompt", "val"].join("-"),
     });
 
-    const state = await buildPromptState(runtime, fetchMock);
+    const state = await buildPromptState(runtime, fetchMock, tempDataDir());
     expect(state.health.reachable).toBe(false);
     expect(state.text).toContain("unreachable");
     expect(state.text).toContain("list_sessions");

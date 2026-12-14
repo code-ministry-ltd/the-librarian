@@ -47,8 +47,9 @@ def register_commands(ctx: Any) -> None:
     def toggle_private(_raw_args: str = "") -> str:
         return (
             "Toggle in-conversation private mode. If the session context says private mode is "
-            "disabled by your organisation, do not emit any marker; reply exactly: "
-            f'"{PRIVATE_MODE_REFUSAL}" Otherwise scan for the most recent '
+            "disabled (by your organisation or on this machine), do not emit any marker; reply "
+            "exactly with the refusal given there (for an organisation shelf: "
+            f'"{PRIVATE_MODE_REFUSAL}"). Otherwise scan for the most recent '
             "`[librarian:private=on|off]` marker and emit the inverse. If ON: emit "
             f"`{_TOGGLE_OFF}`. If OFF or no marker: emit `{_TOGGLE_ON}`."
         )

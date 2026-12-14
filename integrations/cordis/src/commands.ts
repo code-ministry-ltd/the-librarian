@@ -6,7 +6,7 @@
 // compositions without a command registry load cleanly without error.
 
 import { randomUUID } from "node:crypto";
-import { PRIVATE_MODE_REFUSAL } from "./capture-helpers.mjs";
+import { privateModeRefusal, type ServerPolicy } from "./capture-helpers.mjs";
 import { PRIVATE_OFF_MARKER, PRIVATE_ON_MARKER, type PrivateModeRegistry } from "./private-mode.js";
 import type { CordisCommandRuntime, CordisUserMessage } from "./types.js";
 
@@ -51,7 +51,7 @@ function createPluginNotice(text: string, summary: string): CordisUserMessage {
 export function registerCommands(
   commands: CordisCommandRuntime,
   privateMode: PrivateModeRegistry,
-  isPrivateModeAllowed: () => boolean = () => true,
+  getPolicy: () => ServerPolicy = () => ({ allowPrivateMode: true }),
 ): () => void {
   const disposers: Array<() => void> = [];
 
@@ -75,8 +75,9 @@ export function registerCommands(
       name: "toggle-private",
       description: "Toggle in-conversation Librarian private mode (client-side stripping)",
       handler: ({ agent }) => {
-        if (!isPrivateModeAllowed()) {
-          return { kind: "error", text: PRIVATE_MODE_REFUSAL };
+        const policy = getPolicy();
+        if (!policy.allowPrivateMode) {
+          return { kind: "error", text: privateModeRefusal(policy) };
         }
         const active = privateMode.toggle(agent.session.id);
         const text = active ? TOGGLE_ON_TEXT : TOGGLE_OFF_TEXT;

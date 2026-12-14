@@ -24,14 +24,14 @@ class FakeClient:
         primer: str = PRIMER,
         primer_fail: bool = False,
         allow_private_mode: bool = True,
-        healthz_reachable: bool = True,
+        policy_reachable: bool = True,
         org_name: str | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.primer_fetches = 0
         self.primer_fail = primer_fail
         self.allow_private_mode = allow_private_mode
-        self.healthz_reachable = healthz_reachable
+        self.policy_reachable = policy_reachable
         self.org_name = org_name
         self.posted: list[dict[str, object]] = []
         self._responses = responses or {}
@@ -52,7 +52,7 @@ class FakeClient:
 
     def fetch_shelf_policy(self) -> dict[str, object]:
         return {
-            "reachable": self.healthz_reachable,
+            "reachable": self.policy_reachable,
             "allow_private_mode": self.allow_private_mode,
             "org_name": self.org_name,
         }

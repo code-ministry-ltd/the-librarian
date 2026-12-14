@@ -13,7 +13,9 @@ import {
   postDelta,
   PRIVATE_OFF,
   PRIVATE_ON,
+  LOCAL_PRIVATE_MODE_REFUSAL,
   PRIVATE_MODE_REFUSAL,
+  privateModeRefusal,
   privateModeBanner,
   probeShelfPolicy,
   readServerPolicy,
@@ -344,6 +346,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       expect(await refreshShelfPolicy(env, dataDir, strict)).toEqual({
         allowPrivateMode: false,
         orgName: "Acme",
+        source: "org",
       });
       expect(readServerPolicy(dataDir)).toEqual({ allowPrivateMode: false, orgName: "Acme" });
       // Offline: the cached org policy stands (no silent fallback to "private allowed").
@@ -351,23 +354,23 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
         throw new Error("ECONNREFUSED");
       };
       expect((await refreshShelfPolicy(env, dataDir, offline)).allowPrivateMode).toBe(false);
-      // Local kill-switch override always wins.
+      // Local kill-switch override always wins, and is reported as local (not the org's doing).
+      const relaxedDir = fs.mkdtempSync(path.join(os.tmpdir(), "lib-policy-"));
       const relaxed = async () =>
         new Response(
           JSON.stringify({ shelf: { kind: "personal", name: null }, allow_private_mode: true }),
-          {
-            status: 200,
-          },
+          { status: 200 },
         );
-      expect(
-        (
-          await refreshShelfPolicy(
-            { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
-            dataDir,
-            relaxed,
-          )
-        ).allowPrivateMode,
-      ).toBe(false);
+      const local = await refreshShelfPolicy(
+        { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
+        relaxedDir,
+        relaxed,
+      );
+      fs.rmSync(relaxedDir, { recursive: true, force: true });
+      expect(local).toEqual({ allowPrivateMode: false, orgName: null, source: "local" });
+      expect(privateModeRefusal(local)).toBe(LOCAL_PRIVATE_MODE_REFUSAL);
+      expect(privateModeBanner(local)).toContain("disabled on this machine");
+      expect(privateModeBanner(local)).not.toContain("organisation");
 
       expect(privateModeBanner({ allowPrivateMode: true })).toBe("");
       const banner = privateModeBanner({ allowPrivateMode: false, orgName: "Acme" });

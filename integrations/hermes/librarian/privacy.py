@@ -27,16 +27,39 @@ PRIVATE_MODE_REFUSAL = (
 )
 
 
-def private_mode_banner(allow_private_mode: bool, org_name: str | None = None) -> str:
-    """Session-context banner shown only when org policy disables private mode."""
+#: What the user is told when private mode is disabled only on this machine
+#: (kept identical to ``LOCAL_PRIVATE_MODE_REFUSAL`` in the JS capture helpers).
+LOCAL_PRIVATE_MODE_REFUSAL = (
+    "Private mode is disabled on this machine (LIBRARIAN_ALLOW_PRIVATE_MODE=false). "
+    "This session will continue to be logged."
+)
+
+
+def private_mode_refusal(source: str | None) -> str:
+    """The refusal matching why private mode is off (``"org"`` or ``"local"``)."""
+    return LOCAL_PRIVATE_MODE_REFUSAL if source == "local" else PRIVATE_MODE_REFUSAL
+
+
+def private_mode_banner(
+    allow_private_mode: bool, org_name: str | None = None, source: str | None = "org"
+) -> str:
+    """Session-context banner shown only when private mode is disabled (org policy or local)."""
     if allow_private_mode:
         return ""
+    refusal = (
+        "If the user runs /toggle-private or asks to go private or off the record, do not emit "
+        f'the private-mode marker. Reply exactly: "{private_mode_refusal(source)}"'
+    )
+    if source == "local":
+        return (
+            "Librarian: private mode is disabled on this machine "
+            "(`LIBRARIAN_ALLOW_PRIVATE_MODE=false`). Every turn of this session is logged.\n"
+            + refusal
+        )
     org = f" ({org_name})" if org_name else ""
     return (
         f"Librarian: private mode is disabled by your organisation{org}. Every turn of this "
-        "session is logged to the organisation's shelf.\n"
-        "If the user runs /toggle-private or asks to go private or off the record, do not emit "
-        f'the private-mode marker. Reply exactly: "{PRIVATE_MODE_REFUSAL}"'
+        "session is logged to the organisation's shelf.\n" + refusal
     )
 
 

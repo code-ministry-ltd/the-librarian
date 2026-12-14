@@ -45,6 +45,47 @@ def test_system_prompt_block_adds_org_banner_only_when_private_mode_disabled() -
     assert provider2.system_prompt_block() == PRIMER
 
 
+def test_shelf_policy_is_cached_and_still_refuses_offline_even_without_a_primer(
+    tmp_path: Path,
+) -> None:
+    strict = FakeClient(primer=PRIMER, allow_private_mode=False, org_name="Acme")
+    first = LibrarianProvider(client=strict, config=LibrarianConfig(ENDPOINT, TOKEN))
+    first.initialize("s1", hermes_home=str(tmp_path))
+    assert "has not allowed private mode" in first.system_prompt_block()
+    assert (tmp_path / "librarian" / "server-policy.json").is_file()
+
+    # Next session starts offline: no policy answer and no primer. The cached org policy
+    # still applies, and the banner is returned on its own.
+    offline = FakeClient(primer_fail=True, policy_reachable=False)
+    second = LibrarianProvider(client=offline, config=LibrarianConfig(ENDPOINT, TOKEN))
+    second.initialize("s2", hermes_home=str(tmp_path))
+    block = second.system_prompt_block()
+    assert block.startswith("Librarian: private mode is disabled by your organisation (Acme)")
+    assert second._allow_private_mode() is False
+
+
+def test_local_override_banner_does_not_blame_the_organisation() -> None:
+    client = FakeClient(primer=PRIMER, allow_private_mode=True)
+    provider = LibrarianProvider(
+        client=client,
+        config=LibrarianConfig(ENDPOINT, TOKEN),
+        env={"LIBRARIAN_ALLOW_PRIVATE_MODE": "false"},
+    )
+    block = provider.system_prompt_block()
+    assert "disabled on this machine" in block
+    assert "organisation" not in block
+
+
+def test_refusal_strings_match_the_js_capture_helpers() -> None:
+    from librarian.privacy import LOCAL_PRIVATE_MODE_REFUSAL, PRIVATE_MODE_REFUSAL
+
+    js = (Path(__file__).resolve().parents[2] / "_shared" / "capture-helpers.mjs").read_text(
+        encoding="utf-8"
+    )
+    assert f'"{PRIVATE_MODE_REFUSAL}"' in js
+    assert f'"{LOCAL_PRIVATE_MODE_REFUSAL}"' in js
+
+
 def test_handle_tool_call_proxies_v2_read_only_tools_and_rejects_v1_writes() -> None:
     client = FakeClient(responses={"search_sessions": '{"matches":[]}'})
     provider = LibrarianProvider(client=client, config=LibrarianConfig(ENDPOINT, TOKEN))

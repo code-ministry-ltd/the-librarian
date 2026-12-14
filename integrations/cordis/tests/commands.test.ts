@@ -108,12 +108,24 @@ describe("Cordis v2 slash commands", () => {
   it("/toggle-private refuses when organization policy disables private mode", async () => {
     const { runtime, injected, invoke } = makeHarness();
     const priv = new PrivateModeRegistry();
-    registerCommands(runtime, priv, () => false);
+    registerCommands(runtime, priv, () => ({ allowPrivateMode: false, source: "org" }));
 
     const res = await invoke("toggle-private");
     expect(res.kind).toBe("error");
     expect(res.text).toContain("your organisation owner has not allowed private mode");
     expect(priv.isPrivate("sess-1")).toBe(false);
     expect(injected).toHaveLength(0);
+  });
+
+  it("/toggle-private names the local override (not the org) when only this machine disables it", async () => {
+    const { runtime, invoke } = makeHarness();
+    registerCommands(runtime, new PrivateModeRegistry(), () => ({
+      allowPrivateMode: false,
+      source: "local",
+    }));
+    const res = await invoke("toggle-private");
+    expect(res.kind).toBe("error");
+    expect(res.text).toContain("disabled on this machine");
+    expect(res.text).not.toContain("organisation");
   });
 });

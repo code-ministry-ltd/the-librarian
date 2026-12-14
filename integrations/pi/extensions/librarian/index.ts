@@ -12,7 +12,12 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCaptureHook, resolveDataDir } from "./capture.js";
-import { readServerPolicy, refreshShelfPolicy, withPolicyBanner } from "./capture-helpers.mjs";
+import {
+  applyLocalPolicy,
+  readServerPolicy,
+  refreshShelfPolicy,
+  withPolicyBanner,
+} from "./capture-helpers.mjs";
 import { registerCommands } from "./commands.js";
 import { readConfig } from "./config.js";
 import { createMcpClient } from "./mcp-client.js";
@@ -43,7 +48,7 @@ export default function librarian(pi: ExtensionAPI): void {
   // Shelf policy (org admins can disable private mode) — read once per session, fail-soft
   // to the last cached policy.
   const policyReady = refreshShelfPolicy(process.env, dataDir).catch(() =>
-    readServerPolicy(dataDir),
+    applyLocalPolicy(process.env, readServerPolicy(dataDir)),
   );
 
   const mcp = createMcpClient({
@@ -56,5 +61,5 @@ export default function librarian(pi: ExtensionAPI): void {
   const getPrimer = createPrimerSource({ endpoint: config.endpoint, token: config.token });
   registerPrimerHook(pi, async () => withPolicyBanner(await getPrimer(), await policyReady));
   registerCaptureHook(pi, dataDir);
-  registerCommands(pi, async () => (await policyReady).allowPrivateMode);
+  registerCommands(pi, () => policyReady);
 }

@@ -16,7 +16,14 @@ import { runSessionStart as runCodexSessionStart } from "../codex/scripts/lib/se
 import { runCapture as runOpenCodeCapture } from "../opencode/plugin/lib/capture.mjs";
 import { makeCursorStore } from "../opencode/plugin/lib/cursor.mjs";
 import { makePrimerInjector } from "../opencode/plugin/lib/primer-inject.mjs";
-import { postDelta, PRIVATE_OFF, PRIVATE_ON, writeServerPolicy } from "./capture-helpers.mjs";
+import {
+  postDelta,
+  PRIVATE_MODE_REFUSAL,
+  PRIVATE_OFF,
+  PRIVATE_ON,
+  readServerPolicy,
+  writeServerPolicy,
+} from "./capture-helpers.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -569,7 +576,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
       LIBRARIAN_MACHINE: "oc-laptop",
     };
 
-    const injector = makePrimerInjector({ env });
+    const injector = makePrimerInjector({ env, dataDir: makeTempDir("librarian-oc-data-") });
     expect(await injector.systemFor("oc-1")).toBe(await injector.systemFor("oc-1"));
 
     const store = makeCursorStore();
@@ -880,6 +887,51 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
       expect(text).toContain(PRIVATE_OFF);
       expect(text).not.toContain("store_handoff");
       expect(text).not.toContain("flag_memory");
+      expect(text).toContain(PRIVATE_MODE_REFUSAL);
     }
+  });
+
+  it("org shelf with private mode disabled: every JS harness banners the refusal at session start, caches the policy, and keeps it when the server is unreachable", async () => {
+    const strictFetch = async (url) => {
+      const u = String(url);
+      if (u.endsWith("/shelf/policy")) {
+        return new Response(
+          JSON.stringify({ shelf: { kind: "org", name: "Acme" }, allow_private_mode: false }),
+          { status: 200 },
+        );
+      }
+      if (u.endsWith("/primer.md")) return new Response("Primer text.", { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const offlineFetch = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    const base = {
+      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
+      LIBRARIAN_AGENT_TOKEN: ["lib", "strict", "policy", "check1234"].join("_"),
+    };
+
+    const harnesses = [
+      ["claude", "CLAUDE_PLUGIN_DATA", (env, deps) => runClaudeSessionStart(env, deps)],
+      ["codex", "LIBRARIAN_CODEX_DATA", (env, deps) => runCodexSessionStart({}, env, deps)],
+      ["antigravity", "PLUGIN_DATA", (env, deps) => runAntigravitySessionStart({}, env, deps)],
+    ];
+    for (const [name, dataVar, run] of harnesses) {
+      const dataDir = makeTempDir(`librarian-strict-${name}-`);
+      const env = { ...base, [dataVar]: dataDir };
+      const first = String(await run(env, { fetch: strictFetch }));
+      expect(first).toContain("disabled by your organisation (Acme)");
+      expect(first).toContain(PRIVATE_MODE_REFUSAL);
+      expect(readServerPolicy(dataDir)).toEqual({ allowPrivateMode: false, orgName: "Acme" });
+      const offline = String(await run(env, { fetch: offlineFetch }));
+      expect(offline).toContain(PRIVATE_MODE_REFUSAL);
+    }
+
+    const ocDir = makeTempDir("librarian-strict-opencode-");
+    const strictOc = makePrimerInjector({ env: base, fetchImpl: strictFetch, dataDir: ocDir });
+    expect(await strictOc.systemFor("s1")).toContain(PRIVATE_MODE_REFUSAL);
+    expect(await strictOc.allowPrivateMode()).toBe(false);
+    const offlineOc = makePrimerInjector({ env: base, fetchImpl: offlineFetch, dataDir: ocDir });
+    expect(await offlineOc.allowPrivateMode()).toBe(false);
   });
 });

@@ -19,6 +19,15 @@ export const PRIVATE_OFF = "[librarian:private=off]";
 export const PRIVATE_MODE_REFUSAL =
   "Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged.";
 
+/** What the user is told when private mode is disabled only on this machine. */
+export const LOCAL_PRIVATE_MODE_REFUSAL =
+  "Private mode is disabled on this machine (LIBRARIAN_ALLOW_PRIVATE_MODE=false). This session will continue to be logged.";
+
+/** The refusal that matches why private mode is off (`policy.source`: "org" or "local"). */
+export function privateModeRefusal(policy) {
+  return policy?.source === "local" ? LOCAL_PRIVATE_MODE_REFUSAL : PRIVATE_MODE_REFUSAL;
+}
+
 export const MAX_TOOL_ARGS_CHARS = 1024;
 export const MAX_TOOL_FAILURE_DETAIL_CHARS = 2048;
 export const MAX_TOOL_SUCCESS_DETAIL_CHARS = 450;
@@ -596,10 +605,17 @@ export function writeServerPolicy(dataDir, policy) {
  */
 export function privateModeBanner(policy) {
   if (!policy || policy.allowPrivateMode !== false) return "";
+  const refusal = `If the user runs /toggle-private or asks to go private or off the record, do not emit the private-mode marker. Reply exactly: "${privateModeRefusal(policy)}"`;
+  if (policy.source === "local") {
+    return [
+      "Librarian: private mode is disabled on this machine (`LIBRARIAN_ALLOW_PRIVATE_MODE=false`). Every turn of this session is logged.",
+      refusal,
+    ].join("\n");
+  }
   const org = typeof policy.orgName === "string" && policy.orgName ? ` (${policy.orgName})` : "";
   return [
     `Librarian: private mode is disabled by your organisation${org}. Every turn of this session is logged to the organisation's shelf.`,
-    `If the user runs /toggle-private or asks to go private or off the record, do not emit the private-mode marker. Reply exactly: "${PRIVATE_MODE_REFUSAL}"`,
+    refusal,
   ].join("\n");
 }
 
@@ -925,7 +941,30 @@ export async function refreshShelfPolicy(env, dataDir, fetchImpl = globalThis.fe
   } else {
     policy = readServerPolicy(dataDir);
   }
-  return { ...policy, allowPrivateMode: resolveAllowPrivateMode(env, policy.allowPrivateMode) };
+  return applyLocalPolicy(env, policy);
+}
+
+/**
+ * Combine a server (org) policy with the local `LIBRARIAN_ALLOW_PRIVATE_MODE=false` override.
+ * `source` says why private mode is off: "org" (the shelf's policy) wins over "local".
+ */
+export function applyLocalPolicy(env, policy) {
+  const serverAllows = policy?.allowPrivateMode !== false;
+  const allowPrivateMode = resolveAllowPrivateMode(env, serverAllows);
+  return {
+    allowPrivateMode,
+    orgName: typeof policy?.orgName === "string" && policy.orgName ? policy.orgName : null,
+    source: !serverAllows ? "org" : allowPrivateMode ? null : "local",
+  };
+}
+
+/**
+ * Default per-harness state directory (`~/.librarian/<harness>-plugin-data`) for harnesses
+ * without one of their own; holds the cached shelf policy.
+ */
+export function defaultDataDir(env, harness) {
+  const home = env?.HOME || env?.USERPROFILE || ".";
+  return path.join(home, ".librarian", `${harness}-plugin-data`);
 }
 
 /** Append the private-mode banner (if any) to session-start context. */

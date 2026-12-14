@@ -107,6 +107,30 @@ async function postDeltaHttp(
   }
 }
 
+/**
+ * Read the shelf's private-mode policy (`GET /shelf/policy`, Bearer auth). An unreachable
+ * server or one without the route counts as allowed: the uploads that follow need it anyway.
+ */
+async function shelfAllowsPrivateMode(
+  origin: string,
+  token: string,
+  fetchImpl: typeof fetch,
+): Promise<boolean> {
+  try {
+    const res = await fetchImpl(`${origin}/shelf/policy`, {
+      method: "GET",
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return true;
+    const body = (await res.json().catch(() => null)) as { allow_private_mode?: unknown } | null;
+    return body?.allow_private_mode !== false;
+  } catch {
+    return true;
+  }
+}
+
 export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary> {
   const env = opts.env ?? process.env;
   const out = opts.writeOut ?? ((s) => process.stdout.write(`${s}\n`));
@@ -185,7 +209,24 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     sinceIso = new Date(parsed).toISOString();
   }
 
-  const results = await readAllHarnesses(harnesses, { env, machine, since: sinceIso });
+  // Private-mode markers in historical transcripts are honoured only when the shelf allows
+  // private mode: an org shelf whose admin disabled it captures everything, and so does a
+  // machine with LIBRARIAN_ALLOW_PRIVATE_MODE=false.
+  const allowPrivateMode =
+    env.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() !== "false" &&
+    (origin && token ? await shelfAllowsPrivateMode(origin, token, opts.fetchImpl ?? fetch) : true);
+  if (!allowPrivateMode) {
+    out(
+      "Private mode is disabled for this shelf: private-mode markers are ignored and everything is imported.",
+    );
+  }
+
+  const results = await readAllHarnesses(harnesses, {
+    env,
+    machine,
+    since: sinceIso,
+    allowPrivateMode,
+  });
   const problems: string[] = [];
   let sessionsScanned = 0;
   let sessionsImported = 0;

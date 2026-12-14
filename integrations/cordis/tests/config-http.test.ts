@@ -60,7 +60,7 @@ describe("HTTP helpers (v2)", () => {
     expect(deriveServerOrigin("not a url")).toBeNull();
   });
 
-  it("probes /healthz without an Authorization header, reads allow_private_mode, and refuses redirects", async () => {
+  it("probes /healthz without an Authorization header (reachability and capture only; the private-mode policy comes from authenticated /shelf/policy), and refuses redirects", async () => {
     const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
     const fetchMock: typeof fetch = vi.fn(async (input, init) => {
       calls.push({ url: String(input), init });
@@ -74,7 +74,6 @@ describe("HTTP helpers (v2)", () => {
     expect(health).toEqual({
       reachable: true,
       captureEnabled: true,
-      allowPrivateMode: false,
     });
     expect(calls[0]?.url).toBe("https://lib.example.test/healthz");
     expect(calls[0]?.init?.redirect).toBe("error");
@@ -104,7 +103,7 @@ describe("HTTP helpers (v2)", () => {
     });
 
     const health = await probeHealthz("https://lib.example.test", 500, fetchMock);
-    expect(health).toEqual({ reachable: false, captureEnabled: false, allowPrivateMode: true });
+    expect(health).toEqual({ reachable: false, captureEnabled: false });
 
     const primer = await fetchPrimer("https://lib.example.test", bearer, 500, fetchMock);
     expect(primer).toBe("");
