@@ -131,3 +131,17 @@ export function stringFlag(flags: ParsedArgs["flags"], key: string): string | un
 export function boolFlag(flags: ParsedArgs["flags"], key: string): boolean {
   return flags[key] === true;
 }
+
+export function parsePositiveInt(
+  raw: string | undefined,
+  opts: { readonly min?: number; readonly max?: number } = {},
+): number | null {
+  if (raw === undefined) return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number.parseInt(trimmed, 10);
+  const min = opts.min ?? 1;
+  const max = opts.max ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isSafeInteger(n) || n < min || n > max) return null;
+  return n;
+}

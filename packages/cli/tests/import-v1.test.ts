@@ -79,7 +79,19 @@ describe("librarian import-v1 — Librarian 1.x memory exporter", () => {
     expect(md).not.toContain("Superseded Note");
     expect(md).not.toContain("Folder Archived");
     expect(md).not.toContain("Old Archived");
+    expect(fs.statSync(outPath).mode & 0o777).toBe(0o600);
     expect(logs.join("\n")).toContain("librarian import");
+
+    // --include-archived includes archived memories too.
+    const archPath = path.join(outDir, "with-archived.md");
+    const withArch = await runImportV1(oldDir, {
+      outPath: archPath,
+      includeArchived: true,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(withArch.exitCode).toBe(0);
+    expect(withArch.count).toBe(5);
   });
 
   it("returns exitCode 1 when the given 1.x directory does not exist", async () => {

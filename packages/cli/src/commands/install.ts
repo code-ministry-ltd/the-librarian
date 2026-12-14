@@ -1,14 +1,16 @@
 // `librarian install`: 30-second setup for:
-//   1. Local native Node 24 background service (zero Docker, auto-wired local auth) + Tailscale pairing hint
+//   1. Local native Node 24 background service (zero Docker, auto-wired local auth) + Tailscale pairing
 //   2. Remote self-hosted Librarian pairing (`--remote <url> --pair-code <code>` or `--token <t>`)
 //   3. The Librarian Cloud browser device-login (`--cloud` -> the-librarian.codeministry.net)
-//   4. Optional Docker Compose (`--docker`)
+//   4. Optional Docker Compose (`--docker`, Node 22-safe — never imports `node:sqlite`)
 // Auto-detects and wires all 8 supported agent harnesses cleanly.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { openConfigStore } from "@the-librarian/server-node/config";
 import {
+  ALL_HARNESSES,
   defaultDataDir,
   deriveServerOrigin,
   normalizeMcpUrl,
@@ -31,9 +33,12 @@ import {
   detectTailscale,
   installNativeService,
   renderDockerCompose,
+  validateBindHost,
   type CommandRunner,
 } from "../service.js";
 import { DEFAULT_CLOUD_URL, DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
+
+const MAX_DEVICE_LOGIN_TTL_SEC = 600;
 
 export interface InstallOptions {
   readonly mode?: InstallMode | undefined;
@@ -64,6 +69,18 @@ export interface InstallResult {
   readonly pairingCode?: string | undefined;
 }
 
+function assertSameOriginUrl(rawUrl: string, expectedOrigin: string, label: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    if (parsed.origin !== expectedOrigin) return null;
+    return parsed.toString();
+  } catch {
+    return label ? null : null;
+  }
+}
+
 async function exchangePairingCode(
   origin: string,
   code: string,
@@ -76,6 +93,7 @@ async function exchangePairingCode(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ code, label }),
       redirect: "error",
+      signal: AbortSignal.timeout(15_000),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok || typeof body.token !== "string" || !body.token) {
@@ -96,6 +114,26 @@ async function exchangePairingCode(
   }
 }
 
+async function requestLivePairingCode(
+  localOrigin: string,
+  adminToken: string,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  try {
+    const res = await fetchImpl(`${localOrigin}/api/pairing/code`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${adminToken}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(3_000),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return typeof body.code === "string" && body.code ? body.code : null;
+  } catch {
+    return null;
+  }
+}
+
 async function runCloudDeviceLogin(opts: {
   readonly cloudOrigin: string;
   readonly machine: string;
@@ -109,6 +147,7 @@ async function runCloudDeviceLogin(opts: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ label: opts.machine }),
       redirect: "error",
+      signal: AbortSignal.timeout(15_000),
     })
     .catch(() => null);
 
@@ -122,17 +161,27 @@ async function runCloudDeviceLogin(opts: {
   const startBody = (await startRes.json().catch(() => ({}))) as Record<string, unknown>;
   const deviceCode = typeof startBody.device_code === "string" ? startBody.device_code : "";
   const userCode = typeof startBody.user_code === "string" ? startBody.user_code : "";
-  const verifyUrl =
+  const rawVerifyUrl =
     typeof startBody.verification_uri_complete === "string"
       ? startBody.verification_uri_complete
       : typeof startBody.verification_uri === "string"
         ? startBody.verification_uri
         : `${opts.cloudOrigin}/device`;
+  const verifyUrl = assertSameOriginUrl(rawVerifyUrl, opts.cloudOrigin, "verification_uri");
+  if (!verifyUrl) {
+    return {
+      ok: false,
+      message: `Cloud server returned an untrusted verification URL (must match ${opts.cloudOrigin}).`,
+    };
+  }
+
   const intervalSec =
-    typeof startBody.interval === "number" && startBody.interval >= 1 ? startBody.interval : 2;
+    typeof startBody.interval === "number" && startBody.interval >= 1
+      ? Math.min(30, startBody.interval)
+      : 2;
   const expiresInSec =
     typeof startBody.expires_in === "number" && startBody.expires_in > 0
-      ? startBody.expires_in
+      ? Math.min(MAX_DEVICE_LOGIN_TTL_SEC, startBody.expires_in)
       : 300;
 
   if (!deviceCode || !userCode) {
@@ -151,19 +200,34 @@ async function runCloudDeviceLogin(opts: {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ device_code: deviceCode }),
         redirect: "error",
+        signal: AbortSignal.timeout(15_000),
       })
       .catch(() => null);
     if (!pollRes) continue;
     const pollBody = (await pollRes.json().catch(() => ({}))) as Record<string, unknown>;
+
     if (pollRes.ok && pollBody.status === "approved" && typeof pollBody.token === "string") {
-      const mcpUrl =
+      const rawMcpUrl =
         typeof pollBody.mcp_url === "string" && pollBody.mcp_url
           ? pollBody.mcp_url
           : `${opts.cloudOrigin}/mcp`;
-      return { ok: true, mcpUrl, token: pollBody.token };
+      const normalized = normalizeMcpUrl(rawMcpUrl);
+      const validated = normalized
+        ? assertSameOriginUrl(normalized, opts.cloudOrigin, "mcp_url")
+        : null;
+      if (!validated) {
+        return {
+          ok: false,
+          message: `Cloud server returned an untrusted mcp_url (must match ${opts.cloudOrigin}).`,
+        };
+      }
+      return { ok: true, mcpUrl: validated, token: pollBody.token };
     }
     if (pollBody.status === "denied" || pollBody.status === "expired") {
       return { ok: false, message: `Device authorization ${pollBody.status}.` };
+    }
+    if (pollRes.status >= 400 && pollBody.status !== "pending" && pollBody.status !== "slow_down") {
+      return { ok: false, message: `Device authorization failed (HTTP ${pollRes.status}).` };
     }
   }
   return { ok: false, message: "Device authorization timed out." };
@@ -178,6 +242,14 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   const sleepMs =
     opts.sleepMs ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
+  const parsedHarnesses = parseHarnessList(opts.harnessesRaw);
+  if (!parsedHarnesses.ok) {
+    err(
+      `Unknown harness(es): ${parsedHarnesses.invalid.join(", ")}. Valid values: ${ALL_HARNESSES.join(", ")}`,
+    );
+    return { exitCode: 1, config: null, wired: [] };
+  }
+
   const mode: InstallMode = opts.mode
     ? opts.mode
     : opts.remoteUrl
@@ -186,7 +258,15 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
         ? "cloud"
         : "local";
   const machine = resolveMachine(opts.machine, env);
-  const host = opts.host ?? DEFAULT_LOCAL_HOST;
+
+  let host: string;
+  try {
+    host = validateBindHost(opts.host ?? DEFAULT_LOCAL_HOST);
+  } catch (e) {
+    err((e as Error).message);
+    return { exitCode: 1, config: null, wired: [] };
+  }
+
   const port = opts.port ?? DEFAULT_LOCAL_PORT;
   const dataDir = path.resolve(opts.dataDir ?? defaultDataDir(env));
   const dry = Boolean(opts.dryRun);
@@ -201,10 +281,11 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       err(nodeCheck.message);
       return { exitCode: 1, config: null, wired: [] };
     }
-    mcpUrl = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/mcp`;
+    const localConnectHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+    const localOrigin = `http://${localConnectHost}:${port}`;
+    mcpUrl = `${localOrigin}/mcp`;
     if (!dry) {
-      const serverMod = await import("@the-librarian/server-node");
-      const store = serverMod.openConfigStore(dataDir, {
+      const store = openConfigStore(dataDir, {
         ...(token ? { initialAdminToken: token } : {}),
       });
       token = store.getConfig().adminToken;
@@ -218,25 +299,44 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       }
       const ts = detectTailscale(runCmd);
       if (ts.available) {
-        const pair = store.createPairingCode();
-        pairingCode = pair.code;
         const tsHost = ts.dnsName ?? ts.ipv4;
-        out("");
-        out(`Tailscale detected (${tsHost}). Pair another machine with:`);
-        out(
-          `  npx @the-librarian/cli install --remote http://${tsHost}:${port} --pair-code ${pair.code}`,
-        );
+        if (host === "127.0.0.1" || host === "localhost") {
+          out("");
+          out(`Tailscale detected (${tsHost}), but the server is bound to loopback (${host}).`);
+          out(
+            `To pair remote machines over Tailscale, re-run with \`--host ${ts.ipv4 ?? "0.0.0.0"}\` (or expose port ${port} via \`tailscale serve\`), then generate a pairing code in Settings -> Connect.`,
+          );
+        } else {
+          // Request a live pairing code from the running daemon so it stays in the daemon's RAM.
+          const liveCode = await requestLivePairingCode(localOrigin, token, fetchImpl);
+          out("");
+          if (liveCode) {
+            pairingCode = liveCode;
+            out(`Tailscale detected (${tsHost}). Pair another machine with:`);
+            out(
+              `  npx @the-librarian/cli install --remote http://${tsHost}:${port} --pair-code ${liveCode}`,
+            );
+          } else {
+            out(
+              `Tailscale detected (${tsHost}). Once the server is running, generate a pairing code in Settings -> Connect and run:`,
+            );
+            out(
+              `  npx @the-librarian/cli install --remote http://${tsHost}:${port} --pair-code <CODE>`,
+            );
+          }
+        }
       }
     } else {
       token ||= "dry-run-local-token";
       out(`[dry-run] Would initialize local Node 24 server at ${mcpUrl} (data: ${dataDir}).`);
     }
   } else if (mode === "docker") {
-    mcpUrl = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/mcp`;
+    const localConnectHost = host === "0.0.0.0" ? "127.0.0.1" : host;
+    mcpUrl = `http://${localConnectHost}:${port}/mcp`;
     const composePath = path.join(dataDir, "docker-compose.yml");
     if (!dry) {
-      const serverMod = await import("@the-librarian/server-node");
-      const store = serverMod.openConfigStore(dataDir, {
+      // Uses `@the-librarian/server-node/config` (zero `node:sqlite`), so --docker is 100% Node 22-safe.
+      const store = openConfigStore(dataDir, {
         ...(token ? { initialAdminToken: token } : {}),
       });
       token = store.getConfig().adminToken;
@@ -279,7 +379,6 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       return { exitCode: 1, config: null, wired: [] };
     }
   } else {
-    // Cloud device-login mode.
     const cloudOrigin = deriveServerOrigin(opts.cloudUrl ?? DEFAULT_CLOUD_URL);
     if (!cloudOrigin) {
       err(`Invalid --cloud-url: ${opts.cloudUrl}`);
@@ -309,9 +408,8 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     }
   }
 
-  const explicitHarnesses = parseHarnessList(opts.harnessesRaw);
   const harnessesToWire: HarnessId[] =
-    explicitHarnesses !== null ? explicitHarnesses : detectInstalledHarnesses(env);
+    parsedHarnesses.harnesses !== null ? parsedHarnesses.harnesses : detectInstalledHarnesses(env);
 
   const wired: HarnessWireOutcome[] = [];
   for (const h of harnessesToWire) {
@@ -326,7 +424,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     mcpUrl,
     token,
     machine,
-    ...(mode === "local" || mode === "docker" ? { dataDir } : {}),
+    ...(mode === "local" || mode === "docker" ? { dataDir, bindHost: host, bindPort: port } : {}),
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
     updatedAt: new Date().toISOString(),
   };

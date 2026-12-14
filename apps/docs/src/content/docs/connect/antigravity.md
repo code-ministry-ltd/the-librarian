@@ -11,7 +11,9 @@ Google Antigravity connects to The Librarian 2.0 via `mcp_config.json` and the f
 npx @the-librarian/cli install --harnesses antigravity
 ```
 
-This configures `mcpServers.librarian` in `~/.gemini/antigravity-cli/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) with `Authorization: Bearer <token>` and `X-Librarian-Harness: antigravity`.
+This configures `mcpServers.librarian` in `~/.gemini/antigravity-cli/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) with `Authorization: Bearer <token>` and `X-Librarian-Harness: antigravity`, and writes `/continue` + `/toggle-private` global workflows.
+
+For automatic `Stop` capture, install the hooks from `integrations/antigravity/hooks.json` and source `~/.config/the-librarian/env.sh`.
 
 ## Backfill existing Antigravity conversations
 
