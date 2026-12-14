@@ -1,6 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "ignore": ["apps/docs/**"],
+  "ignore": [
+    "apps/docs/**",
+    "integrations/cordis/src/capture-helpers.{mjs,d.mts}",
+    "integrations/pi/extensions/librarian/capture-helpers.{mjs,d.mts}"
+  ],
   "ignoreBinaries": ["ruff", "python3", "pytest"],
   "workspaces": {
     ".": {

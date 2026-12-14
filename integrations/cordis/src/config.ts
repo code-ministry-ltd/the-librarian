@@ -1,4 +1,4 @@
-// Cordis plugin configuration schema and environment resolution.
+// Cordis plugin configuration schema and environment resolution (The Librarian 2.0).
 //
 // Follows Aeven & DeepSeek Harness conventions: every tunable value is declared
 // in the exported Schemastery `Config` schema with safe defaults so deployments
@@ -7,13 +7,13 @@
 // `LIBRARIAN_AGENT_TOKEN`.
 
 import Schema from "@deepseek-ai/schemastery";
+import { deriveMachine } from "./capture-helpers.mjs";
 import { deriveServerOrigin } from "./http.js";
 
 export type CordisHarnessId = "aeven" | "deepseek-harness" | "cordis";
 
-export const DEFAULT_TIMEOUT_MS = 3_000;
-export const DEFAULT_MAX_JOURNAL_CHARS = 9_500;
-export const DEFAULT_SECTION_ORDER = 500;
+const DEFAULT_TIMEOUT_MS = 3_000;
+const DEFAULT_SECTION_ORDER = 500;
 
 export interface Config {
   /** Which harness mounted this bundle — used for transcript attribution. */
@@ -22,20 +22,20 @@ export interface Config {
   endpoint: string;
   /** Optional override for `LIBRARIAN_AGENT_TOKEN`. Never logged. */
   token: string;
-  /** Per-request HTTP timeout in milliseconds for awareness/journal/capture calls. */
+  /** Optional override for machine label (defaults to `LIBRARIAN_MACHINE` or `os.hostname()`). */
+  machine: string;
+  /** Per-request HTTP timeout in milliseconds for awareness/primer/capture calls. */
   timeoutMs: number;
   /**
-   * Inject the Librarian primer into `ctx.systemPrompt`. Defaults to `true` in
+   * Inject the Librarian v2 primer into `ctx.systemPrompt`. Defaults to `true` in
    * `cordis.avn.patch.yml` (Aeven's mcp-client only hands instructions to tool-search)
    * and `false` in `cordis.dsh.patch.yml` (`dsh-mcp-client` injects them natively).
    */
   injectPrimer: boolean;
-  /** Inject the recent conversation journal window into `ctx.systemPrompt`. */
-  injectJournal: boolean;
-  /** Capture completed prose turns to `POST /transcript` (fail-soft). */
+  /** Capture completed turns, tool breadcrumbs, and token usage to `POST /transcript` (fail-soft). */
   autoSave: boolean;
-  /** Maximum characters requested from `GET /journal.md`. */
-  maxJournalChars: number;
+  /** Allow in-conversation private mode (`[librarian:private=on]`). Overridden if server policy sets `allow_private_mode: false`. */
+  allowPrivateMode: boolean;
   /** Sort order for the `the-librarian` section in `ctx.systemPrompt`. */
   sectionOrder: number;
 }
@@ -44,11 +44,11 @@ export const Config: Schema<Partial<Config>, Config> = Schema.object({
   harness: Schema.union(["aeven", "deepseek-harness", "cordis"] as const).default("cordis"),
   endpoint: Schema.string().default("").description("Override LIBRARIAN_MCP_URL"),
   token: Schema.string().role("secret").default("").description("Override LIBRARIAN_AGENT_TOKEN"),
+  machine: Schema.string().default("").description("Override LIBRARIAN_MACHINE / hostname"),
   timeoutMs: Schema.number().min(1).default(DEFAULT_TIMEOUT_MS),
   injectPrimer: Schema.boolean().default(false),
-  injectJournal: Schema.boolean().default(true),
   autoSave: Schema.boolean().default(true),
-  maxJournalChars: Schema.number().min(200).max(50_000).default(DEFAULT_MAX_JOURNAL_CHARS),
+  allowPrivateMode: Schema.boolean().default(true),
   sectionOrder: Schema.number().default(DEFAULT_SECTION_ORDER),
 });
 
@@ -58,21 +58,20 @@ export interface RuntimeConfig {
   readonly origin: string | null;
   readonly endpoint: string | null;
   readonly token: string | null;
+  readonly machine: string;
   readonly timeoutMs: number;
   readonly injectPrimer: boolean;
-  readonly injectJournal: boolean;
   readonly autoSave: boolean;
-  readonly maxJournalChars: number;
+  readonly allowPrivateMode: boolean;
   readonly sectionOrder: number;
 }
 
-export function isJournalOffByEnv(env: Record<string, string | undefined>): boolean {
-  const raw = env.LIBRARIAN_JOURNAL ?? "";
-  return ["off", "false", "0", "no"].includes(raw.trim().toLowerCase());
+function isAutoSaveOffByEnv(env: Record<string, string | undefined>): boolean {
+  return (env.LIBRARIAN_AUTO_SAVE ?? "").trim().toLowerCase() === "false";
 }
 
-export function isAutoSaveOffByEnv(env: Record<string, string | undefined>): boolean {
-  return (env.LIBRARIAN_AUTO_SAVE ?? "").trim().toLowerCase() === "false";
+function isPrivateModeDisabledByEnv(env: Record<string, string | undefined>): boolean {
+  return (env.LIBRARIAN_ALLOW_PRIVATE_MODE ?? "").trim().toLowerCase() === "false";
 }
 
 /**
@@ -88,6 +87,7 @@ export function resolveRuntimeConfig(
   const tokenRaw = (config.token.trim() || env.LIBRARIAN_AGENT_TOKEN?.trim() || "").trim();
   const origin = deriveServerOrigin(endpointRaw);
   const configured = origin !== null && tokenRaw.length > 0;
+  const machine = config.machine.trim() || deriveMachine(env);
 
   return {
     configured,
@@ -95,11 +95,11 @@ export function resolveRuntimeConfig(
     origin,
     endpoint: endpointRaw || null,
     token: tokenRaw || null,
+    machine,
     timeoutMs: config.timeoutMs,
     injectPrimer: config.injectPrimer,
-    injectJournal: config.injectJournal && !isJournalOffByEnv(env),
     autoSave: config.autoSave && !isAutoSaveOffByEnv(env),
-    maxJournalChars: config.maxJournalChars,
+    allowPrivateMode: config.allowPrivateMode && !isPrivateModeDisabledByEnv(env),
     sectionOrder: config.sectionOrder,
   };
 }

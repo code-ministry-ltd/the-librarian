@@ -48,6 +48,8 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       "integrations/codex/scripts/lib/capture-helpers.mjs",
       "integrations/antigravity/scripts/lib/capture-helpers.mjs",
       "integrations/opencode/plugin/lib/capture-helpers.mjs",
+      "integrations/pi/extensions/librarian/capture-helpers.mjs",
+      "integrations/cordis/src/capture-helpers.mjs",
     ];
     for (const rel of copies) {
       const actual = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");

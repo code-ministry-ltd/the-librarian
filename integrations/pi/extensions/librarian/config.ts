@@ -8,9 +8,7 @@
 // `deviceId` fields are retired with the session subsystem; the surviving
 // config is exactly what the 7 tool proxies + primer fetch need.
 
-export const HARNESS = "pi" as const;
-
-export interface LibrarianConfig {
+interface LibrarianConfig {
   endpoint: string;
   token: string;
   timeoutMs?: number | undefined;

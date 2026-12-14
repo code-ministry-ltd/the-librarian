@@ -21,9 +21,7 @@ export default tseslint.config(
       "**/coverage/**",
       "**/public/**",
       "pnpm-lock.yaml",
-      // Remaining v1 integrations upgraded in PR 3B (Pi, Cordis, Hermes).
-      "integrations/pi/**",
-      "integrations/cordis/**",
+      // Python Hermes plugin is linted by ruff (`pnpm test:hermes`).
       "integrations/hermes/**",
       // OpenCode TS plugin imports Bun-runtime peer `@opencode-ai/plugin`.
       "integrations/opencode/plugin/librarian-capture.ts",

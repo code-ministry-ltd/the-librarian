@@ -1,55 +1,38 @@
-// Native Pi slash commands for The Librarian — optional sugar (rethink D9).
-//
-// Three thin prompt templates aligned with docs/slash-commands.md and the
-// 8-verb surface. Each handler injects a user message that drives the LLM
-// through the corresponding tool flow; the tools (and the primer) carry the
-// actual protocol, so these stay deliberately skeletal. Pi's `registerCommand`
-// is one call per verb — cheap enough to keep.
+// Native Pi slash commands for The Librarian 2.0 (`/toggle-private` + `/continue`).
 
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { PRIVATE_OFF, PRIVATE_ON } from "./capture-helpers.mjs";
 
-const HANDOFF_PROMPT =
-  "Author a five-section handoff document with these exact headings: " +
-  "`## Start & intent`, `## Journey`, `## Current state`, `## What's left`, " +
-  "`## Open questions`. Then call `store_handoff` with the document (plus " +
-  "project_key / cwd / harness when known) and report the returned handoff_id.";
-
-const TAKEOVER_PROMPT =
-  "Call `list_handoffs` scoped to the current project_key + cwd (drop filters " +
-  "to broaden when nothing matches), present the candidates to the user — " +
-  "never auto-select — then `claim_handoff` the chosen id and continue the " +
-  "work its document describes. If the user supplied a handoff id, claim it directly.";
+const CONTINUE_PROMPT =
+  'Call `list_sessions` with `limit: 10` and `sort: "newest"` (or filter by the user\'s hint), ' +
+  "present a numbered list with title/summary, harness, project, machine, date, and turn count " +
+  "— never auto-select unless unambiguous — then call `read_session` with " +
+  '`{ "reads": [{ "session_id": "<chosen>", "mode": "resume" }] }` and summarize where the work left off.';
 
 const TOGGLE_ON =
-  "Private mode is ON. `[librarian:private=on]` — do not call `remember`, " +
-  "`store_handoff`, or `flag_memory` until told otherwise. `recall`, " +
-  "`search_references` and `journal` stay allowed; note that read queries still reach the " +
-  "Librarian server's logs. Private mode is an in-conversation instruction; " +
-  "the server cannot verify its marker. A curator review queued by a flag " +
-  "from public context may still correct that memory after switching private; " +
-  "the toggle does not cancel queued work. Remain in this state until explicitly toggled off.";
+  `Private mode is ON. \`${PRIVATE_ON}\` — capture hooks strip all prose, tool calls, ` +
+  "project names, and real session IDs client-side before upload (anonymous token counts continue " +
+  "unless an organisation admin disables private mode). Read-only search tools (`list_sessions`, " +
+  "`search_sessions`, `read_session`, `query_sessions`) remain available; note that search queries " +
+  "reach the Librarian server's request logs. Remain in this state until explicitly toggled off.";
 
-const TOGGLE_OFF = "Private mode is OFF. `[librarian:private=off]` — normal operation resumed.";
+const TOGGLE_OFF = `Private mode is OFF. \`${PRIVATE_OFF}\` — normal automatic transcript capture resumed forward-only.`;
 
 const TOGGLE_PROMPT =
-  "Toggle in-conversation private mode. Inject the inverse of the most recent " +
-  `\`[librarian:private=on|off]\` marker. If ON: emit \`${TOGGLE_OFF}\`. If ` +
-  `OFF or no marker: emit \`${TOGGLE_ON}\`.`;
+  "Toggle in-conversation private mode. Scan for the most recent " +
+  `\`[librarian:private=on|off]\` marker and emit the inverse. If ON: emit \`${TOGGLE_OFF}\`. ` +
+  `If OFF or no marker: emit \`${TOGGLE_ON}\`.`;
 
 export const COMMAND_SPECS = [
   {
-    name: "handoff",
-    description: "Author and persist a cross-harness handoff document",
-    prompt: HANDOFF_PROMPT,
-  },
-  {
-    name: "takeover",
-    description: "Pick up a handoff from another agent / harness",
-    prompt: TAKEOVER_PROMPT,
+    name: "continue",
+    description:
+      "Pick up a recent session from this or another harness via read_session(mode=resume)",
+    prompt: CONTINUE_PROMPT,
   },
   {
     name: "toggle-private",
-    description: "Toggle in-conversation private mode (no server state, no hook)",
+    description: "Toggle in-conversation Librarian private mode (client-side stripping)",
     prompt: TOGGLE_PROMPT,
   },
 ] as const;
@@ -59,8 +42,6 @@ export function registerCommands(pi: ExtensionAPI): void {
     pi.registerCommand(spec.name, {
       description: spec.description,
       handler: async (args: string, _ctx: ExtensionCommandContext) => {
-        // `sendUserMessage` always triggers a turn, so the template actually
-        // drives the flow (a UI notify would only reach the human).
         const input = args.trim();
         pi.sendUserMessage(input ? `${spec.prompt}\n\nUser input: ${input}` : spec.prompt);
       },

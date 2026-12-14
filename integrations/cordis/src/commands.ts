@@ -1,6 +1,7 @@
-// Cordis human slash commands (`/handoff`, `/takeover`, `/toggle-private`).
+// Cordis human slash commands (`/continue` and `/toggle-private`) for The Librarian 2.0.
 //
-// Aligned verbatim with `docs/slash-commands.md` and `integrations/pi/extensions/librarian/commands.ts`.
+// Aligned verbatim with `integrations/pi/extensions/librarian/commands.ts` and
+// the sacred cross-harness contract in AGENTS.md §6.
 // Mounted optionally via `ctx.inject(['commands'], ...)` so headless/SDK
 // compositions without a command registry load cleanly without error.
 
@@ -8,29 +9,23 @@ import { randomUUID } from "node:crypto";
 import { PRIVATE_OFF_MARKER, PRIVATE_ON_MARKER, type PrivateModeRegistry } from "./private-mode.js";
 import type { CordisCommandRuntime, CordisUserMessage } from "./types.js";
 
-const HANDOFF_PROMPT =
-  "Author a five-section handoff document with these exact headings: " +
-  "`## Start & intent`, `## Journey`, `## Current state`, `## What's left`, " +
-  "`## Open questions`. Then call `store_handoff` with the document (plus " +
-  "project_key / cwd / harness when known) and report the returned handoff_id. " +
-  "While private mode is on, ask for explicit user confirmation before writing anything.";
-
-const TAKEOVER_PROMPT =
-  "Call `list_handoffs` scoped to the current project_key + cwd (drop filters " +
-  "to broaden when nothing matches), present the candidates to the user — " +
-  "never auto-select — then `claim_handoff` the chosen id and continue the " +
-  "work its document describes. If the user supplied a handoff id, claim it directly.";
+const CONTINUE_PROMPT =
+  'Call `list_sessions` with `limit: 10` and `sort: "newest"` (or filter by the user\'s hint), ' +
+  "present a numbered list with title/summary, harness, project, machine, date, and turn count " +
+  "— never auto-select unless unambiguous — then call `read_session` with " +
+  '`{ "reads": [{ "session_id": "<chosen>", "mode": "resume" }] }` and summarize where the work left off.';
 
 const TOGGLE_ON_TEXT =
-  `Private mode is ON. ${PRIVATE_ON_MARKER} — do not call \`remember\`, ` +
-  "`store_handoff`, or `flag_memory` until told otherwise. `recall`, " +
-  "`search_references` and `journal` stay allowed; note that read queries still reach the " +
-  "Librarian server's logs. Private mode is an in-conversation instruction; " +
-  "the server cannot verify its marker. A curator review queued by a flag " +
-  "from public context may still correct that memory after switching private; " +
-  "the toggle does not cancel queued work. Remain in this state until explicitly toggled off.";
+  `Private mode is ON. ${PRIVATE_ON_MARKER} — capture hooks strip all prose, tool calls, ` +
+  "project names, and real session IDs client-side before upload (anonymous token counts continue " +
+  "unless an organisation admin disables private mode). Read-only search tools (`list_sessions`, " +
+  "`search_sessions`, `read_session`, `query_sessions`) remain available; note that search queries " +
+  "reach the Librarian server's request logs. Remain in this state until explicitly toggled off.";
 
-const TOGGLE_OFF_TEXT = `Private mode is OFF. ${PRIVATE_OFF_MARKER} — normal operation resumed.`;
+const TOGGLE_OFF_TEXT = `Private mode is OFF. ${PRIVATE_OFF_MARKER} — normal automatic transcript capture resumed forward-only.`;
+
+const PRIVATE_DISABLED_TEXT =
+  "Private mode is disabled by organization policy; automatic transcript capture remains active.";
 
 function createUserFollowup(text: string): CordisUserMessage {
   return Object.freeze({
@@ -58,33 +53,21 @@ function createPluginNotice(text: string, summary: string): CordisUserMessage {
 export function registerCommands(
   commands: CordisCommandRuntime,
   privateMode: PrivateModeRegistry,
+  isPrivateModeAllowed: () => boolean = () => true,
 ): () => void {
   const disposers: Array<() => void> = [];
 
   disposers.push(
     commands.register({
-      name: "handoff",
-      description: "Author and persist a cross-harness handoff document",
-      input: { hint: "[optional note]" },
+      name: "continue",
+      description:
+        "Pick up a recent session from this or another harness via read_session(mode=resume)",
+      input: { hint: "[session_id or hint]" },
       handler: ({ agent, rawInput }) => {
         const note = rawInput.trim();
-        const prompt = note ? `${HANDOFF_PROMPT}\n\nUser input: ${note}` : HANDOFF_PROMPT;
+        const prompt = note ? `${CONTINUE_PROMPT}\n\nUser input: ${note}` : CONTINUE_PROMPT;
         agent.followup(createUserFollowup(prompt));
-        return { kind: "success", text: "Queued handoff request." };
-      },
-    }),
-  );
-
-  disposers.push(
-    commands.register({
-      name: "takeover",
-      description: "Pick up a handoff from another agent / harness",
-      input: { hint: "[handoff_id]" },
-      handler: ({ agent, rawInput }) => {
-        const note = rawInput.trim();
-        const prompt = note ? `${TAKEOVER_PROMPT}\n\nUser input: ${note}` : TAKEOVER_PROMPT;
-        agent.followup(createUserFollowup(prompt));
-        return { kind: "success", text: "Queued takeover request." };
+        return { kind: "success", text: "Queued continue request." };
       },
     }),
   );
@@ -92,8 +75,11 @@ export function registerCommands(
   disposers.push(
     commands.register({
       name: "toggle-private",
-      description: "Toggle in-conversation private mode (no server state)",
+      description: "Toggle in-conversation Librarian private mode (client-side stripping)",
       handler: ({ agent }) => {
+        if (!isPrivateModeAllowed()) {
+          return { kind: "error", text: PRIVATE_DISABLED_TEXT };
+        }
         const active = privateMode.toggle(agent.session.id);
         const text = active ? TOGGLE_ON_TEXT : TOGGLE_OFF_TEXT;
         const summary = active ? "The Librarian private mode ON" : "The Librarian private mode OFF";

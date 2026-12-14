@@ -1,4 +1,4 @@
-"""Declarative dashboard config panel schema for The Librarian memory provider.
+"""Declarative dashboard config panel schema for The Librarian 2.0 memory provider.
 
 Loaded by path by Hermes's web dashboard (``plugins.memory.config_schema``)
 without importing the provider runtime. Imports ONLY the pure-data schema
@@ -27,7 +27,7 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             key="endpoint",
             label="MCP Endpoint URL",
             kind=KIND_TEXT,
-            description="Librarian HTTP MCP endpoint URL.",
+            description="Librarian 2.0 Streamable HTTP MCP endpoint URL.",
             placeholder="https://librarian.example.com/mcp",
             inline=True,
             group="Connection",
@@ -43,21 +43,11 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             group="Connection",
         ),
         ProviderField(
-            key="agent_id",
-            label="Agent ID",
+            key="machine",
+            label="Machine Label",
             kind=KIND_TEXT,
-            description="Canonical agent ID (optional if the token is agent-bound server-side).",
-            placeholder="hermes",
-            group="Scoping",
-        ),
-        ProviderField(
-            key="project_key",
-            label="Default Project Key",
-            kind=KIND_TEXT,
-            description=(
-                "Default project scope injected into handoff calls (memories are project-less)."
-            ),
-            placeholder="my-project",
+            description="Optional machine hostname/label override (defaults to local hostname).",
+            placeholder="workstation",
             group="Scoping",
         ),
         ProviderField(
@@ -66,18 +56,8 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             kind=KIND_BOOL,
             default="true",
             description=(
-                "Automatically ship completed turns to POST /transcript for memory curation."
-            ),
-            group="Behavior",
-        ),
-        ProviderField(
-            key="journal",
-            label="Inject Journal Window",
-            kind=KIND_BOOL,
-            default="true",
-            description=(
-                "Include the recent conversation journal window in the system prompt at "
-                "session start."
+                "Automatically ship client-redacted turns, tool breadcrumbs, and token usage to "
+                "POST /transcript."
             ),
             group="Behavior",
         ),
