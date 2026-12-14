@@ -14,25 +14,26 @@ afterEach(async () => {
 });
 
 describe("createMcpClient (against a real local HTTP server)", () => {
-  it("POSTs a tools/call envelope with the bearer token and returns the text", async () => {
+  it("POSTs a tools/call envelope with bearer token and X-Librarian-Harness: pi header and returns the text", async () => {
     server = await startFakeServer((req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(mcpTextEnvelope("Found 2 memories…"));
+      res.end(mcpTextEnvelope('{"sessions":[]}'));
     });
     const client = createMcpClient({ endpoint: `${server.url}/mcp`, token: TOKEN });
 
-    const text = await client.callTool("recall", { query: "auth" });
+    const text = await client.callTool("search_sessions", { query: "auth" });
 
-    expect(text).toBe("Found 2 memories…");
+    expect(text).toBe('{"sessions":[]}');
     const request = server.requests[0]!;
     expect(request.method).toBe("POST");
     expect(request.path).toBe("/mcp");
     expect(request.headers.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(request.headers["x-librarian-harness"]).toBe("pi");
     expect(JSON.parse(request.body)).toEqual({
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "recall", arguments: { query: "auth" } },
+      params: { name: "search_sessions", arguments: { query: "auth" } },
     });
   });
 
@@ -43,7 +44,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
     });
     const client = createMcpClient({ endpoint: `${server.url}/mcp`, token: TOKEN });
 
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(McpClientError);
     expect((error as McpClientError).kind).toBe("http");
     expect((error as McpClientError).status).toBe(401);
@@ -76,7 +77,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
     });
     const client = createMcpClient({ endpoint: `${server.url}/mcp`, token: TOKEN });
 
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(McpClientError);
     expect((error as McpClientError).kind).toBe("network");
     expect((error as Error).message).not.toContain(TOKEN);
@@ -96,7 +97,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
       maxResponseBytes: 1024,
     });
 
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect((error as McpClientError).kind).toBe("malformed");
     expect((error as Error).message).toContain("size cap");
   });
@@ -108,7 +109,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
     });
     const client = createMcpClient({ endpoint: `${server.url}/mcp`, token: TOKEN });
 
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect((error as McpClientError).kind).toBe("malformed");
   });
 
@@ -122,7 +123,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
       timeoutMs: 100,
     });
 
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect((error as McpClientError).kind).toBe("timeout");
   });
 
@@ -132,7 +133,7 @@ describe("createMcpClient (against a real local HTTP server)", () => {
     await probe.close(); // port is now closed
 
     const client = createMcpClient({ endpoint: `${url}?secret=q`, token: TOKEN });
-    const error = await client.callTool("recall", {}).catch((e: unknown) => e);
+    const error = await client.callTool("list_sessions", {}).catch((e: unknown) => e);
     expect((error as McpClientError).kind).toBe("network");
     expect((error as Error).message).not.toContain(TOKEN);
     // The query string is stripped from the rendered endpoint.

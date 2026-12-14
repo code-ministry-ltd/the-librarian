@@ -23,22 +23,6 @@ MAX_TOOL_ARGS_CHARS = 1024
 MAX_TOOL_FAILURE_DETAIL_CHARS = 2048
 MAX_TOOL_SUCCESS_DETAIL_CHARS = 450
 
-DEFAULT_PRIMER_FALLBACK = (
-    "You are connected to The Librarian, a shared lossless transcript archive across sessions "
-    "and agents.\n\n"
-    "- Search before asking when past work, decisions, errors, or context may exist: use "
-    '`search_sessions` (FTS5 or `mode: "exact"`, filterable by `project`, `harness`, `tool_ok`) '
-    "or `list_sessions` to browse recent sessions.\n"
-    "- Read full verbatim turns with `read_session` (batched windows) or continue a previous "
-    'conversation from another harness with `read_session(mode: "resume")`.\n'
-    "- Use `query_sessions` for read-only SQLite `SELECT` queries over `sessions`, `turns`, "
-    "`turns_fts`, `usage_events`, `usage_daily`, and `mcp_events` when structured filtering or "
-    "analytics helps.\n"
-    "- Capture happens automatically outside the model; there are no write tools. Use "
-    "`/toggle-private` for off-the-record turns and `/continue` to pick up a recent session.\n"
-    "- If The Librarian is unreachable, carry on without it.\n"
-)
-
 # ---------------------------------------------------------------------------
 # 1. Client-side secret redaction (mirrors packages/core/src/redact.ts)
 # ---------------------------------------------------------------------------
@@ -423,7 +407,7 @@ def derive_machine(env: Mapping[str, str] | None = None, override: str | None = 
         return "unknown"
 
 
-def _glob_to_regex(pattern: str, match_path: bool = False) -> re.Pattern[str]:
+def _glob_to_regex(pattern: str, *, allow_subdir_prefix: bool = False) -> re.Pattern[str]:
     out = ["^"]
     i = 0
     n = len(pattern)
@@ -431,23 +415,19 @@ def _glob_to_regex(pattern: str, match_path: bool = False) -> re.Pattern[str]:
         ch = pattern[i]
         if ch == "*":
             if i + 1 < n and pattern[i + 1] == "*":
-                if i + 2 < n and pattern[i + 2] == "/":
-                    out.append("(?:.*/)?")
-                    i += 3
-                else:
-                    out.append(".*")
-                    i += 2
+                out.append(".*")
+                i += 2
             else:
-                out.append("[^/]*" if match_path else ".*")
+                out.append("[^/]*")
                 i += 1
         elif ch == "?":
-            out.append("[^/]" if match_path else ".")
+            out.append("[^/]")
             i += 1
         else:
             out.append(re.escape(ch))
             i += 1
-    out.append("$")
-    return re.compile("".join(out))
+    out.append("(?:/.*)?$" if allow_subdir_prefix else "$")
+    return re.compile("".join(out), re.IGNORECASE)
 
 
 def _evaluate_ignore_rules(
@@ -463,14 +443,20 @@ def _evaluate_ignore_rules(
         if not line or line.startswith("#"):
             continue
         negated = line.startswith("!")
-        body = (line[1:] if negated else line).strip().rstrip("/")
+        body = (line[1:] if negated else line).strip().replace("\\", "/").rstrip("/")
         if not body:
             continue
-        if "/" in body:
-            rx = _glob_to_regex(body if body.startswith("/") else f"**/{body}", match_path=True)
-            matched = bool(rx.match(norm) or _glob_to_regex(body, match_path=True).match(norm))
+        if body in ("*", "**", "."):
+            matched = True
+        elif "/" in body:
+            rx = _glob_to_regex(
+                body if body.startswith("/") else f"**/{body}", allow_subdir_prefix=True
+            )
+            matched = bool(
+                rx.match(norm) or _glob_to_regex(body, allow_subdir_prefix=True).match(norm)
+            )
         else:
-            rx = _glob_to_regex(body, match_path=False)
+            rx = _glob_to_regex(body)
             matched = bool(
                 (project_name and rx.match(project_name)) or any(rx.match(seg) for seg in segments)
             )
@@ -489,7 +475,8 @@ def _read_lines(path: Path) -> list[str] | None:
 def is_project_ignored(cwd: str | None, env: Mapping[str, str] | None = None) -> bool:
     """Check global (`~/.config/the-librarian/ignore`, `~/.librarianignore`) and
     repo-local `.librarianignore` files (walking up to git root, never confusing
-    `$HOME/.librarianignore` with a repo-local sentinel)."""
+    `$HOME/.librarianignore` with a repo-local sentinel). Mirrors
+    `integrations/_shared/capture-helpers.mjs` semantics verbatim."""
     if not cwd or not isinstance(cwd, str) or not cwd.strip():
         return False
     try:
@@ -535,28 +522,15 @@ def is_project_ignored(cwd: str | None, env: Mapping[str, str] | None = None) ->
             lines = _read_lines(candidate)
             if lines is None:
                 continue
-            # A repo-local `.librarianignore` with only comments/blank lines or `*`
-            # opts the whole directory out; non-empty patterns are anchored to `directory`.
             non_comment = [
                 ln.strip() for ln in lines if ln.strip() and not ln.strip().startswith("#")
             ]
             if not non_comment:
-                all_rules.append("*")
-                continue
-            dir_prefix = str(directory).replace("\\", "/").rstrip("/")
-            for raw in non_comment:
-                neg = raw.startswith("!")
-                body = (raw[1:] if neg else raw).strip()
-                if not body:
-                    continue
-                if body == "*":
-                    all_rules.append("!*" if neg else "*")
-                elif "/" in body:
-                    anchored = f"{dir_prefix}/{body.lstrip('/')}"
-                    all_rules.append(f"!{anchored}" if neg else anchored)
-                else:
-                    all_rules.append(raw)
+                return True
+            all_rules.extend(lines)
 
+        if not all_rules:
+            return False
         return _evaluate_ignore_rules(all_rules, str(resolved), project_name)
     except OSError:
         return False

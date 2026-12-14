@@ -127,4 +127,129 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
     );
     expect(ignored).toEqual({ posted: false, skipped: "ignored-project" });
   });
+
+  it("fails closed on privacy when a [librarian:private=on] turn with usage hits HTTP 503, honours auto-save/compliance/ended-private, and avoids private usage ID collisions", async () => {
+    const workDir = makeDir("librarian-pi-privacy-");
+    const dataDir = path.join(workDir, "pi-data");
+    const env = {
+      LIBRARIAN_MCP_URL: "http://127.0.0.1:3847/mcp",
+      LIBRARIAN_AGENT_TOKEN: ["pi", "priv", "val"].join("-"),
+      LIBRARIAN_MACHINE: "marvin",
+    };
+
+    const sent: Array<{ raw: string; payload: Record<string, unknown> }> = [];
+    let nextStatus = 503;
+    const mockPost = async (_url: string, payload: unknown) => {
+      const rec = payload as Record<string, unknown>;
+      sent.push({ raw: JSON.stringify(payload), payload: rec });
+      const status = nextStatus;
+      nextStatus = 200;
+      return { ok: status >= 200 && status < 300, status, body: null };
+    };
+
+    // 1. Turn 1 enters private mode WITH usage and hits HTTP 503 -> must persist private:true fail-closed!
+    const rFail = await runCapture(
+      {
+        convId: "priv-outage-sess",
+        messages: [
+          { role: "user", content: `${PRIVATE_ON} private health note` },
+          {
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [{ type: "text", text: "Understood." }],
+            usage: { input: 100, output: 20 },
+          },
+        ],
+        env,
+      },
+      { dataDir, post: mockPost },
+    );
+    expect(rFail.posted).toBe(false);
+
+    // 2. Turn 2 (server recovered, no repeated marker) MUST stay private (prose stripped, only anonymous usage)!
+    const rNext = await runCapture(
+      {
+        convId: "priv-outage-sess",
+        messages: [
+          { role: "user", content: "SUPER_SECRET_FOLLOWUP_WITHOUT_MARKER" },
+          {
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [{ type: "text", text: "Private answer 2" }],
+            usage: { input: 150, output: 30 },
+          },
+        ],
+        env,
+      },
+      { dataDir, post: mockPost },
+    );
+    expect(rNext.posted).toBe(true);
+
+    // 3. Turn 3 (still private, also no id/timestamp) must generate a DISTINCT SHA-256 usage ID!
+    const rThird = await runCapture(
+      {
+        convId: "priv-outage-sess",
+        messages: [
+          { role: "user", content: "Another private message" },
+          {
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [{ type: "text", text: "Private answer 3" }],
+            usage: { input: 180, output: 35 },
+          },
+        ],
+        env,
+      },
+      { dataDir, post: mockPost },
+    );
+    expect(rThird.posted).toBe(true);
+
+    // 4. `ended: true` on a private-only session must NEVER transmit conv_id/project.
+    const rEnd = await runCapture(
+      { convId: "priv-outage-sess", messages: [], env, ended: true },
+      { dataDir, post: mockPost },
+    );
+    expect(rEnd).toEqual({ posted: false, skipped: "no-new-turns" });
+
+    for (const item of sent) {
+      expect(item.raw).not.toContain("priv-outage-sess");
+      expect(item.raw).not.toContain("SUPER_SECRET_FOLLOWUP_WITHOUT_MARKER");
+      expect(item.raw).not.toContain("Private answer");
+      expect(item.payload.is_private).toBe(true);
+    }
+    const u2 = (sent[1]!.payload.usage as Array<{ id: string }>)[0]!.id;
+    const u3 = (sent[2]!.payload.usage as Array<{ id: string }>)[0]!.id;
+    expect(u2).not.toBe(u3);
+
+    // 5. LIBRARIAN_AUTO_SAVE=false kill-switch skips all capture.
+    const off = await runCapture(
+      {
+        convId: "autosave-off",
+        messages: [{ role: "user", content: "Hello" }],
+        env: { ...env, LIBRARIAN_AUTO_SAVE: "false" },
+      },
+      { dataDir, post: mockPost },
+    );
+    expect(off).toEqual({ posted: false, skipped: "auto-save-off" });
+
+    // 6. LIBRARIAN_ALLOW_PRIVATE_MODE=false (org compliance) captures turns despite marker.
+    const complianceSent: Array<Record<string, unknown>> = [];
+    const rComp = await runCapture(
+      {
+        convId: "compliance-sess",
+        messages: [{ role: "user", content: `${PRIVATE_ON} audited work` }],
+        env: { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
+      },
+      {
+        dataDir,
+        post: async (_u, p) => {
+          complianceSent.push(p as Record<string, unknown>);
+          return { ok: true, status: 200, body: null };
+        },
+      },
+    );
+    expect(rComp.posted).toBe(true);
+    expect(complianceSent).toHaveLength(1);
+    expect(complianceSent[0]?.conv_id).toBe("compliance-sess");
+  });
 });

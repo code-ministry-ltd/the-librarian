@@ -171,3 +171,33 @@ def test_respects_org_allow_private_mode_false_and_librarianignore(
     (repo / ".librarianignore").write_text("*\n", encoding="utf-8")
     provider.sync_turn("Ignored turn", "Ignored reply")
     assert len(sent) == 1
+
+
+def test_private_on_with_usage_fails_closed_across_http_503_and_network_errors(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    repo = tmp_path / "outage-repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+
+    # First POST (private usage) hits HTTP 503 -> must still persist private:True fail-closed!
+    provider, sent = _make_recording_provider(tmp_path, fail_statuses=[503, 200])
+    provider.sync_turn(
+        f"{PRIVATE_ON} sensitive health record",
+        "Private reply 1",
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 120, "output_tokens": 30},
+    )
+    assert read_capture_state(str(tmp_path), "hermes-sess-100")["private"] is True
+
+    # Next turn (server back up, NO repeated marker) must still be stripped on the wire!
+    provider.sync_turn(
+        "SUPER_SECRET_FOLLOWUP_PROSE",
+        "Private reply 2",
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 140, "output_tokens": 35},
+    )
+    assert len(sent) == 2
+    for item in sent:
+        assert "SUPER_SECRET_FOLLOWUP_PROSE" not in item["raw"]
+        assert "sensitive health record" not in item["raw"]
+        assert "hermes-sess-100" not in item["raw"]
+        assert item["payload"]["is_private"] is True

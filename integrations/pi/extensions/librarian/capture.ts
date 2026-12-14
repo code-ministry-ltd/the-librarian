@@ -107,7 +107,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
       project,
       machine,
       ended,
-      hasPriorPublic: prior.seq > 0,
+      hasPriorPublic: prior.hasPublic,
       publicTurns,
       publicUsage,
       privateUsage,
@@ -118,9 +118,25 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
         seq: prior.seq,
         turnSeq: endTurnSeq,
         private: endPrivate,
+        hasPublic: prior.hasPublic,
       });
       return { posted: false, skipped: "no-new-turns" };
     }
+
+    const persistPrivateFailClosed = (): void => {
+      // Fail closed on privacy: Pi's agent_end only passes the current turn's
+      // messages, so a `[librarian:private=on]` marker will NOT reappear on the
+      // next turn. Even if the usage POST fails transiently, persist `private: true`
+      // so subsequent private turns can never upload in plaintext.
+      if (allowPrivateMode && endPrivate && !prior.private) {
+        writeCaptureState(dataDir, convId, {
+          seq: prior.seq,
+          turnSeq: prior.turnSeq,
+          private: true,
+          hasPublic: prior.hasPublic,
+        });
+      }
+    };
 
     let lastAck: PostDeltaAck | undefined;
     for (const payload of [publicPayload, privateUsagePayload]) {
@@ -130,19 +146,22 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
         ack = await post(url, payload, token);
       } catch (err) {
         log(`ship failed: ${err instanceof Error ? err.message : "network error"}`);
+        persistPrivateFailClosed();
         return { posted: false, skipped: "post-failed" };
       }
       if (!ack || !ack.ok) {
         log(`ship not acked (status ${ack ? ack.status : "?"})`);
+        persistPrivateFailClosed();
         return { posted: false, skipped: "not-acked", ack };
       }
       lastAck = ack;
     }
 
     writeCaptureState(dataDir, convId, {
-      seq: publicPayload ? nextSeq : prior.seq,
+      seq: nextSeq,
       turnSeq: endTurnSeq,
       private: endPrivate,
+      hasPublic: prior.hasPublic || publicPayload !== null,
     });
     return { posted: true, ack: lastAck };
   } catch (err) {

@@ -1,13 +1,20 @@
-"""Tests for the v2 Hermes HTTP client (MCP tools, Bearer primer, healthz, transcript)."""
+"""Tests for the v2 Hermes HTTP client (MCP tools, Bearer primer, healthz, security guards)."""
 
 from __future__ import annotations
 
+import io
 import json
 from typing import Any
 
 import pytest
 
-from librarian.client import LibrarianClient, LibrarianClientError
+from librarian.client import (
+    _MAX_RESPONSE_BYTES,
+    LibrarianClient,
+    LibrarianClientError,
+    _NoRedirect,
+    _read_capped,
+)
 from tests._helpers import ENDPOINT, TOKEN, rpc_text_body, server_down_transport
 
 
@@ -16,6 +23,20 @@ def test_rejects_non_http_schemes_and_embedded_credentials() -> None:
         LibrarianClient("file:///etc/passwd", TOKEN)
     with pytest.raises(ValueError, match="credentials"):
         LibrarianClient("https://user:pass@librarian.example.com/mcp", TOKEN)
+
+
+def test_no_redirect_handler_refuses_all_3xx() -> None:
+    handler = _NoRedirect()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "https://evil.test/steal") is None
+
+
+def test_read_capped_accepts_within_limit_and_rejects_oversized_response() -> None:
+    ok_buf = io.BytesIO(b"hello")
+    assert _read_capped(ok_buf) == b"hello"
+
+    oversized = io.BytesIO(b"a" * (_MAX_RESPONSE_BYTES + 1))
+    with pytest.raises(OSError, match="size cap"):
+        _read_capped(oversized)
 
 
 def test_call_tool_sends_bearer_and_hermes_harness_header() -> None:
@@ -54,6 +75,57 @@ def test_fetch_primer_sends_bearer_header_on_v2_endpoint() -> None:
     assert seen[0]["headers"]["Authorization"] == f"Bearer {TOKEN}"
 
 
+def test_fetch_primer_maps_http_and_invalid_utf8_errors() -> None:
+    http_client = LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (502, b"bad gateway"))
+    with pytest.raises(LibrarianClientError) as http_err:
+        http_client.fetch_primer()
+    assert http_err.value.kind == "http"
+    assert http_err.value.status == 502
+
+    bad_utf8 = LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (200, b"\xff\xfe"))
+    with pytest.raises(LibrarianClientError) as utf_err:
+        bad_utf8.fetch_primer()
+    assert utf_err.value.kind == "malformed"
+
+
+def test_call_tool_maps_timeout_http_rpc_and_malformed_json_errors() -> None:
+    def timeout_transport(*_args: object) -> tuple[int, bytes]:
+        raise TimeoutError("timed out")
+
+    with pytest.raises(LibrarianClientError) as t_err:
+        LibrarianClient(ENDPOINT, TOKEN, transport=timeout_transport).call_tool("list_sessions", {})
+    assert t_err.value.kind == "timeout"
+
+    with pytest.raises(LibrarianClientError) as http_err:
+        LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (401, b"denied")).call_tool(
+            "list_sessions", {}
+        )
+    assert http_err.value.kind == "http"
+    assert http_err.value.status == 401
+
+    rpc_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "x" * 400}}
+    ).encode("utf-8")
+    with pytest.raises(LibrarianClientError) as rpc_err:
+        LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (200, rpc_body)).call_tool(
+            "list_sessions", {}
+        )
+    assert rpc_err.value.kind == "rpc"
+    assert len(str(rpc_err.value)) < 260
+
+    with pytest.raises(LibrarianClientError) as bad_json:
+        LibrarianClient(ENDPOINT, TOKEN, transport=lambda *_: (200, b"{not json")).call_tool(
+            "list_sessions", {}
+        )
+    assert bad_json.value.kind == "malformed"
+
+    with pytest.raises(LibrarianClientError) as no_text:
+        LibrarianClient(
+            ENDPOINT, TOKEN, transport=lambda *_: (200, b'{"jsonrpc":"2.0","result":{}}')
+        ).call_tool("list_sessions", {})
+    assert no_text.value.kind == "malformed"
+
+
 def test_probe_healthz_sends_no_auth_header_and_reads_allow_private_mode() -> None:
     seen: list[dict[str, Any]] = []
 
@@ -75,15 +147,17 @@ def test_probe_healthz_fails_soft_on_network_error() -> None:
     assert client.probe_healthz() == {"reachable": False, "allow_private_mode": True}
 
 
-def test_errors_never_leak_bearer_token() -> None:
+def test_errors_strip_query_string_and_never_leak_bearer_token() -> None:
     def failing_transport(*_args: object) -> tuple[int, bytes]:
         raise OSError(f"boom Bearer {TOKEN}")
 
-    client = LibrarianClient(ENDPOINT, TOKEN, transport=failing_transport)
+    endpoint_with_query = f"{ENDPOINT}?secret_param=topsecret"
+    client = LibrarianClient(endpoint_with_query, TOKEN, transport=failing_transport)
     with pytest.raises(LibrarianClientError) as exc_info:
         client.call_tool("list_sessions", {})
     assert exc_info.value.kind == "network"
     assert TOKEN not in str(exc_info.value)
+    assert "topsecret" not in str(exc_info.value)
 
 
 def test_post_transcript_returns_clean_ack_on_2xx_and_non_2xx() -> None:
