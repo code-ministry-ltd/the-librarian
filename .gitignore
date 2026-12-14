@@ -6,6 +6,7 @@ data-*/
 .DS_Store
 .env
 dist/
+dist-app/
 .next/
 *.tsbuildinfo
 .e2e/

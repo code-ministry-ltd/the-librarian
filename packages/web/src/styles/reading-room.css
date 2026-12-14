@@ -1,0 +1,748 @@
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--rr-body);
+  color: var(--rr-ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--ink-accent);
+}
+
+/* Brand-consistent checkbox fallback for browsers without accent-color */
+@supports not (accent-color: auto) {
+  input[type="checkbox"] {
+    outline: 1px solid var(--rr-hairline-strong);
+  }
+}
+
+a {
+  color: var(--ink-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--ink-accent-hover);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+  box-shadow: var(--glow-accent-subtle);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+  line-height: 1.2;
+}
+
+/* ---- Layout Shell -------------------------------------------------------- */
+
+.rr-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.rr-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--rr-surface);
+  border-bottom: 1px solid var(--ink-copper-soft);
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 54px;
+}
+
+.rr-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--rr-ink);
+  flex-shrink: 0;
+}
+
+.rr-brand-mark {
+  width: 24px;
+  height: 35px;
+  display: block;
+}
+
+.rr-brand-title {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.rr-brand-badge {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border: 1px solid var(--ink-copper-soft);
+  color: var(--rr-ink-muted);
+}
+
+.rr-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rr-nav-btn {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 15px 12px 13px;
+  cursor: pointer;
+  color: var(--rr-ink-muted);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.rr-nav-btn:hover {
+  color: var(--rr-ink);
+}
+
+.rr-nav-btn[aria-current="page"] {
+  color: var(--rr-ink);
+  border-bottom-color: var(--ink-accent);
+}
+
+.rr-nav-marker {
+  width: 4px;
+  height: 4px;
+  background: var(--ink-copper);
+  display: inline-block;
+  opacity: 0;
+}
+
+.rr-nav-btn[aria-current="page"] .rr-nav-marker {
+  opacity: 1;
+}
+
+.rr-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rr-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+/* ---- Typography & Primitives -------------------------------------------- */
+
+.rr-mono {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+
+.rr-label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rr-ink-muted);
+  display: block;
+}
+
+.rr-muted {
+  color: var(--rr-ink-muted);
+}
+
+.rr-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--rr-hairline);
+}
+
+.rr-page-title {
+  font-size: 1.4rem;
+}
+
+.rr-section {
+  border: 1px solid var(--rr-hairline);
+  background: var(--rr-surface);
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.rr-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--rr-hairline);
+}
+
+/* ---- Buttons (One Pen Rule: only one .rr-btn-primary per surface) ------- */
+
+.rr-btn {
+  background: transparent;
+  border: 1px solid var(--rr-hairline-strong);
+  color: var(--rr-ink);
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  line-height: 1.3;
+}
+
+.rr-btn:hover:not(:disabled) {
+  background: var(--rr-row-hover);
+}
+
+.rr-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rr-btn-primary {
+  border-color: var(--ink-accent);
+  color: var(--ink-accent);
+  font-weight: 500;
+}
+
+.rr-btn-primary:hover:not(:disabled) {
+  background: var(--rr-selected-wash);
+}
+
+.rr-btn-danger {
+  border-color: var(--rr-danger);
+  color: var(--rr-danger);
+}
+
+.rr-btn-danger:hover:not(:disabled) {
+  background: var(--rr-danger-wash);
+}
+
+.rr-btn-ghost {
+  border-color: transparent;
+}
+
+.rr-btn-sm {
+  padding: 3px 8px;
+  font-size: 0.8125rem;
+}
+
+/* ---- Inputs & Forms ------------------------------------------------------ */
+
+.rr-input,
+.rr-select,
+.rr-textarea {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--rr-hairline-strong);
+  padding: 6px 4px;
+  font-size: 0.9rem;
+  color: var(--rr-ink);
+  min-width: 0;
+}
+
+.rr-select {
+  background-color: var(--rr-surface);
+  cursor: pointer;
+}
+
+.rr-textarea {
+  width: 100%;
+  border: 1px solid var(--rr-hairline-strong);
+  padding: 10px;
+  resize: vertical;
+  background: var(--rr-body);
+}
+
+.rr-input:focus,
+.rr-select:focus,
+.rr-textarea:focus {
+  border-color: var(--ink-accent);
+  outline: none;
+  box-shadow: none;
+}
+
+.rr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--rr-surface);
+  border: 1px solid var(--rr-hairline);
+  margin-bottom: 16px;
+}
+
+.rr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rr-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 0;
+  font-size: 0.875rem;
+}
+
+/* ---- Pills & KeyHints ---------------------------------------------------- */
+
+.rr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 2px 6px;
+  background: var(--rr-mono-fill);
+  color: var(--rr-ink);
+  border: 1px solid var(--rr-hairline);
+}
+
+.rr-pill-copper {
+  background: transparent;
+  border-color: var(--ink-copper-soft);
+}
+
+.rr-pill-accent {
+  background: transparent;
+  border-color: var(--ink-accent);
+  color: var(--ink-accent);
+}
+
+.rr-pill-danger {
+  background: var(--rr-danger-wash);
+  border-color: var(--rr-danger);
+  color: var(--rr-danger);
+}
+
+.rr-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border: 1px solid var(--ink-copper-soft);
+  color: var(--rr-ink-muted);
+}
+
+/* ---- Signature Editorial Tables ----------------------------------------- */
+
+.rr-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.rr-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.rr-table th {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--rr-ink-muted);
+  padding: 8px;
+  border-bottom: 1px solid var(--rr-hairline-strong);
+  white-space: nowrap;
+}
+
+.rr-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--rr-hairline);
+  vertical-align: top;
+}
+
+.rr-table tbody tr:hover {
+  background: var(--rr-row-hover);
+}
+
+.rr-table tbody tr[data-selected="true"] {
+  background: var(--rr-selected-wash);
+}
+
+.rr-num {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- KPI Strip ----------------------------------------------------------- */
+
+.rr-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  border-top: 1px solid var(--rr-hairline);
+  border-left: 1px solid var(--rr-hairline);
+  margin-bottom: 16px;
+}
+
+.rr-kpi {
+  background: var(--rr-surface);
+  border-right: 1px solid var(--rr-hairline);
+  border-bottom: 1px solid var(--rr-hairline);
+  padding: 12px 14px;
+}
+
+.rr-kpi-value {
+  font-family: var(--font-mono);
+  font-size: 1.3rem;
+  font-weight: 500;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rr-kpi-sub {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--rr-ink-muted);
+  margin-top: 2px;
+}
+
+/* ---- Sessions Master-Detail Split --------------------------------------- */
+
+.rr-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.15fr);
+  border: 1px solid var(--rr-hairline);
+  background: var(--rr-surface);
+  min-height: 540px;
+}
+
+@media (max-width: 960px) {
+  .rr-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.rr-list-pane {
+  border-right: 1px solid var(--rr-hairline);
+  max-height: 75vh;
+  overflow-y: auto;
+}
+
+.rr-session-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--rr-hairline);
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rr-session-row:hover {
+  background: var(--rr-row-hover);
+}
+
+.rr-session-row[aria-current="true"] {
+  background: var(--rr-selected-wash);
+  border-left: 2px solid var(--ink-accent);
+  padding-left: 12px;
+}
+
+.rr-session-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--rr-ink);
+}
+
+.rr-session-summary {
+  font-size: 0.85rem;
+  color: var(--rr-ink-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rr-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.rr-inspector {
+  background: var(--rr-rail-fill);
+  padding: 16px;
+  max-height: 75vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rr-turn {
+  border: 1px solid var(--rr-hairline);
+  background: var(--rr-surface);
+  padding: 10px 12px;
+}
+
+.rr-turn-tool-fail {
+  border-color: var(--rr-danger);
+}
+
+.rr-turn-body {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 74ch;
+}
+
+.rr-turn-body-mono {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  background: var(--rr-mono-fill);
+  padding: 8px;
+  overflow-x: auto;
+  max-width: none;
+}
+
+/* ---- Charts -------------------------------------------------------------- */
+
+.rr-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.rr-chart-svg {
+  width: 100%;
+  height: 170px;
+  display: block;
+}
+
+.rr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--rr-ink-muted);
+}
+
+.rr-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+/* ---- Callouts & Notices -------------------------------------------------- */
+
+.rr-notice {
+  border: 1px solid var(--ink-copper-soft);
+  background: var(--rr-body);
+  padding: 10px 12px;
+  font-size: 0.875rem;
+  margin-bottom: 12px;
+}
+
+.rr-notice-danger {
+  border-color: var(--rr-danger);
+  background: var(--rr-danger-wash);
+}
+
+/* ---- Empty State (Hero Librarian Mark + Copper Inner Rule) -------------- */
+
+.rr-empty {
+  border: 1px solid var(--rr-hairline);
+  background: var(--rr-surface);
+  padding: 36px 24px;
+  text-align: center;
+  position: relative;
+}
+
+.rr-empty-inner {
+  border: 1px solid var(--ink-copper-soft);
+  padding: 28px 20px;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.rr-empty-mark {
+  width: 96px;
+  height: 140px;
+  opacity: 0.9;
+}
+
+/* ---- Native Modal <dialog> (modern-web-guidance) ------------------------ */
+
+dialog.rr-dialog {
+  background: var(--rr-surface);
+  color: var(--rr-ink);
+  border: 1px solid var(--rr-hairline-strong);
+  padding: 0;
+  max-width: 460px;
+  width: calc(100vw - 32px);
+  box-shadow: none;
+}
+
+dialog.rr-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rr-dialog::backdrop {
+  background: rgba(10, 20, 26, 0.58);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.rr-dialog-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--rr-hairline);
+}
+
+.rr-dialog-body {
+  padding: 16px 20px;
+}
+
+.rr-dialog-foot {
+  padding: 12px 20px;
+  border-top: 1px solid var(--rr-hairline);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---- Auth Login Gate ----------------------------------------------------- */
+
+.rr-login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.rr-login-card {
+  width: 100%;
+  max-width: 440px;
+  background: var(--rr-surface);
+  border: 1px solid var(--rr-hairline-strong);
+  padding: 24px;
+}
+
+.rr-login-inner {
+  border: 1px solid var(--ink-copper-soft);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---- Settings Grid ------------------------------------------------------- */
+
+.rr-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+}
+
+.rr-progress-bar {
+  height: 6px;
+  background: var(--rr-mono-fill);
+  border: 1px solid var(--rr-hairline);
+  overflow: hidden;
+}
+
+.rr-progress-fill {
+  height: 100%;
+  background: var(--ink-accent);
+}
+
+.rr-progress-fill-over {
+  background: var(--rr-danger);
+}
+
+/* ---- Responsive Polish --------------------------------------------------- */
+
+@media (max-width: 680px) {
+  .rr-topbar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+  }
+  .rr-main {
+    padding: 12px;
+  }
+  .rr-chart-grid,
+  .rr-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}

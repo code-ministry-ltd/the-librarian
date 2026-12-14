@@ -14,20 +14,40 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./styles.css": "./src/styles/reading-room.css"
   },
   "files": [
     "dist",
-    "public"
+    "dist-app",
+    "public",
+    "src/styles"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit",
-    "test:vitest": "vitest run --passWithNoTests",
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test:vitest": "vitest run",
     "test": "pnpm run build && pnpm run test:vitest"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@the-librarian/server-node": "workspace:*",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
     "typescript": "catalog:",
+    "vite": "^8.4.2",
     "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@fontsource/fraunces": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/newsreader": "^5.3.0",
+    "@tanstack/react-query": "^5.108.7",
+    "@the-librarian/core": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
