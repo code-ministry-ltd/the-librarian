@@ -293,6 +293,34 @@ function mergeClaudeHooks(
   return { ...settings, hooks };
 }
 
+/** Install the capture/primer hooks; returns a reason when they could not be installed. */
+function wireClaudeHooks(
+  env: Readonly<Record<string, string | undefined>>,
+  settingsJson: string,
+  configDir: string,
+  hooksDir: string,
+): string | null {
+  const settings = readExistingJsonObject(settingsJson);
+  if (!settings.ok) return settings.reason;
+  const bundledHooks = bundledClaudeHooksDir();
+  if (!fs.existsSync(path.join(bundledHooks, "on-stop.mjs"))) {
+    return `the capture scripts are missing from this install (${bundledHooks}); reinstall @the-librarian/cli.`;
+  }
+  // A fixed copy outside the npx cache, which can be cleared at any time.
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  const staging = `${hooksDir}.tmp-${process.pid}`;
+  fs.rmSync(staging, { recursive: true, force: true });
+  fs.cpSync(bundledHooks, staging, { recursive: true });
+  fs.rmSync(hooksDir, { recursive: true, force: true });
+  fs.renameSync(staging, hooksDir);
+  writeJsonAtomic(
+    settingsJson,
+    mergeClaudeHooks(settings.data, hooksDir, clientConfigPath(env), claudeStateDir(env)),
+    0o600,
+  );
+  return null;
+}
+
 export function wireHarness(
   harness: HarnessId,
   target: HarnessWireTarget,
@@ -322,32 +350,6 @@ export function wireHarness(
     if (!dry) {
       const existing = readExistingJsonObject(claudeJson);
       if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
-      const settings = readExistingJsonObject(settingsJson);
-      if (!settings.ok) return { harness, wired: false, files: [], note: settings.reason };
-      const bundledHooks = bundledClaudeHooksDir();
-      if (!fs.existsSync(path.join(bundledHooks, "on-stop.mjs"))) {
-        return {
-          harness,
-          wired: false,
-          files: [],
-          note: `Claude Code capture scripts are missing from this install (${bundledHooks}); reinstall @the-librarian/cli.`,
-        };
-      }
-      // A fixed copy outside the npx cache, which can be cleared at any time.
-      fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-      const staging = `${hooksDir}.tmp-${process.pid}`;
-      fs.rmSync(staging, { recursive: true, force: true });
-      fs.cpSync(bundledHooks, staging, {
-        recursive: true,
-        filter: (p) => fs.statSync(p).isDirectory() || p.endsWith(".mjs"),
-      });
-      fs.rmSync(hooksDir, { recursive: true, force: true });
-      fs.renameSync(staging, hooksDir);
-      writeJsonAtomic(
-        settingsJson,
-        mergeClaudeHooks(settings.data, hooksDir, clientConfigPath(env), claudeStateDir(env)),
-        0o600,
-      );
       const cfg = existing.data;
       const mcpServers =
         cfg.mcpServers && typeof cfg.mcpServers === "object" && !Array.isArray(cfg.mcpServers)
@@ -371,6 +373,17 @@ export function wireHarness(
         } catch {
           // Not present.
         }
+      }
+      // Search and commands are wired; capture needs the hooks too, which must never clobber an
+      // unreadable settings.json or point at scripts that aren't there.
+      const hooksProblem = wireClaudeHooks(env, settingsJson, configDir, hooksDir);
+      if (hooksProblem) {
+        return {
+          harness,
+          wired: true,
+          files: files.filter((f) => f !== settingsJson && f !== hooksDir),
+          note: `Wired Claude Code Streamable HTTP MCP and /continue & /toggle-private commands, but NOT capture: ${hooksProblem}`,
+        };
       }
     }
     return {

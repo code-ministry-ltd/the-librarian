@@ -5,6 +5,7 @@ import path from "node:path";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/index.js";
+import { resolveHookEnv } from "../../../integrations/claude/scripts/lib/hook-env.mjs";
 
 // `librarian install` must give Claude Code working capture on its own (no plugin marketplace,
 // which serves 1.x during the beta), and those hooks must reach the 2.x server even when the
@@ -162,6 +163,10 @@ describe("librarian install wires Claude Code capture directly", () => {
       "Why does the nightly export fail?",
       "The export job runs before the backup finishes.",
     ]);
+    const { rows: sessions } = srv.sqlite.db.queryReadOnly<{ machine: string }>(
+      "SELECT machine FROM sessions",
+    );
+    expect(sessions).toEqual([{ machine: "laptop" }]);
     // Cursors live in 2.x's own state folder, never in 1.x's ~/.librarian.
     expect(fs.existsSync(path.join(home, ".local", "state", "the-librarian", "claude"))).toBe(true);
     expect(fs.existsSync(path.join(home, ".librarian"))).toBe(false);
@@ -205,5 +210,55 @@ describe("librarian install wires Claude Code capture directly", () => {
       "SELECT COUNT(*) AS n FROM turns",
     );
     expect(rows[0]?.n).toBe(0);
+  });
+
+  it("still wires search and commands, but leaves an unreadable settings.json and installs no hooks", async () => {
+    const srv = await startLibrarianServer({
+      dataDir: makeTempDir("librarian-claude-srv-"),
+      host: "127.0.0.1",
+      port: 0,
+      maintenanceIntervalMs: 0,
+    });
+    servers.push(srv);
+    const home = makeTempDir("librarian-claude-home-");
+    const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
+    fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+    const broken = '{ "hooks": { oops';
+    fs.writeFileSync(path.join(home, ".claude", "settings.json"), broken);
+
+    const out: string[] = [];
+    const code = await runCli(
+      [
+        "install",
+        "--remote",
+        srv.url,
+        "--pair-code",
+        srv.configStore.createPairingCode().code,
+        "--harnesses",
+        "claude",
+      ],
+      { env, writeOut: (l) => out.push(l), writeErr: (l) => out.push(`ERR:${l}`) },
+    );
+
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("NOT capture");
+    expect(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")).toBe(broken);
+    expect(fs.existsSync(path.join(home, ".config", "the-librarian", "claude-hooks"))).toBe(false);
+    const claudeJson = JSON.parse(fs.readFileSync(path.join(home, ".claude.json"), "utf8"));
+    expect(claudeJson.mcpServers.librarian.url).toBe(`${srv.url}/mcp`);
+  });
+
+  it("resolveHookEnv: plugin mode keeps the environment; a config without a token sends nothing", () => {
+    const home = makeTempDir("librarian-claude-env-");
+    const env = { LIBRARIAN_MCP_URL: "http://plugin/mcp", LIBRARIAN_AGENT_TOKEN: "t" };
+    expect(resolveHookEnv([], env)).toBe(env);
+    expect(resolveHookEnv(["--state-dir", "/s"], env)).toEqual({
+      ...env,
+      CLAUDE_PLUGIN_DATA: "/s",
+    });
+
+    const noToken = path.join(home, "client.json");
+    fs.writeFileSync(noToken, JSON.stringify({ mcpUrl: "http://v2/mcp", token: "  " }));
+    expect(resolveHookEnv(["--client-config", noToken], env)).toBeNull();
   });
 });

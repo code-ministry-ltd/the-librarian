@@ -53,7 +53,7 @@ Prefer containers? `ghcr.io/code-ministry-ltd/the-librarian:v2` runs the same se
 
 | Harness | Integration | Commands |
 |---|---|---|
-| Claude Code | [`integrations/claude`](./integrations/claude) — plugin with capture hooks (marketplace in this repo) | `/continue`, `/toggle-private` |
+| Claude Code | [`integrations/claude`](./integrations/claude) — MCP config + capture hooks in `~/.claude/settings.json` (also usable as a plugin) | `/continue`, `/toggle-private` |
 | Codex | [`integrations/codex`](./integrations/codex) — MCP config + capture hooks | private-mode marker |
 | OpenCode | [`integrations/opencode`](./integrations/opencode) — MCP config + capture plugin | `/continue`, `/toggle-private` |
 | Pi | [`integrations/pi`](./integrations/pi) — `@the-librarian/pi-extension` | `/continue`, `/toggle-private` |
