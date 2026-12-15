@@ -29,6 +29,20 @@ export interface RunCliDeps {
 }
 
 export async function runCli(argv: readonly string[], deps: RunCliDeps = {}): Promise<number> {
+  try {
+    return await runCliCommand(argv, deps);
+  } catch (e) {
+    // A 1.x data folder is a user mistake, not a crash: say what happened, without a stack trace.
+    // Matched by name so this Node 22-safe entrypoint never imports server-node up front.
+    if (e instanceof Error && e.name === "V1DataDirError") {
+      (deps.writeErr ?? ((s) => process.stderr.write(`${s}\n`)))(e.message);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise<number> {
   const out = deps.writeOut ?? ((s) => process.stdout.write(`${s}\n`));
   const err = deps.writeErr ?? ((s) => process.stderr.write(`${s}\n`));
   const { positionals, flags } = parseArgs(argv);
