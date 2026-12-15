@@ -8,6 +8,11 @@
   },
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/code-ministry-ltd/the-librarian.git",
+    "directory": "packages/cli"
+  },
   "engines": {
     "node": ">=22.0.0"
   },

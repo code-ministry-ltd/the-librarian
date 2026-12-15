@@ -4,6 +4,11 @@
   "description": "Self-hosted Node 24 LTS server for The Librarian 2.0 (native node:sqlite + @the-librarian/core).",
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/code-ministry-ltd/the-librarian.git",
+    "directory": "packages/server-node"
+  },
   "engines": {
     "node": ">=24.0.0"
   },
