@@ -7,7 +7,6 @@ import {
   checkNode24,
   parseArgs,
   readClientConfig,
-  renderDockerCompose,
   renderLaunchdPlist,
   renderSystemdUnit,
   runCli,
@@ -35,7 +34,8 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     expect(old.major).toBe(22);
     expect(old.message).toContain("Node 24 LTS");
     expect(old.message).toContain("fnm install 24");
-    expect(old.message).toContain("--docker");
+    expect(old.message).toContain("--cloud");
+    expect(old.message).not.toContain("--docker");
 
     expect(checkNode24("24.10.0")).toMatchObject({ ok: true, major: 24 });
   });
@@ -277,7 +277,7 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     });
   });
 
-  it("renders valid systemd (escaping %), launchd, and Docker Compose YAML and rejects host injection", () => {
+  it("renders valid systemd (escaping %) and launchd units and rejects host injection", () => {
     const spec = {
       nodePath: "/usr/bin/node",
       cliBinPath: "/opt/lib/bin.js",
@@ -290,24 +290,12 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     expect(unit).toContain("%%data");
     expect(renderLaunchdPlist(spec)).toContain("net.codeministry.the-librarian");
 
-    const compose = renderDockerCompose({
-      dataDir: "/home/user/data",
-      host: spec.host,
-      port: spec.port,
-    });
-    expect(compose).toContain("ghcr.io/code-ministry-ltd/the-librarian:v2");
-    expect(compose).toContain('- "127.0.0.1:8787:8787"');
-    expect(compose).toContain('- "/home/user/data:/data"');
-
     expect(() =>
       renderSystemdUnit({ ...spec, host: "127.0.0.1\nExecStartPost=/bin/sh" }),
     ).toThrow();
-    expect(() =>
-      renderDockerCompose({ dataDir: "/tmp/d", host: '127.0.0.1" evil', port: 8787 }),
-    ).toThrow();
   });
 
-  it("handles --docker, --dry-run, macOS launchd, server up/down/status/logs, Cloud origin rejection, malformed JSON refusal, and flag validation", async () => {
+  it("rejects --docker, handles --dry-run, macOS launchd, server up/down/status/logs, Cloud origin rejection, malformed JSON refusal, and flag validation", async () => {
     const home = makeTempDir("librarian-cli-extra-");
     const dataDir = path.join(home, "data");
     const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
@@ -350,39 +338,38 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
       '[mcp_servers.other]\nurl = "https://other.test/mcp"\n',
     );
 
-    const dockerCode = await runCli(
-      ["install", "--docker", "--data-dir", dataDir, "--harnesses", "claude,codex"],
-      { env, runCmd: noopRun, writeOut: () => {}, writeErr: () => {} },
+    const localCode = await runCli(
+      ["install", "--no-service", "--data-dir", dataDir, "--harnesses", "claude,codex"],
+      { env, platform: "linux", runCmd: noopRun, writeOut: () => {}, writeErr: () => {} },
     );
-    expect(dockerCode).toBe(0);
+    expect(localCode).toBe(0);
     expect(fs.readFileSync(path.join(home, ".claude.json"), "utf8")).toBe("{invalid json");
     const codexCfg = fs.readFileSync(path.join(home, ".codex", "config.toml"), "utf8");
     expect(codexCfg).toContain("[mcp_servers.other]");
     expect(codexCfg).toContain("[mcp_servers.librarian]");
-    expect(fs.readFileSync(path.join(dataDir, "docker-compose.yml"), "utf8")).toContain(
-      `- ${JSON.stringify(`${dataDir}:/data`)}`,
-    );
 
-    // 4. `update --docker`, `server down --docker`, `server logs --docker`, unknown server subcommand.
+    // 4. Docker is gone in 2.0: any --docker is refused with a plain message, writing nothing.
+    for (const args of [
+      ["install", "--docker"],
+      ["update", "--docker"],
+      ["server", "up", "--docker", "--data-dir", path.join(home, "docker-data")],
+    ]) {
+      const dockerErr: string[] = [];
+      expect(
+        await runCli(args, {
+          env,
+          runCmd: noopRun,
+          writeOut: () => {},
+          writeErr: (l) => dockerErr.push(l),
+        }),
+      ).toBe(1);
+      expect(dockerErr.join("\n")).toContain("--docker is not supported in The Librarian 2.0");
+    }
+    expect(fs.existsSync(path.join(home, "docker-data"))).toBe(false);
     expect(
-      await runCli(["update", "--docker"], {
+      await runCli(["server", "logs", "--data-dir", dataDir, "--lines", "10"], {
         env,
-        runCmd: noopRun,
-        writeOut: () => {},
-        writeErr: () => {},
-      }),
-    ).toBe(0);
-    expect(
-      await runCli(["server", "down", "--docker", "--data-dir", dataDir], {
-        env,
-        runCmd: noopRun,
-        writeOut: () => {},
-        writeErr: () => {},
-      }),
-    ).toBe(0);
-    expect(
-      await runCli(["server", "logs", "--docker", "--data-dir", dataDir, "--lines", "10"], {
-        env,
+        platform: "linux",
         runCmd: noopRun,
         writeOut: () => {},
         writeErr: () => {},

@@ -13,7 +13,7 @@ Usage:
 
 Commands:
   install               Set up local Node 24 server, pair a remote self-hosted server, or connect Cloud, and wire detected harnesses
-  update                Refresh local daemon service (or Docker image) and re-wire configured harnesses
+  update                Refresh the local background service and re-wire configured harnesses
   server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor
   import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine
   import-v1 <dir>       Export active Librarian 1.x memories to markdown for optional primer folding and guide v2 transcript import
@@ -21,7 +21,7 @@ Commands:
   doctor                Run end-to-end health, auth, permission, and harness diagnostics
 
 Install options:
-  --local               Install/configure local Node 24 background service (default, zero Docker)
+  --local               Install/configure the local Node 24 background service (default)
   --remote <url>        Connect to a remote self-hosted Librarian (e.g. over Tailscale)
   --pair-code <code>    Exchange an 8-char pairing code from a remote Librarian (with --remote)
   --token <token>       Explicit bearer token (alternative to --pair-code)
@@ -33,15 +33,14 @@ Install options:
   --host <host>         Bind host for local server (default 127.0.0.1)
   --port <port>         Bind port for local server (default 8787)
   --machine <label>     Override machine label (default: hostname)
-  --docker              Use Docker Compose instead of native Node 24 systemd/launchd service
   --no-service          Skip systemd/launchd service installation (write config & wire harnesses only)
   --dry-run             Preview planned changes without writing files or starting services
 
 Server subcommands:
-  librarian server up [--foreground] [--docker] [--host <h>] [--port <p>] [--data-dir <dir>]
-  librarian server down [--docker] [--data-dir <dir>]
+  librarian server up [--foreground] [--host <h>] [--port <p>] [--data-dir <dir>]
+  librarian server down [--data-dir <dir>]
   librarian server status [--data-dir <dir>]
-  librarian server logs [--docker] [--lines <n>] [--data-dir <dir>]
+  librarian server logs [--lines <n>] [--data-dir <dir>]
   librarian server doctor [--data-dir <dir>]
 
 Import options:

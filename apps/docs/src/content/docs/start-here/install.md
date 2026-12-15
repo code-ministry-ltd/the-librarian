@@ -7,8 +7,8 @@ description: Install The Librarian 2.0 self-hosted on Node 24 LTS, pair over Tai
 
 ## Requirements (self-hosted)
 
-- **Node.js 24 LTS** (`>=24.0.0`, uses built-in `node:sqlite` with zero native addons or Docker required).
-- Optional: **Docker** (`--docker`) if you prefer a containerised deployment, or **Tailscale** for multi-machine pairing.
+- **Node.js 24 LTS** (`>=24.0.0`; it uses the built-in `node:sqlite`, so there are no native add-ons and no Docker).
+- Optional: **Tailscale** for multi-machine pairing.
 
 ## Quick start (self-hosted local daemon)
 

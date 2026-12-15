@@ -1,4 +1,4 @@
-// `librarian update`: refreshes local Node 24 daemon (or Docker image) and
+// `librarian update`: refreshes the local Node 24 background service and
 // re-wires every configured harness in one command.
 
 import path from "node:path";
@@ -16,7 +16,6 @@ import { defaultCommandRunner, installNativeService, type CommandRunner } from "
 import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
 
 interface UpdateOptions {
-  readonly docker?: boolean | undefined;
   readonly dryRun?: boolean | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly platform?: NodeJS.Platform | undefined;
@@ -39,25 +38,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   }
 
   let serviceFailed = false;
-  const useDocker = Boolean(opts.docker || cfg.mode === "docker");
-
-  if (useDocker) {
-    const dataDir = cfg.dataDir ?? defaultDataDir(env);
-    assertNotV1DataDir(dataDir);
-    const composePath = path.join(dataDir, "docker-compose.yml");
-    if (dry) {
-      out(`[dry-run] Would pull and restart Docker compose at ${composePath}.`);
-    } else {
-      const pull = runCmd("docker", ["compose", "-f", composePath, "pull"]);
-      const up = pull.ok ? runCmd("docker", ["compose", "-f", composePath, "up", "-d"]) : pull;
-      if (!up.ok) {
-        err(`Docker update failed: ${up.stderr.trim() || "command failed"}`);
-        serviceFailed = true;
-      } else {
-        out("Updated and restarted Docker container.");
-      }
-    }
-  } else if (cfg.mode === "local") {
+  if (cfg.mode === "local") {
     const nodeCheck = checkNode24();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
