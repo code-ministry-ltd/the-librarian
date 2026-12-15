@@ -1,4 +1,4 @@
-name: Release Please
+name: Release
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -52,7 +52,18 @@ jobs:
       - name: Install and build
         run: |
           pnpm install --frozen-lockfile
-          pnpm build
+          # Only what gets published (the docs site and other apps can't block a release).
+          pnpm --filter "@the-librarian/cli..." --filter @the-librarian/cordis-plugin --filter @the-librarian/pi-extension run build
+
+      - name: Fresh-machine install smoke against the release tag
+        run: pnpm smoke:npm
+
+      - name: Check npm supports trusted publishing (>= 11.5.1)
+        run: |
+          set -euo pipefail
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
+            || npm install -g npm@^11.5.1
+          npm --version
 
       - name: Publish public packages (trusted publishing; idempotent)
         env:
