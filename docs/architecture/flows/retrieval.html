@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>An agent searches and resumes · The Librarian 2.0 architecture</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <nav><a href="../index.html">← Architecture overview</a></nav>
+    <main>
+      <h1>Every tool call reads the shelf and leaves a content-free trace</h1>
+      <p>
+        Agents call the four tools over MCP (<code>POST /mcp</code>). Three of them run fixed,
+        parameterised queries; <code>query_sessions</code> runs the agent's own SQL behind a
+        four-layer guard.
+      </p>
+
+      <h2>Each call runs one tool and logs what kind of call it was</h2>
+      <ol class="steps">
+        <li>
+          <code>POST /mcp</code> authenticates the caller, then
+          <code>handleMcpRequest</code> dispatches JSON-RPC to the tool registry
+          (<code>packages/core/src/mcp-server.ts:392</code>, <code>:316</code>).
+        </li>
+        <li>
+          The tool runs: <code>listSessions</code>, <code>searchSessions</code> (FTS5, or exact
+          substring match), <code>readSession</code> or
+          <code>querySessions</code> (<code>packages/core/src/retrieval.ts:216</code>,
+          <code>:476</code>, <code>:959</code>, <code>:1240</code>).
+        </li>
+        <li>
+          The tool records an <code>mcp_events</code> row (<code>retrieval.ts:119</code>): tool,
+          mode, harness, model, success or error code, row counts, latency and a repeat-search
+          streak. No query text and no results are stored
+          (<code>packages/core/src/mcp-events.ts:61</code>).
+        </li>
+        <li>
+          The dashboard's Tool Usage view charts those rows: calls per tool, SQL escape-hatch rate,
+          repeat-search rate, errors and latency.
+        </li>
+      </ol>
+
+      <h2><code>/continue</code> is two read calls</h2>
+      <ol class="steps">
+        <li>
+          <code>list_sessions</code> returns recent sessions with title, summary, harness and token
+          totals.
+        </li>
+        <li>
+          <code>read_session</code> with <code>mode: "resume"</code> returns the session's first one
+          or two user prompts plus everything since its last compaction marker, or its last ~25 KB
+          if it was never compacted (<code>retrieval.ts:959</code>). Compaction markers come from
+          capture, so the resumed context is what the previous agent was actually working from.
+        </li>
+      </ol>
+
+      <h2>Agent-written SQL passes four checks before and while it runs</h2>
+      <figure>
+        <svg viewBox="0 0 360 430" role="img" aria-labelledby="sql-title sql-desc">
+          <title id="sql-title">query_sessions guard layers</title>
+          <desc id="sql-desc">
+            The SQL first passes the hourly rows-read budget check, then the static read-only
+            validator, then an EXPLAIN QUERY PLAN check, then runs with a 200-row and 64 KiB cap
+            before the result reaches the agent. Any layer can reject it.
+          </desc>
+          <defs>
+            <marker
+              id="arrow"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M0 0 10 5 0 10z" />
+            </marker>
+          </defs>
+          <rect class="box" x="60" y="10" width="240" height="52" rx="6" />
+          <text x="180" y="41" text-anchor="middle">1. Hourly budget</text>
+          <path class="wire" d="M180 62V98" />
+          <text class="verb" x="190" y="85">under budget</text>
+          <rect class="box" x="60" y="100" width="240" height="52" rx="6" />
+          <text x="180" y="131" text-anchor="middle">2. Read-only validator</text>
+          <path class="wire" d="M180 152V188" />
+          <text class="verb" x="190" y="175">one SELECT</text>
+          <rect class="box" x="60" y="190" width="240" height="52" rx="6" />
+          <text x="180" y="221" text-anchor="middle">3. Query plan check</text>
+          <path class="wire" d="M180 242V278" />
+          <text class="verb" x="190" y="265">uses indexes</text>
+          <rect class="box" x="60" y="280" width="240" height="52" rx="6" />
+          <text x="180" y="311" text-anchor="middle">4. Run with caps</text>
+          <path class="wire" d="M180 332V368" />
+          <text class="verb" x="190" y="355">≤ 200 rows, ≤ 64 KiB</text>
+          <rect class="store" x="60" y="370" width="240" height="52" rx="6" />
+          <text x="180" y="401" text-anchor="middle">Result to the agent</text>
+        </svg>
+        <figcaption>
+          A query that fails any layer returns a visible error to the agent and never reaches the
+          next one.
+        </figcaption>
+      </figure>
+      <ol class="steps">
+        <li>
+          The per-caller hourly rows-read budget is checked before SQLite is touched
+          (<code>packages/core/src/sql-guard.ts:1432</code>).
+        </li>
+        <li>
+          <code>validateReadOnlySql</code> accepts a single <code>SELECT</code> (or non-recursive
+          <code>WITH … SELECT</code>) over allowlisted tables, and rejects writes,
+          <code>PRAGMA</code>, <code>ATTACH</code>, recursive CTEs, Cartesian joins and long
+          <code>LIKE</code> patterns (<code>:1070</code>).
+        </li>
+        <li>
+          <code>EXPLAIN QUERY PLAN</code> runs on the real database; plans that fully scan
+          <code>turns</code>, scan the FTS index unconstrained or nest full scans are rejected
+          (<code>:1212</code>).
+        </li>
+        <li>
+          The query runs wrapped in a row limit, its output is capped, and the rows it read are
+          charged to the budget (<code>:1416</code>). On Node it runs on a separate read-only SQLite
+          connection.
+        </li>
+      </ol>
+      <p><a href="#why-sql" data-why="why-sql">Why give agents SQL at all?</a></p>
+      <details class="why" id="why-sql">
+        <summary>Why give agents SQL at all?</summary>
+        <dl>
+          <dt>Decision</dt>
+          <dd>Offer read-only SQL as an escape hatch beside the three fixed tools.</dd>
+          <dt>Constraint</dt>
+          <dd>
+            Models already write SQL well; questions such as "which sessions failed this tool most
+            this month" would otherwise need a custom query language or more tools.
+          </dd>
+          <dt>Rejected</dt>
+          <dd>A custom query DSL (v2 spec §1.3).</dd>
+          <dt>Cost accepted</dt>
+          <dd>
+            A large guard (<code>sql-guard.ts</code>) and its adversarial tests, and a budget so one
+            agent can't exhaust a shared runtime.
+          </dd>
+          <dt>Source</dt>
+          <dd>
+            v2 spec §1.3 and §8.1 (maintainer's notes);
+            <code>packages/core/src/sql-guard.ts:1</code> (observed)
+          </dd>
+        </dl>
+      </details>
+
+      <h2>What this page does not cover</h2>
+      <p class="note">
+        Tool parameters (see the generated MCP tools reference in <code>apps/docs</code>), the
+        primer's wording, and the dashboard's own read routes under <code>/api</code>, which call
+        the same retrieval functions.
+      </p>
+    </main>
+
+    <dialog id="why-modal" aria-label="Why this choice was made">
+      <form method="dialog"><button>Close</button></form>
+      <div id="why-body"></div>
+    </dialog>
+
+    <footer data-commit="7e51fc52">
+      Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
+    </footer>
+    <script src="../site.js"></script>
+  </body>
+</html>

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Core · The Librarian 2.0 architecture</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <nav><a href="../index.html">← Architecture overview</a></nav>
+    <main>
+      <h1>Core holds every rule about the shelf, and nothing about where it runs</h1>
+      <p>
+        <code>@the-librarian/core</code> (<code>packages/core</code>) is plain Web-standard
+        TypeScript. It talks to SQLite only through the <code>SqlDb</code> interface:
+        <code>exec</code>, <code>transaction</code> and <code>queryReadOnly</code>
+        (<code>packages/core/src/db/types.ts:19</code>). Its tests run on Node 24
+        <code>node:sqlite</code> and on Cloudflare <code>workerd</code>.
+      </p>
+
+      <h2>Modules</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Module</th>
+            <th>Does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>db/</code></td>
+            <td>Schema and migrations; the <code>SqlDb</code> interface.</td>
+          </tr>
+          <tr>
+            <td><code>ingest.ts</code></td>
+            <td>
+              Atomic, idempotent ingest of transcript deltas; session deletion. See
+              <a href="../flows/capture.html">capture</a>.
+            </td>
+          </tr>
+          <tr>
+            <td><code>retrieval.ts</code></td>
+            <td>The four tools' queries. See <a href="../flows/retrieval.html">retrieval</a>.</td>
+          </tr>
+          <tr>
+            <td><code>sql-guard.ts</code></td>
+            <td>Read-only SQL validation, query-plan check, caps and the rows-read budget.</td>
+          </tr>
+          <tr>
+            <td><code>mcp-server.ts</code>, <code>mcp-events.ts</code></td>
+            <td>Streamable HTTP MCP handler, tool registry, content-free call telemetry.</td>
+          </tr>
+          <tr>
+            <td><code>http-app.ts</code></td>
+            <td>
+              The Hono app: <code>/healthz</code>, <code>/shelf/policy</code>,
+              <code>/primer.md</code>, <code>/mcp</code>, <code>/transcript</code> and the
+              dashboard's <code>/api/*</code>.
+            </td>
+          </tr>
+          <tr>
+            <td><code>redact.ts</code>, <code>tool-breadcrumb.ts</code></td>
+            <td>Server-side secret redaction; failure-aware tool-call formatting.</td>
+          </tr>
+          <tr>
+            <td><code>analytics.ts</code>, <code>model-pricing.ts</code></td>
+            <td>
+              Usage and tool analytics over pre-aggregated rows; model name normalising, prices and
+              cache savings.
+            </td>
+          </tr>
+          <tr>
+            <td><code>titler.ts</code></td>
+            <td>
+              Optional title and two-line summary from a fixed ~2,000-token sample of a session,
+              with any injected LLM client.
+            </td>
+          </tr>
+          <tr>
+            <td><code>primer.ts</code></td>
+            <td>The default primer plus the operator's addendum, capped at 2,048 bytes.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Six tables make a shelf</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Table</th>
+            <th>Holds</th>
+            <th>Fields that matter</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>sessions</code></td>
+            <td>One row per conversation</td>
+            <td>harness, project, machine, member, start/end, last compaction, title, summary</td>
+          </tr>
+          <tr>
+            <td><code>turns</code></td>
+            <td>Verbatim, redacted turns</td>
+            <td>session, seq (unique per session), role, text, tool name, tool ok</td>
+          </tr>
+          <tr>
+            <td><code>turns_fts</code></td>
+            <td>FTS5 index over turn text, kept in step by triggers</td>
+            <td>porter + unicode61 tokenizer</td>
+          </tr>
+          <tr>
+            <td><code>usage_events</code></td>
+            <td>One row per model call's token counts</td>
+            <td>
+              model, input/cache/output/reasoning tokens, cost; private rows have no session or
+              project (a <code>CHECK</code> constraint)
+            </td>
+          </tr>
+          <tr>
+            <td><code>usage_daily</code></td>
+            <td>Daily rollup the dashboard reads</td>
+            <td>day, harness, model, project, machine, member, token sums</td>
+          </tr>
+          <tr>
+            <td><code>mcp_events</code></td>
+            <td>One row per tool call, without content</td>
+            <td>tool, mode, ok, error code, rows, latency, repeat-search streak</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Source: <code>packages/core/src/db/migrations/0001_initial.ts</code> (observed). Deleting a
+        session cascades to its turns, FTS rows and usage events.
+      </p>
+      <p><a href="#why-rollup" data-why="why-rollup">Why a daily rollup table?</a></p>
+      <details class="why" id="why-rollup">
+        <summary>Why a daily rollup table?</summary>
+        <dl>
+          <dt>Decision</dt>
+          <dd>
+            Ingest increments <code>usage_daily</code> in the same transaction as the raw events,
+            and dashboards read only the rollup.
+          </dd>
+          <dt>Constraint</dt>
+          <dd>
+            On Durable Objects, rows read are metered; scanning raw usage for every chart would grow
+            cost with history.
+          </dd>
+          <dt>Rejected</dt>
+          <dd>Aggregating <code>usage_events</code> on each request.</dd>
+          <dt>Cost accepted</dt>
+          <dd>
+            Two copies of the counts to keep consistent; idempotent ingest stops retries
+            double-counting.
+          </dd>
+          <dt>Source</dt>
+          <dd>
+            <code>packages/core/src/analytics.ts:1</code>; <code>ingest.ts:574</code> (observed)
+          </dd>
+        </dl>
+      </details>
+
+      <h2>Three seams let a runtime plug in</h2>
+      <ul>
+        <li><code>SqlDb</code>: the database adapter.</li>
+        <li>
+          <code>authenticate(request)</code>: returns an <code>AuthContext</code> with member,
+          harness, role and whether private mode is allowed (<code>http-app.ts:52</code>). Every
+          route except <code>/healthz</code> requires it.
+        </li>
+        <li>
+          <code>extendApp(app)</code>: mounts runtime-specific routes, such as pairing on the
+          self-hosted server or billing in the Cloud.
+        </li>
+      </ul>
+
+      <h2>What this page does not cover</h2>
+      <p class="note">
+        Tool parameters and the primer text are generated into the docs site's reference pages. The
+        primer's 2,048-byte cap exists because harnesses truncate MCP instructions near 2 KB
+        (<code>primer.ts:3</code>).
+      </p>
+    </main>
+
+    <dialog id="why-modal" aria-label="Why this choice was made">
+      <form method="dialog"><button>Close</button></form>
+      <div id="why-body"></div>
+    </dialog>
+
+    <footer data-commit="7e51fc52">
+      Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
+    </footer>
+    <script src="../site.js"></script>
+  </body>
+</html>

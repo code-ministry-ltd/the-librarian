@@ -65,8 +65,10 @@ export default defineConfig({
           items: [
             { slug: "start-here/what-is-the-librarian" },
             { slug: "start-here/install" },
+            { slug: "start-here/upgrading-from-v1" },
             { slug: "guides/dashboard" },
             { slug: "guides/private-mode" },
+            { slug: "guides/cloud-and-teams" },
           ],
         },
         {

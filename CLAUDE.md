@@ -9,7 +9,7 @@ this file stays the Claude Code entrypoint without duplicating the rules.
 
 ## Design Context
 
-The dashboard redesign (`apps/dashboard`) has a documented design system, set up
+The Reading Room dashboard (`packages/web`) has a documented design system, set up
 with the Impeccable skill. Read these before touching any user-facing component:
 
 - **[PRODUCT.md](./PRODUCT.md)** — strategic: register (`product`), users,

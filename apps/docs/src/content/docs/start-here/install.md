@@ -3,7 +3,7 @@ title: Install & Connect
 description: Install The Librarian 2.0 self-hosted on Node 24 LTS, pair over Tailscale, or connect to The Librarian Cloud.
 ---
 
-> The Librarian 2.0 is currently in pre-release on the `v2` branch. For the frozen 1.x installer, see the [v1 install guide](/v1/start-here/install/).
+> Coming from 1.x? Read [Upgrading from 1.x (or staying on v1)](/start-here/upgrading-from-v1/) first. 1.x servers never update themselves to 2.0.
 
 ## Requirements (self-hosted)
 
@@ -30,7 +30,7 @@ npx @the-librarian/cli install --remote http://marvin.tailnet.ts.net:8787 --pair
 npx @the-librarian/cli install --cloud
 ```
 
-Browser device-login authenticates the machine cleanly with zero manual token copy-paste.
+Browser device-login authenticates the machine cleanly with zero manual token copy-paste. See [Cloud & Teams](/guides/cloud-and-teams/) for accounts, team shelves and billing.
 
 ## Backfill existing transcripts & token stats
 
@@ -42,8 +42,4 @@ Imports historical turns, failure-aware tool breadcrumbs, compaction markers, an
 
 ## Migrating from Librarian 1.x
 
-```sh
-librarian import-v1 /path/to/old-librarian-data
-```
-
-Exports active 1.x memories into a redacted markdown file so you can optionally fold durable preferences into your ≤2 KB Global `AGENTS.md` primer, then run `librarian import` to backfill full lossless v2 transcripts. See the [CLI reference](/reference/cli/) for every flag.
+See [Upgrading from 1.x](/start-here/upgrading-from-v1/): backfill transcripts with `librarian import`, and export your 1.x memories with `librarian import-v1` to fold the durable ones into your primer. The [CLI reference](/reference/cli/) lists every flag.
