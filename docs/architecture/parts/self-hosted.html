@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-hosted server and CLI · The Librarian 2.0 architecture</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <nav><a href="../index.html">← Architecture overview</a></nav>
+    <main>
+      <h1>The self-hosted server is one Node process around the core</h1>
+      <p>
+        <code>@the-librarian/server-node</code> serves the core app, the dashboard and a few
+        self-hosted routes on one port (default <code>8787</code>). The CLI installs it as a user
+        service and wires harnesses to it.
+      </p>
+
+      <h2>Two SQLite connections, so agent SQL can't write</h2>
+      <p>
+        The server opens the shelf twice with <code>node:sqlite</code>: a read-write connection for
+        ingest and settings, and a connection opened <code>readOnly: true</code> for
+        <code>queryReadOnly</code> (<code>packages/server-node/src/sqlite-db.ts:5</code>). Agent SQL
+        from <code>query_sessions</code> runs only on the read-only one, under the core's guard.
+      </p>
+
+      <h2>Secrets stay out of the database</h2>
+      <p>
+        <code>&lt;data-dir&gt;/config.json</code>, mode <code>0600</code>, holds the local token,
+        hashes of paired devices' tokens, single-use pairing codes (in memory, with an expiry) and
+        the optional titler's API credentials (<code>packages/server-node/src/config.ts:3</code>).
+        The SQLite shelf holds no secrets, so it can be exported or backed up as it is.
+      </p>
+
+      <h2>A one-minute maintenance loop prunes, then settles and titles</h2>
+      <ol class="steps">
+        <li>
+          If a retention period is set, delete expired sessions first, keeping the daily usage
+          rollup (<code>packages/server-node/src/scheduler.ts:1</code>).
+        </li>
+        <li>Mark sessions idle for 30 minutes as settled.</li>
+        <li>
+          Only when summaries are on and a titler model is configured, title up to 10 settled
+          sessions per pass. Otherwise the opening prompt stands in for a title.
+        </li>
+      </ol>
+
+      <h2>The CLI sets everything up and backfills history</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Command</th>
+            <th>Does</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>install</code></td>
+            <td>
+              Local: write config, install a <code>systemd --user</code> or
+              <code>launchd</code> service. Remote: exchange a pairing code. Cloud: browser device
+              login. Then wire every detected harness.
+            </td>
+          </tr>
+          <tr>
+            <td><code>import</code></td>
+            <td>
+              Read past sessions from each harness's files and upload them as transcript deltas (or
+              write them straight into a local shelf with <code>--direct</code>).
+            </td>
+          </tr>
+          <tr>
+            <td><code>import-v1</code></td>
+            <td>Export 1.x memories to a redacted markdown file.</td>
+          </tr>
+          <tr>
+            <td>
+              <code>update</code>, <code>server</code>, <code>status</code>, <code>doctor</code>
+            </td>
+            <td>
+              Refresh the service and integrations; start, stop and inspect the server; diagnose.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        A container image runs the same server with its data in <code>/data</code>; the
+        npm-installed server finds the dashboard in the <code>@the-librarian/web</code> package
+        (<code>packages/server-node/src/static.ts:17</code>).
+      </p>
+
+      <h2>What this page does not cover</h2>
+      <p class="note">
+        Flags and defaults: see the generated CLI reference in the docs site. Exposing the server
+        beyond localhost (Tailscale or a reverse proxy) is an operator choice.
+      </p>
+    </main>
+
+    <dialog id="why-modal" aria-label="Why this choice was made">
+      <form method="dialog"><button>Close</button></form>
+      <div id="why-body"></div>
+    </dialog>
+
+    <footer data-commit="7e51fc52">
+      Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
+    </footer>
+    <script src="../site.js"></script>
+  </body>
+</html>

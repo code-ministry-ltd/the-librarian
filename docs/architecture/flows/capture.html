@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A turn is captured · The Librarian 2.0 architecture</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <nav><a href="../index.html">← Architecture overview</a></nav>
+    <main>
+      <h1>A turn is redacted on your machine before the server stores it</h1>
+      <p>
+        This walks the Claude Code hook; the other harnesses use the same shared capture library and
+        differ only in how they read their transcripts.
+      </p>
+
+      <figure>
+        <svg viewBox="0 0 360 400" role="img" aria-labelledby="cap-title cap-desc">
+          <title id="cap-title">Capture flow</title>
+          <desc id="cap-desc">
+            The harness fires the capture hook. The hook reads new transcript lines since its
+            cursor, redacts them and applies private mode, then posts up to two deltas to POST
+            /transcript. The core ingests the delta in one transaction into the SQLite shelf, then
+            acknowledges, and only then does the hook advance its cursor.
+          </desc>
+          <defs>
+            <marker
+              id="arrow"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M0 0 10 5 0 10z" />
+            </marker>
+          </defs>
+          <rect class="box" x="80" y="10" width="200" height="52" rx="6" />
+          <text x="180" y="41" text-anchor="middle">Harness</text>
+          <path class="wire" d="M180 62V108" />
+          <text class="verb" x="190" y="90">fires hook</text>
+          <rect class="box" x="80" y="110" width="200" height="52" rx="6" />
+          <text x="180" y="141" text-anchor="middle">Capture hook</text>
+          <path class="wire" d="M180 162V208" />
+          <text class="verb" x="190" y="190">POSTs redacted delta</text>
+          <rect class="box" x="80" y="210" width="200" height="52" rx="6" />
+          <text x="180" y="241" text-anchor="middle">Core: ingest</text>
+          <path class="wire" d="M180 262V308" />
+          <text class="verb" x="190" y="290">writes in one transaction</text>
+          <rect class="store" x="80" y="310" width="200" height="52" rx="6" />
+          <text x="180" y="341" text-anchor="middle">SQLite shelf</text>
+          <path class="wire" d="M80 236H40V140H78" />
+          <text class="verb" x="10" y="200">acks</text>
+        </svg>
+        <figcaption>
+          The hook moves its cursor only after the server acknowledges, so a failed upload is
+          retried next time and never lost or duplicated.
+        </figcaption>
+      </figure>
+
+      <h2>On the machine: skip, read, redact, split</h2>
+      <ol class="steps">
+        <li>
+          Claude Code fires the hook on <code>UserPromptSubmit</code>, <code>Stop</code> and
+          <code>SessionEnd</code>; it calls
+          <code>runCapture</code> (<code>integrations/claude/scripts/lib/capture.mjs:38</code>).
+        </li>
+        <li>
+          It does nothing if <code>LIBRARIAN_AUTO_SAVE=false</code> (<code>:44</code>) or the
+          project matches <code>.librarianignore</code> (<code>:59</code>).
+        </li>
+        <li>
+          It reads the shelf's private-mode policy, cached on disk, and combines it with the
+          machine's own setting (<code>:85</code>).
+        </li>
+        <li>
+          It reads transcript lines from its per-session cursor. A line too large or unparseable
+          holds the cursor rather than skipping data (<code>:127</code>, <code>:140</code>).
+        </li>
+        <li>
+          The private tracker follows <code>[librarian:private=on|off]</code> markers and redacts
+          every turn's text (<code>integrations/_shared/capture-helpers.mjs:674</code>,
+          <code>:708</code>). Tool calls become breadcrumbs: redacted arguments, plus the tail of
+          the error when the call failed (<code>:372</code>).
+        </li>
+        <li>
+          <code>buildV2Deltas</code> makes up to two payloads: the normal delta, and an anonymous
+          usage-only delta for private turns with no session id or project (<code>:787</code>).
+        </li>
+        <li>
+          <code>postDelta</code> sends each with the bearer token in a header only, refuses
+          redirects, and times out after 10 s (<code>:838</code>). Any failure is logged to a local
+          sidecar file; the turn is never blocked.
+        </li>
+      </ol>
+      <p>
+        <a href="#why-client-side" data-why="why-client-side"
+          >Why redact and strip on the client?</a
+        >
+      </p>
+      <details class="why" id="why-client-side">
+        <summary>Why redact and strip on the client?</summary>
+        <dl>
+          <dt>Decision</dt>
+          <dd>
+            Secrets are redacted and private stretches stripped before upload; the server re-redacts
+            as a backstop.
+          </dd>
+          <dt>Constraint</dt>
+          <dd>
+            Content that never leaves the machine can't leak from the server, its logs or a backup.
+          </dd>
+          <dt>Rejected</dt>
+          <dd>Server-only filtering, which would require trusting the server with everything.</dd>
+          <dt>Cost accepted</dt>
+          <dd>
+            The redaction library is duplicated in every integration (byte-identical copies, plus a
+            Python port for Hermes) and must be kept in step.
+          </dd>
+          <dt>Source</dt>
+          <dd>AGENTS.md house rule 2; v2 spec §1.5 (observed)</dd>
+        </dl>
+      </details>
+
+      <h2>On the server: one atomic, idempotent ingest</h2>
+      <ol class="steps">
+        <li>
+          <code>POST /transcript</code> reads a size-bounded JSON body
+          (<code>packages/core/src/http-app.ts:286</code>).
+        </li>
+        <li>
+          <code>ingestTranscriptDelta</code> (<code>packages/core/src/ingest.ts:574</code>)
+          validates the delta, redacts every turn again, and applies the shelf's private-mode
+          policy: when private mode is allowed, any private turns are dropped and private usage is
+          stored anonymously; when it isn't, the private flags are ignored.
+        </li>
+        <li>On a team shelf it refuses a delta for a session that belongs to another member.</li>
+        <li>
+          Inside one transaction it upserts the session, inserts turns (deduplicated on session and
+          sequence number) and usage events (deduplicated on id), and increments the daily usage
+          rollup. A retried delta changes nothing.
+        </li>
+      </ol>
+
+      <h2>What this page does not cover</h2>
+      <p class="note">
+        Per-harness transcript reading (each integration's README has it),
+        <code>librarian import</code> (it uploads deltas of the same shape from files already on
+        disk, or writes into a local shelf with <code>--direct</code>), and capture gaps on team
+        shelves, which are recorded by the Cloud.
+      </p>
+    </main>
+
+    <dialog id="why-modal" aria-label="Why this choice was made">
+      <form method="dialog"><button>Close</button></form>
+      <div id="why-body"></div>
+    </dialog>
+
+    <footer data-commit="7e51fc52">
+      Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
+    </footer>
+    <script src="../site.js"></script>
+  </body>
+</html>
