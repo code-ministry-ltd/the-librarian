@@ -2,7 +2,6 @@
   "name": "@the-librarian/server-node",
   "version": "2.0.0-alpha.0",
   "description": "Self-hosted Node 24 LTS server for The Librarian 2.0 (native node:sqlite + @the-librarian/core).",
-  "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -33,11 +32,15 @@
     "test": "pnpm run build && pnpm run test:vitest"
   },
   "dependencies": {
-    "@the-librarian/core": "workspace:*"
+    "@the-librarian/core": "workspace:*",
+    "@the-librarian/web": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

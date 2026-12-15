@@ -15,6 +15,9 @@
       "entry": ["tests/workerd/worker.ts", "vitest*.config.ts"],
       "project": ["src/**/*.ts", "tests/**/*.ts"],
       "ignoreDependencies": ["cloudflare", "wrangler"]
+    },
+    "packages/server-node": {
+      "ignoreDependencies": ["@the-librarian/web"]
     }
   }
 }

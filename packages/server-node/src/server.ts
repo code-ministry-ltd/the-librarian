@@ -3,6 +3,7 @@
 // SQLite/JSONL export, and static SPA serving.
 
 import http from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import {
   BodyTooLargeError,
@@ -19,6 +20,10 @@ import { startMaintenanceScheduler, type MaintenanceScheduler } from "./schedule
 import { openNodeSqliteDb, type NodeSqliteHandle } from "./sqlite-db.js";
 import { serveStaticAsset } from "./static.js";
 import { createOpenAiCompatibleLlmClient } from "./titler-client.js";
+
+/** This package's released version (src/ and dist/ both sit one level below package.json). */
+const PACKAGE_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string })
+  .version;
 
 export const SESSION_COOKIE_NAME = "librarian_session";
 const MAX_HTTP_BODY_BYTES = MAX_TRANSCRIPT_BODY_BYTES + 64 * 1024;
@@ -235,7 +240,7 @@ export async function startLibrarianServer(
     db: sqlite.db,
     authenticate,
     llmClient: dynamicLlmClient,
-    serverVersion: options.serverVersion ?? "2.0.0",
+    serverVersion: options.serverVersion ?? PACKAGE_VERSION,
     extendApp(app) {
       app.get("/api/auth/me", (c) =>
         c.json({

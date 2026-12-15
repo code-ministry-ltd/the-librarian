@@ -2,7 +2,7 @@
 manifest_version: 2
 name: librarian
 label: The Librarian
-version: "2.0.0-alpha.0"
+version: "2.0.0-alpha.0" # x-release-please-version
 requires_hermes: ">=0.21.6"
 author: Code Ministry Ltd
 homepage: https://librarian-docs.codeministry.net/connect/hermes/
