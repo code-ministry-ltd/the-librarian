@@ -45,7 +45,7 @@ npx @the-librarian/cli install --remote http://<host>:8787 --pair-code XXXX-XXXX
 npx @the-librarian/cli install --cloud
 ```
 
-Prefer containers? `ghcr.io/code-ministry-ltd/the-librarian:v2` runs the same server with its data in `/data`. Details: [Install & connect](apps/docs/src/content/docs/start-here/install.md) and the [CLI reference](apps/docs/src/content/docs/reference/cli.md).
+Details: [Install & connect](apps/docs/src/content/docs/start-here/install.md) and the [CLI reference](apps/docs/src/content/docs/reference/cli.md).
 
 ## Harnesses
 

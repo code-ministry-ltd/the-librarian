@@ -1,5 +1,5 @@
 // `librarian install`: 30-second setup for:
-//   1. Local native Node 24 background service (zero Docker, auto-wired local auth) + Tailscale pairing
+//   1. Local native Node 24 background service (auto-wired local auth) + Tailscale pairing
 //   2. Remote self-hosted Librarian pairing (`--remote <url> --pair-code <code>` or `--token <t>`)
 //   3. The Librarian Cloud browser device-login (`--cloud` -> the-librarian.codeministry.net)
 // Auto-detects and wires all 8 supported agent harnesses cleanly.

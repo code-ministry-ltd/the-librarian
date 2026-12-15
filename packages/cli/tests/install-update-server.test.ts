@@ -348,24 +348,34 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     expect(codexCfg).toContain("[mcp_servers.other]");
     expect(codexCfg).toContain("[mcp_servers.librarian]");
 
-    // 4. Docker is gone in 2.0: any --docker is refused with a plain message, writing nothing.
+    // 4. Docker is gone in 2.0: any --docker is refused with a plain message, before any
+    //    command runs or any file is written (checked in a fresh, empty HOME).
+    const dockerHome = makeTempDir("librarian-cli-docker-");
+    const dockerEnv = { HOME: dockerHome, XDG_CONFIG_HOME: path.join(dockerHome, ".config") };
+    const dockerCommands: string[] = [];
     for (const args of [
-      ["install", "--docker"],
-      ["update", "--docker"],
-      ["server", "up", "--docker", "--data-dir", path.join(home, "docker-data")],
+      ["install", "--docker", "--harnesses", "claude"],
+      ["update", "--docker=true"],
+      ["server", "up", "--docker", "--data-dir", path.join(dockerHome, "data")],
+      ["server", "down", "--docker"],
+      ["server", "logs", "--docker"],
     ]) {
       const dockerErr: string[] = [];
       expect(
         await runCli(args, {
-          env,
-          runCmd: noopRun,
+          env: dockerEnv,
+          runCmd: (cmd, cmdArgs) => {
+            dockerCommands.push([cmd, ...cmdArgs].join(" "));
+            return { ok: true, stdout: "", stderr: "" };
+          },
           writeOut: () => {},
           writeErr: (l) => dockerErr.push(l),
         }),
       ).toBe(1);
       expect(dockerErr.join("\n")).toContain("--docker is not supported in The Librarian 2.0");
     }
-    expect(fs.existsSync(path.join(home, "docker-data"))).toBe(false);
+    expect(dockerCommands).toEqual([]);
+    expect(fs.readdirSync(dockerHome)).toEqual([]);
     expect(
       await runCli(["server", "logs", "--data-dir", dataDir, "--lines", "10"], {
         env,

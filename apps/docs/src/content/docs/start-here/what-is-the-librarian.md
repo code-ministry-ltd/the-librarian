@@ -13,6 +13,6 @@ Instead of running lossy background LLM extraction pipelines over your conversat
 - **Zero agent write tools:** Capture happens automatically in your harness hooks with client-side secret redaction and `.librarianignore` filtering.
 - **Privacy first:** Turning on private mode (`/toggle-private`) strips all prose, tool calls, project names, and real session IDs on your machine before anything leaves the host while keeping anonymous token/cost charts accurate.
 - **Token & MCP tool analytics:** Monthly trends, per-harness and per-model breakdowns, cache hit rates and savings, plus search-quality telemetry.
-- **Self-hosted or Cloud:** Run the lightweight Node 24 LTS server locally (or over Tailscale) with zero Docker required, or connect to hosted Cloudflare Cloud.
+- **Self-hosted or Cloud:** Run the lightweight Node 24 LTS server locally (or over Tailscale) with no Docker, or connect to hosted Cloudflare Cloud.
 
 Looking for the 1.x curated memory / handoff / journal docs? Browse the [archived v1 documentation](/v1/).

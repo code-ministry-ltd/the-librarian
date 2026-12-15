@@ -53,7 +53,7 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     return 0;
   }
 
-  if (boolFlag(flags, "docker")) {
+  if (flags.docker !== undefined) {
     err(
       "--docker is not supported in The Librarian 2.0: it runs as a native background service. Run the same command without --docker.",
     );
