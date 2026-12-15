@@ -221,7 +221,7 @@ export function installNativeService(
     kind: "unsupported",
     unitPath: null,
     started: false,
-    note: `Native background daemon is supported on Linux (systemd) and macOS (launchd); on ${platform} run \`librarian server up --foreground\` or \`--docker\`.`,
+    note: `Native background daemon is supported on Linux (systemd) and macOS (launchd); on ${platform} run \`librarian server up --foreground\` instead.`,
   };
 }
 
