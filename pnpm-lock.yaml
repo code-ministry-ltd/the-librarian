@@ -191,6 +191,9 @@ importers:
       '@the-librarian/core':
         specifier: workspace:*
         version: link:../core
+      '@the-librarian/web':
+        specifier: workspace:*
+        version: link:../web
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

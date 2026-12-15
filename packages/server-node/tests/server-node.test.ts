@@ -54,7 +54,11 @@ describe("@the-librarian/server-node (real HTTP + real Node 24 node:sqlite)", ()
     expect(() => srv.sqlite.db.queryReadOnly("DROP TABLE meta")).toThrow(/readonly/i);
 
     // Public `/healthz` works; protected routes refuse unauthenticated requests with 401.
-    expect((await fetch(`${srv.url}/healthz`)).status).toBe(200);
+    const healthz = await fetch(`${srv.url}/healthz`);
+    expect(healthz.status).toBe(200);
+    // Reports the released package version (kept in step by release-please), not a constant.
+    const { version } = (await import("../package.json", { with: { type: "json" } })).default;
+    expect(((await healthz.json()) as { version: string }).version).toBe(version);
     for (const p of ["/primer.md", "/mcp", "/transcript", "/api/sessions", "/api/auth/me"]) {
       const res = await fetch(`${srv.url}${p}`, {
         method: p === "/mcp" || p === "/transcript" ? "POST" : "GET",

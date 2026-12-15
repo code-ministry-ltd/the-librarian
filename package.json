@@ -23,6 +23,7 @@
     "test:hermes": "cd integrations/hermes && ruff check . && ruff format --check . && python3 -m py_compile librarian/*.py tests/*.py && pytest",
     "docs:gen": "node --no-warnings scripts/docs-gen.mjs",
     "docs:screenshots": "node --no-warnings scripts/docs-screenshots.mjs",
+    "smoke:npm": "node --no-warnings scripts/smoke-npm-install.mjs",
     "check:docs": "node --no-warnings scripts/check-docs.mjs",
     "review:prompts": "node --no-warnings scripts/review-prompts.mjs"
   },

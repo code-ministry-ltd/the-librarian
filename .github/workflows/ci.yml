@@ -54,6 +54,38 @@ jobs:
       - name: Guard — generated docs reference is in sync
         run: pnpm check:docs
 
+  npm-install-smoke:
+    name: Fresh-machine npm install smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable corepack (pnpm)
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Pack, install the CLI into an empty HOME, start the server, probe it
+        run: pnpm smoke:npm
+
   docs:
     name: Docs site & Web UI smoke (Playwright)
     runs-on: ubuntu-latest

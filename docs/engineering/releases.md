@@ -10,7 +10,12 @@
 
 - On `main`, `release-please` automatically maintains a single rolling Release PR (`chore(main): release X.Y.Z`) that batches `feat:` and `fix:` commits since the last release, bumps workspace package versions in lockstep, and updates `CHANGELOG.md`.
 - Internal `docs:`, `refactor:`, `test:`, and `chore:` PRs do not trigger noisy standalone releases.
-- **To ship a release:** click **Merge** on the rolling Release PR whenever you want to publish a batch (weekly, per milestone, or immediately for an urgent fix). Merging it automatically creates the `vX.Y.Z` Git tag and GitHub Release, which triggers npm publishing (`@the-librarian/{cli,core,web}`) and GHCR Docker image builds.
+- **To ship a release:** click **Merge** on the rolling Release PR whenever you want to publish a batch (weekly, per milestone, or immediately for an urgent fix). Merging it automatically creates the `vX.Y.Z` Git tag and GitHub Release, which triggers `.github/workflows/release.yml` to:
+  - publish `@the-librarian/{core,web,server-node,cli,cordis-plugin,pi-extension}` to npm (`latest` for stable versions, `next` for pre-releases), packed with `pnpm pack` so `workspace:*` dependencies become real versions, and published with npm trusted publishing and provenance;
+  - build, smoke-test (healthz + dashboard) and push `ghcr.io/code-ministry-ltd/the-librarian:vX.Y.Z`, plus `:v2` and `:latest` for stable versions or `:next` for pre-releases.
+- **Versions move in lockstep.** release-please bumps every package manifest, the Antigravity plugin manifest, the Hermes plugin (`plugin.yaml`, `__init__.py`) and `CLI_VERSION` (marked `x-release-please-version`). Never edit them by hand.
+- **npm trusted publishing** is configured per package on npmjs.com for this repo and `.github/workflows/release.yml`. A package's first publish can't use it yet: set the `NPM_TOKEN` repository secret for that release, configure the trusted publisher, then delete the secret.
+- **Before releasing**, CI's *Fresh-machine npm install smoke* (Linux + macOS) must be green: it packs the packages, installs only the CLI into an empty `HOME`, runs `librarian install`, starts the server and checks `/healthz`, the dashboard and the 4 MCP tools. Run it locally with `pnpm build && pnpm smoke:npm`.
 - **Hermes Plugin Catalog:** Only when `integrations/hermes/librarian/` changes in a release, open the follow-up PR to `NousResearch/hermes-agent` updating `sha` and `version` in `plugin-catalog/librarian.yaml`.
 
-*(During Phases 1–3 on the `v2` branch prior to public `2.0.0`, pre-releases such as `2.0.0-alpha.1` are cut explicitly at phase exit gates under the npm `next` dist-tag.)*
+*(`2.0.0` is the first release cut from `main` by release-please; its changelog starts at `bootstrap-sha`, where `v2` branched from the frozen 1.x line. 1.x lives on the `v1` branch and the `ghcr.io/code-ministry-ltd/the-librarian:v1` image.)*

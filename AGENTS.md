@@ -33,6 +33,7 @@ pnpm knip              # unused files, exports & dependencies
 pnpm test              # Vitest across Node 24 + workerd
 pnpm test:hermes       # ruff check/format + py_compile + pytest (integrations/hermes)
 pnpm check:docs        # verify generated MCP/CLI/primer docs are in sync
+pnpm smoke:npm         # pack, install the CLI into an empty HOME, start the server, probe it (after build)
 pnpm review:prompts    # assemble verbatim blind-reviewer packets
 ```
 
