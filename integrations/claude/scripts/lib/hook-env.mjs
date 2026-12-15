@@ -44,7 +44,8 @@ export function resolveHookEnv(argv, env) {
   const token = typeof cfg?.token === "string" ? cfg.token.trim() : "";
   if (!mcpUrl || !token) return null;
   const next = { ...env, LIBRARIAN_MCP_URL: mcpUrl, LIBRARIAN_AGENT_TOKEN: token };
-  if (typeof cfg.machine === "string" && cfg.machine.trim()) next.LIBRARIAN_MACHINE = cfg.machine;
+  const machine = typeof cfg.machine === "string" ? cfg.machine.trim() : "";
+  if (machine) next.LIBRARIAN_MACHINE = machine;
   if (stateDir) next.CLAUDE_PLUGIN_DATA = stateDir;
   return next;
 }

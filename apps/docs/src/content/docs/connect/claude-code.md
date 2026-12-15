@@ -19,6 +19,10 @@ This sets up everything Claude Code needs, with no plugin to install:
 
 The hooks ignore the `LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` shell variables, which Librarian 1.x also sets for its own server. On a machine that still runs the 1.x Claude Code plugin, both keep working: 1.x captures to the 1.x server and 2.x to the 2.x server.
 
+The hooks run `node`, so Node must be on the `PATH` Claude Code starts its hooks with. If `~/.claude/settings.json` can't be read as JSON, install leaves it alone and sets up search and commands only, saying capture was not wired.
+
+Use either these hooks or the Claude Code plugin from the marketplace, not both: with both, the primer is delivered twice and every turn is sent twice (the server keeps one copy). During the 2.0 beta the marketplace still serves the 1.x plugin, which is fine to keep alongside, since it talks to your 1.x server.
+
 To remove the 2.x hooks, delete the entries whose command contains `the-librarian/claude-hooks` from `~/.claude/settings.json`.
 
 ## What gets captured
