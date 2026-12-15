@@ -2,6 +2,9 @@ name: CI
 
 on:
   push:
+  # release-please pushes its Release PR with GITHUB_TOKEN, which never triggers
+  # workflows, so a maintainer runs CI on that branch by hand (see releases.md).
+  workflow_dispatch:
 
 permissions:
   contents: read
