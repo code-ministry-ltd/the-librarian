@@ -15,6 +15,7 @@ import {
   type SqlQueryResult,
   type SqlRow,
 } from "@the-librarian/core";
+import { V1DataDirError, assertNotV1DataDir } from "./v1-data-dir.js";
 
 export interface NodeSqliteHandle {
   readonly db: SqlDb;
@@ -52,6 +53,27 @@ function executeStatement<T extends SqlRow>(
 }
 
 /**
+ * Throw if `dbPath` is a database left by Librarian 1.x's retired SQLite backend (it has a
+ * `memories` table, or `sessions` without 2.x's `schema_migrations`). Opens read-only; never writes.
+ */
+function assertNotV1Database(dbPath: string): void {
+  if (!fs.existsSync(dbPath)) return;
+  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  let tables: Set<string>;
+  try {
+    const rows = ro.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+      name: string;
+    }[];
+    tables = new Set(rows.map((r) => r.name));
+  } finally {
+    ro.close();
+  }
+  if (tables.has("memories") || (tables.has("sessions") && !tables.has("schema_migrations"))) {
+    throw new V1DataDirError(path.dirname(dbPath), [path.basename(dbPath)]);
+  }
+}
+
+/**
  * Open (or create + migrate) a self-hosted Librarian SQLite database at `dbPath`.
  */
 export function openNodeSqliteDb(
@@ -59,6 +81,8 @@ export function openNodeSqliteDb(
   options: { autoMigrate?: boolean | undefined } = {},
 ): NodeSqliteHandle {
   const resolvedPath = path.resolve(dbPath);
+  assertNotV1DataDir(path.dirname(resolvedPath));
+  assertNotV1Database(resolvedPath);
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true, mode: 0o700 });
 
   const rw = new DatabaseSync(resolvedPath, { enableForeignKeyConstraints: true });

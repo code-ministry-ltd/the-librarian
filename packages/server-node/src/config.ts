@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { assertNotV1DataDir } from "./v1-data-dir.js";
 
 export const CONFIG_FILENAME = "config.json";
 export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -161,6 +162,7 @@ export function openConfigStore(
   options: { initialAdminToken?: string | undefined } = {},
 ): ConfigStore {
   const resolvedDir = path.resolve(dataDir);
+  assertNotV1DataDir(resolvedDir);
   fs.mkdirSync(resolvedDir, { recursive: true, mode: 0o700 });
   const configPath = path.join(resolvedDir, CONFIG_FILENAME);
 
@@ -379,3 +381,5 @@ export function openConfigStore(
     },
   };
 }
+
+export { V1DataDirError, assertNotV1DataDir, findV1DataDirMarkers } from "./v1-data-dir.js";

@@ -46,6 +46,8 @@ v2 starts with an empty shelf, then fills it from the transcripts your harnesses
 
    This starts the v2 server as a background service on port `8787` and rewires every harness it finds to v2: MCP config, `/continue` and `/toggle-private`. For Claude Code, also update the plugin from the marketplace (unpinned) to get v2's capture hooks.
 
+   v2 keeps its data in its own folder. If `LIBRARIAN_DATA_DIR` (or `--data-dir`) points at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there. Unset it, or point it somewhere else.
+
 2. **Backfill your history.** v2 reads past conversations straight from each harness's own files:
 
    ```sh
