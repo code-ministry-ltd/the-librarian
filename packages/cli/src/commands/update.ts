@@ -3,6 +3,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNotV1DataDir } from "@the-librarian/server-node/config";
 import {
   defaultDataDir,
   readClientConfig,
@@ -42,6 +43,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
 
   if (useDocker) {
     const dataDir = cfg.dataDir ?? defaultDataDir(env);
+    assertNotV1DataDir(dataDir);
     const composePath = path.join(dataDir, "docker-compose.yml");
     if (dry) {
       out(`[dry-run] Would pull and restart Docker compose at ${composePath}.`);
@@ -62,6 +64,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
       return 1;
     }
     const dataDir = cfg.dataDir ?? defaultDataDir(env);
+    assertNotV1DataDir(dataDir);
     let fallbackHost = DEFAULT_LOCAL_HOST;
     let fallbackPort = DEFAULT_LOCAL_PORT;
     try {

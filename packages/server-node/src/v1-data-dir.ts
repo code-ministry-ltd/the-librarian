@@ -37,7 +37,7 @@ export class V1DataDirError extends Error {
 }
 
 /** The 1.x-only entries present in `dataDir` (empty when the folder is missing or not 1.x). */
-export function findV1DataDirMarkers(dataDir: string): string[] {
+function findV1DataDirMarkers(dataDir: string): string[] {
   const resolved = path.resolve(dataDir);
   return V1_MARKERS.filter((name) => fs.existsSync(path.join(resolved, name)));
 }

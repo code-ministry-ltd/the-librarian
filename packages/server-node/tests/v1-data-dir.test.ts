@@ -98,6 +98,19 @@ describe("2.x refuses a Librarian 1.x data folder and leaves it untouched", () =
     expect(snapshot(dir)).toEqual(before);
   });
 
+  it("openNodeSqliteDb refuses a WAL-mode 1.x database with only a sessions table, creating no -wal/-shm files", () => {
+    const dir = makeTempDir("librarian-v1-wal-");
+    const db = new DatabaseSync(path.join(dir, "librarian.sqlite"));
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at TEXT)");
+    db.close(); // checkpoints and removes -wal/-shm
+    const before = snapshot(dir);
+    expect(Object.keys(before)).toEqual(["librarian.sqlite"]);
+
+    expect(() => openNodeSqliteDb(path.join(dir, "librarian.sqlite"))).toThrow(V1DataDirError);
+    expect(snapshot(dir)).toEqual(before);
+  });
+
   it("startLibrarianServer refuses a 1.x folder before writing anything", async () => {
     const dir = makeV1DataDir();
     const before = snapshot(dir);

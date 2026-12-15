@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { assertNotV1DataDir } from "@the-librarian/server-node/config";
 import { resolveHome } from "./client-config.js";
 
 const SAFE_HOST_RE = /^[a-zA-Z0-9._:-]+$/;
@@ -176,6 +177,7 @@ export function installNativeService(
     readonly dryRun?: boolean | undefined;
   } = {},
 ): ServiceInstallResult {
+  assertNotV1DataDir(spec.dataDir);
   const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
   const run = opts.run ?? defaultCommandRunner;

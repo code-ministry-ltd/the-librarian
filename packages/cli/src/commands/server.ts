@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNotV1DataDir } from "@the-librarian/server-node/config";
 import {
   clientConfigPath,
   defaultDataDir,
@@ -127,6 +128,8 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   const platform = opts.platform ?? process.platform;
   const cfg = readClientConfig(env);
   const dataDir = path.resolve(opts.dataDir ?? cfg?.dataDir ?? defaultDataDir(env));
+  // Before any subcommand writes a service file, compose file or log into the folder.
+  assertNotV1DataDir(dataDir);
 
   let host: string;
   try {

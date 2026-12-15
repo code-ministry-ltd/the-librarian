@@ -32,7 +32,7 @@ export {
   type StartServerOptions,
 } from "./server.js";
 export { openNodeSqliteDb, type NodeSqliteHandle } from "./sqlite-db.js";
-export { V1DataDirError, assertNotV1DataDir, findV1DataDirMarkers } from "./v1-data-dir.js";
+export { V1DataDirError } from "./v1-data-dir.js";
 export { resolveStaticDir, serveStaticAsset } from "./static.js";
 export { createOpenAiCompatibleLlmClient, DEFAULT_LLM_TIMEOUT_MS } from "./titler-client.js";
 
