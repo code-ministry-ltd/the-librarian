@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { openConfigStore } from "@the-librarian/server-node/config";
+import { assertNotV1DataDir, openConfigStore } from "@the-librarian/server-node/config";
 import {
   ALL_HARNESSES,
   defaultDataDir,
@@ -270,6 +270,8 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   const port = opts.port ?? DEFAULT_LOCAL_PORT;
   const dataDir = path.resolve(opts.dataDir ?? defaultDataDir(env));
   const dry = Boolean(opts.dryRun);
+  // Also on --dry-run, so a rehearsal shows the problem before the real run.
+  if (mode === "local" || mode === "docker") assertNotV1DataDir(dataDir);
 
   let mcpUrl: string;
   let token = opts.token?.trim() ?? "";

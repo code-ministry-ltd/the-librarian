@@ -382,4 +382,4 @@ export function openConfigStore(
   };
 }
 
-export { V1DataDirError, assertNotV1DataDir, findV1DataDirMarkers } from "./v1-data-dir.js";
+export { V1DataDirError, assertNotV1DataDir } from "./v1-data-dir.js";

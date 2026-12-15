@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { pathToFileURL } from "node:url";
 import {
   migrate,
   type SqlDb,
@@ -54,11 +55,15 @@ function executeStatement<T extends SqlRow>(
 
 /**
  * Throw if `dbPath` is a database left by Librarian 1.x's retired SQLite backend (it has a
- * `memories` table, or `sessions` without 2.x's `schema_migrations`). Opens read-only; never writes.
+ * `memories` table, or `sessions` without 2.x's `schema_migrations`). Never writes: a plain
+ * read-only open of a WAL database still creates `-wal` and `-shm` files beside it, so this opens
+ * it as immutable, which reads the main file only.
  */
 function assertNotV1Database(dbPath: string): void {
   if (!fs.existsSync(dbPath)) return;
-  const ro = new DatabaseSync(dbPath, { readOnly: true });
+  const url = pathToFileURL(dbPath);
+  url.searchParams.set("immutable", "1");
+  const ro = new DatabaseSync(url, { readOnly: true });
   let tables: Set<string>;
   try {
     const rows = ro.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
