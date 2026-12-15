@@ -3,7 +3,7 @@ title: Install & Connect
 description: Install The Librarian 2.0 self-hosted on Node 24 LTS, pair over Tailscale, or connect to The Librarian Cloud.
 ---
 
-> Coming from 1.x? Read [Upgrading from 1.x (or staying on v1)](/start-here/upgrading-from-v1/) first. 1.x servers never update themselves to 2.0.
+> Coming from 1.x? Read [Upgrading from 1.x (or staying on v1)](/start-here/upgrading-from-v1/) first. 1.x servers from 1.54.9 on never update themselves to 2.0; older ones need care.
 
 ## Requirements (self-hosted)
 
@@ -21,7 +21,7 @@ This sets up `<data-dir>/config.json` (`0600`), installs a native Node 24 backgr
 ## Pair a second machine over Tailscale
 
 ```sh
-npx @the-librarian/cli install --remote http://marvin.tailnet.ts.net:8787 --pair-code XXXX-XXXX
+npx @the-librarian/cli install --remote http://<host>.<tailnet>.ts.net:8787 --pair-code XXXX-XXXX
 ```
 
 ## Connect to The Librarian Cloud

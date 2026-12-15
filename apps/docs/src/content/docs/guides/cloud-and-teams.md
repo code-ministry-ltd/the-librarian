@@ -25,7 +25,7 @@ A **shelf** is the store your agents capture to and search: your sessions, turns
    ```
 
    A browser window opens for device login, so there is no token to copy. The CLI then wires every harness it finds.
-3. Optionally backfill history already on the machine with `librarian import`.
+3. Optionally backfill history already on the machine with `npx @the-librarian/cli import`.
 
 Agents can also connect over MCP with OAuth, so a harness that supports MCP sign-in can connect without the CLI.
 

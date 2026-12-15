@@ -13,7 +13,11 @@ The Librarian 2.0 is a different product from 1.x, not an update to it:
 | Slash commands | `/handoff`, `/takeover`, `/toggle-private` | `/continue`, `/toggle-private` |
 | Server | Docker container (MCP on one port, dashboard on `:3042`) | Node 24 service, no Docker needed (MCP and dashboard on `:8787`) |
 
-There is no automatic migration, and none is needed to keep 1.x running: **1.x servers never update themselves to 2.x.** `librarian server update` on 1.x skips any 2.x release and prints a notice pointing here.
+There is no automatic migration, and none is needed to keep 1.x running. **From 1.54.9, a 1.x server never updates itself to 2.x:** `librarian server update` and the automatic update timer skip any 2.x release and print a notice pointing to these docs.
+
+:::caution[Older than 1.54.9?]
+Earlier 1.x servers have no such cap: their `server update` and automatic update would try to install 2.x. Check with `npx @the-librarian/cli@1 server status`, and if you're below 1.54.9, run `npx @the-librarian/cli@1 server update` now to move to 1.54.9, or turn automatic updates off.
+:::
 
 ## Staying on v1
 
@@ -45,17 +49,17 @@ v2 starts with an empty shelf, then fills it from the transcripts your harnesses
 2. **Backfill your history.** v2 reads past conversations straight from each harness's own files:
 
    ```sh
-   librarian import
+   npx @the-librarian/cli import
    ```
 
    It redacts secrets, honours `.librarianignore` and skips private-mode stretches. Run it on every machine you used.
 
-3. **Keep what your memories taught your agents (optional).** v2 has no memory store; standing instructions belong in the ≤2 KB [primer](/reference/primer/) addendum (Settings → Primer). Export your active 1.x memories to a markdown file to choose from:
+3. **Keep what your memories taught your agents (optional).** v2 has no memory store; standing instructions belong in the [primer](/reference/primer/) addendum (Settings → Primer); the default primer and your addendum together are capped at 2 KB. Export your active 1.x memories to a markdown file to choose from:
 
    ```sh
    # Copy the 1.x data volume out of Docker (read-only mount), then export.
    docker run --rm -v librarian_data:/data:ro -v "$PWD/librarian-v1":/out alpine cp -a /data/. /out/
-   librarian import-v1 ./librarian-v1 --out v1-memories.md
+   npx @the-librarian/cli import-v1 ./librarian-v1 --out v1-memories.md
    ```
 
    `import-v1` redacts secrets and writes nothing to your v2 shelf. Pass `--include-archived` to include archived memories.

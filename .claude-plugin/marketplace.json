@@ -4,14 +4,22 @@
     "name": "Jim Sangwine",
     "email": "jim@sangwine.net"
   },
-  "description": "The Librarian — durable memory + cross-harness handoffs for Claude Code, served by your own Librarian MCP server.",
+  "description": "The Librarian 2.0 — lossless transcript memory and token analytics for Claude Code, served by your Librarian server or The Librarian Cloud.",
   "plugins": [
     {
       "name": "the-librarian",
       "source": "./integrations/claude",
-      "description": "Durable memory for Claude Code: automatic transcript capture + recall-awareness hooks, a native-memory write-block, the MCP server config, and three slash commands (/handoff, /takeover, /toggle-private).",
+      "description": "Lossless transcript memory and token analytics for Claude Code, backed by your Librarian 2.0 MCP server: 4 read-only search/SQL tools, primer delivery, automatic client-redacted transcript and token capture, and /toggle-private + /continue commands.",
       "license": "Apache-2.0",
-      "keywords": ["memory", "handoff", "mcp", "librarian", "recall", "cross-harness"]
+      "keywords": [
+        "memory",
+        "transcripts",
+        "search",
+        "mcp",
+        "librarian",
+        "token-analytics",
+        "cross-harness"
+      ]
     }
   ]
 }

@@ -10,7 +10,7 @@
 
 > **[Documentation →](https://librarian-docs.codeministry.net/)** — install, connect your agents, guides and reference.
 >
-> **Running 1.x?** 1.x servers never update themselves to 2.0. See [Upgrading from 1.x (or staying on v1)](apps/docs/src/content/docs/start-here/upgrading-from-v1.md); the 1.x code lives on the [`v1` branch](https://github.com/code-ministry-ltd/the-librarian/tree/v1).
+> **Running 1.x?** From 1.54.9, 1.x servers never update themselves to 2.0; older 1.x servers should update to 1.54.9 first. See [Upgrading from 1.x (or staying on v1)](apps/docs/src/content/docs/start-here/upgrading-from-v1.md); the 1.x code lives on the [`v1` branch](https://github.com/code-ministry-ltd/the-librarian/tree/v1).
 
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
