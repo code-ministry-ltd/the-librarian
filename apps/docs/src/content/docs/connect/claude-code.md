@@ -3,7 +3,7 @@ title: Claude Code
 description: Connect Claude Code to The Librarian 2.0 (Streamable HTTP MCP, Stop capture hook, token analytics, and /continue + /toggle-private).
 ---
 
-Claude Code connects to The Librarian 2.0 via Streamable HTTP MCP (4 read-only search tools) and a fail-soft `Stop` hook that captures verbatim prose, failure-aware tool breadcrumbs, compaction markers, and Anthropic token usage.
+Claude Code connects to The Librarian 2.0 via Streamable HTTP MCP (4 read-only search tools), a primer delivered at session start, and fail-soft capture hooks that capture verbatim prose, failure-aware tool breadcrumbs, compaction markers, and Anthropic token usage.
 
 ## Automatic setup (recommended)
 
@@ -11,9 +11,15 @@ Claude Code connects to The Librarian 2.0 via Streamable HTTP MCP (4 read-only s
 npx @the-librarian/cli install --harnesses claude
 ```
 
-This wires `~/.claude.json` with `Authorization: Bearer <token>` and `X-Librarian-Harness: claude`, installs `/continue` and `/toggle-private` under `~/.claude/commands/`, and removes any stale v1 `/handoff` or `/takeover` commands.
+This sets up everything Claude Code needs, with no plugin to install:
 
-To enable automatic `Stop` transcript & token-usage capture, install the Claude Code plugin from `integrations/claude` (or the marketplace) and export `LIBRARIAN_MCP_URL` + `LIBRARIAN_AGENT_TOKEN` via `source ~/.config/the-librarian/env.sh`.
+- **Search:** the `librarian` MCP server in `~/.claude.json`, with `Authorization: Bearer <token>` and `X-Librarian-Harness: claude`.
+- **Capture and the primer:** `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd` hooks in `~/.claude/settings.json`. The hook scripts are copied to `~/.config/the-librarian/claude-hooks/`, read the server address and token from `~/.config/the-librarian/client.json`, and keep their progress in `~/.local/state/the-librarian/claude/`. Your own hooks in `settings.json` are kept, and running install again replaces these entries rather than adding more.
+- **Commands:** `/continue` and `/toggle-private` under `~/.claude/commands/`, removing any stale v1 `/handoff` or `/takeover` commands.
+
+The hooks ignore the `LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` shell variables, which Librarian 1.x also sets for its own server. On a machine that still runs the 1.x Claude Code plugin, both keep working: 1.x captures to the 1.x server and 2.x to the 2.x server.
+
+To remove the 2.x hooks, delete the entries whose command contains `the-librarian/claude-hooks` from `~/.claude/settings.json`.
 
 ## What gets captured
 

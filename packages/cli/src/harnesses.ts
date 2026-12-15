@@ -8,7 +8,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { ALL_HARNESSES, resolveHome, type HarnessId } from "./client-config.js";
+import { fileURLToPath } from "node:url";
+import { ALL_HARNESSES, clientConfigPath, resolveHome, type HarnessId } from "./client-config.js";
 
 const CONTINUE_MD = [
   "---",
@@ -211,6 +212,87 @@ export function parseHarnessList(raw: string | undefined): ParseHarnessListResul
   return { ok: true, harnesses: valid };
 }
 
+// ---------------------------------------------------------------------------
+// Claude Code capture hooks (wired directly, without the plugin marketplace)
+// ---------------------------------------------------------------------------
+
+/**
+ * The Claude Code hook scripts: `dist/claude-hooks` in the published package (copied there at
+ * build time), or the repo's `integrations/claude/scripts` when running from source.
+ */
+function bundledClaudeHooksDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    path.join(here, "claude-hooks"),
+    path.resolve(here, "../../../integrations/claude/scripts"),
+  ];
+  return candidates.find((dir) => fs.existsSync(path.join(dir, "on-stop.mjs"))) ?? candidates[0]!;
+}
+
+/** Path segment that marks a hook entry as ours, so reinstalling replaces rather than duplicates. */
+const CLAUDE_HOOKS_MARKER = `${path.sep}the-librarian${path.sep}claude-hooks${path.sep}`;
+
+const CLAUDE_HOOK_EVENTS: readonly {
+  readonly event: string;
+  readonly script: string;
+  readonly timeout: number;
+}[] = [
+  { event: "SessionStart", script: "on-session-start.mjs", timeout: 10 },
+  { event: "UserPromptSubmit", script: "on-stop.mjs", timeout: 15 },
+  { event: "Stop", script: "on-stop.mjs", timeout: 30 },
+  { event: "SessionEnd", script: "on-stop.mjs", timeout: 30 },
+];
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+/** 2.x's own cursor folder for Claude Code capture (never 1.x's `~/.librarian`). */
+function claudeStateDir(env: Readonly<Record<string, string | undefined>>): string {
+  const xdgState = env.XDG_STATE_HOME?.trim();
+  const base = xdgState || path.join(resolveHome(env), ".local", "state");
+  return path.join(base, "the-librarian", "claude");
+}
+
+/**
+ * Merge our capture/primer hooks into Claude Code's user settings object. Entries we wrote before
+ * are replaced; everything else (the user's own hooks, other plugins' settings) is kept as is.
+ */
+function mergeClaudeHooks(
+  settings: Record<string, unknown>,
+  hooksDir: string,
+  configFile: string,
+  stateDir: string,
+): Record<string, unknown> {
+  const hooks =
+    settings.hooks && typeof settings.hooks === "object" && !Array.isArray(settings.hooks)
+      ? { ...(settings.hooks as Record<string, unknown>) }
+      : {};
+  for (const { event, script, timeout } of CLAUDE_HOOK_EVENTS) {
+    const existing = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
+    const kept = existing.filter((entry) => {
+      const inner = (entry as { hooks?: unknown } | null)?.hooks;
+      return !(
+        Array.isArray(inner) &&
+        inner.some((h) => {
+          const command = (h as { command?: unknown } | null)?.command;
+          return typeof command === "string" && command.includes(CLAUDE_HOOKS_MARKER);
+        })
+      );
+    });
+    const command = [
+      "node",
+      shellQuote(path.join(hooksDir, script)),
+      "--client-config",
+      shellQuote(configFile),
+      "--state-dir",
+      shellQuote(stateDir),
+    ].join(" ");
+    hooks[event] = [...kept, { hooks: [{ type: "command", command, timeout }] }];
+  }
+  return { ...settings, hooks };
+}
+
 export function wireHarness(
   harness: HarnessId,
   target: HarnessWireTarget,
@@ -226,15 +308,46 @@ export function wireHarness(
 
   if (harness === "claude") {
     const claudeJson = path.join(home, ".claude.json");
+    const settingsJson = path.join(home, ".claude", "settings.json");
     const cmdDir = path.join(home, ".claude", "commands");
+    const configDir = path.dirname(clientConfigPath(env));
+    const hooksDir = path.join(configDir, "claude-hooks");
     const files = [
       claudeJson,
+      settingsJson,
+      hooksDir,
       path.join(cmdDir, "continue.md"),
       path.join(cmdDir, "toggle-private.md"),
     ];
     if (!dry) {
       const existing = readExistingJsonObject(claudeJson);
       if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
+      const settings = readExistingJsonObject(settingsJson);
+      if (!settings.ok) return { harness, wired: false, files: [], note: settings.reason };
+      const bundledHooks = bundledClaudeHooksDir();
+      if (!fs.existsSync(path.join(bundledHooks, "on-stop.mjs"))) {
+        return {
+          harness,
+          wired: false,
+          files: [],
+          note: `Claude Code capture scripts are missing from this install (${bundledHooks}); reinstall @the-librarian/cli.`,
+        };
+      }
+      // A fixed copy outside the npx cache, which can be cleared at any time.
+      fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+      const staging = `${hooksDir}.tmp-${process.pid}`;
+      fs.rmSync(staging, { recursive: true, force: true });
+      fs.cpSync(bundledHooks, staging, {
+        recursive: true,
+        filter: (p) => fs.statSync(p).isDirectory() || p.endsWith(".mjs"),
+      });
+      fs.rmSync(hooksDir, { recursive: true, force: true });
+      fs.renameSync(staging, hooksDir);
+      writeJsonAtomic(
+        settingsJson,
+        mergeClaudeHooks(settings.data, hooksDir, clientConfigPath(env), claudeStateDir(env)),
+        0o600,
+      );
       const cfg = existing.data;
       const mcpServers =
         cfg.mcpServers && typeof cfg.mcpServers === "object" && !Array.isArray(cfg.mcpServers)
@@ -265,8 +378,8 @@ export function wireHarness(
       wired: true,
       files,
       note: dry
-        ? "[dry-run] Would wire Claude Code MCP server and /continue + /toggle-private commands."
-        : "Wired Claude Code Streamable HTTP MCP + /continue & /toggle-private commands (install Claude plugin for Stop auto-capture).",
+        ? "[dry-run] Would wire Claude Code MCP server, capture + primer hooks, and /continue + /toggle-private commands."
+        : "Wired Claude Code Streamable HTTP MCP, capture + primer hooks (~/.claude/settings.json) and /continue & /toggle-private commands.",
     };
   }
 
