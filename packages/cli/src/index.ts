@@ -17,5 +17,5 @@ export { runImport, type ImportOptions, type ImportSummary } from "./import/comm
 export { readAllHarnesses, type ImportedConversation } from "./import/readers.js";
 export { runImportV1, type ImportV1Result } from "./import/v1-export.js";
 export { checkNode24 } from "./node-version.js";
-export { renderDockerCompose, renderLaunchdPlist, renderSystemdUnit } from "./service.js";
+export { renderLaunchdPlist, renderSystemdUnit } from "./service.js";
 export { CLI_VERSION, cliUsage, parseArgs } from "./usage.js";

@@ -59,11 +59,8 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
     return v1Dir;
   }
 
-  for (const args of [
-    ["server", "up"],
-    ["server", "up", "--docker"],
-  ]) {
-    it(`${args.join(" ")} refuses before writing a service, compose file or log`, async () => {
+  for (const args of [["server", "up"]]) {
+    it(`${args.join(" ")} refuses before writing a service file or log`, async () => {
       const home = makeTempDir("librarian-cli-home-");
       const v1Dir = makeV1Dir();
       const before = listTree(v1Dir);
@@ -83,7 +80,7 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
 
       expect(code).toBe(1);
       expect(out.join("\n")).toContain("ERR:This folder holds Librarian 1.x data");
-      expect(commands).toEqual([]); // no systemctl / docker calls
+      expect(commands).toEqual([]); // no systemctl calls
       expect(listTree(v1Dir)).toEqual(before);
       expect(fs.existsSync(path.join(home, ".config", "systemd"))).toBe(false);
     });

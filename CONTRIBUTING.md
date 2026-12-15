@@ -7,7 +7,6 @@ Thanks for picking this up. Read [AGENTS.md](./AGENTS.md) first: its house rules
 - **Node.js 24 LTS** (`node:sqlite` is built in; there are no native addons).
 - **pnpm 9.15.x** via Corepack: `corepack enable && corepack prepare pnpm@9.15.0 --activate`.
 - For the Hermes integration: Python 3.11+ and [`uv`](https://docs.astral.sh/uv/) (or `ruff` and `pytest` on your PATH).
-- Docker only if you work on the container image.
 
 ## Clone, install, verify
 

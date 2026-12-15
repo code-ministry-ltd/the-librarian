@@ -53,6 +53,13 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     return 0;
   }
 
+  if (boolFlag(flags, "docker")) {
+    err(
+      "--docker is not supported in The Librarian 2.0: it runs as a native background service. Run the same command without --docker.",
+    );
+    return 1;
+  }
+
   const command = positionals[0];
   if (!command || boolFlag(flags, "help") || command === "help") {
     out(cliUsage().trimEnd());
@@ -67,9 +74,8 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       err(`Invalid --port: ${portStr}`);
       return 1;
     }
-    const mode = boolFlag(flags, "docker")
-      ? "docker"
-      : boolFlag(flags, "cloud") || stringFlag(flags, "cloud-url")
+    const mode =
+      boolFlag(flags, "cloud") || stringFlag(flags, "cloud-url")
         ? "cloud"
         : stringFlag(flags, "remote")
           ? "remote"
@@ -100,7 +106,6 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
 
   if (command === "update") {
     return runUpdate({
-      docker: boolFlag(flags, "docker"),
       dryRun: boolFlag(flags, "dry-run"),
       env: deps.env,
       platform: deps.platform,
@@ -129,7 +134,6 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     return runServerCommand({
       subcommand: sub,
       foreground: boolFlag(flags, "foreground"),
-      docker: boolFlag(flags, "docker"),
       dataDir: stringFlag(flags, "data-dir"),
       host: stringFlag(flags, "host"),
       port: port ?? undefined,

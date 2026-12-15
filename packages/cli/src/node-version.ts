@@ -15,11 +15,10 @@ export function checkNode24(versionString: string = process.versions.node): Node
   }
   const message = [
     `The Librarian 2.0 local server and SQLite commands require Node 24 LTS (detected Node v${cleaned}).`,
-    "Upgrade Node.js to 24 LTS to use zero-Docker native SQLite:",
+    "Upgrade Node.js to 24 LTS:",
     "  - fnm:      fnm install 24 && fnm use 24",
     "  - nvm:      nvm install 24 && nvm use 24",
     "  - Homebrew: brew install node@24",
-    "  - Docker:   librarian install --docker  (no local Node 24 required)",
     "Or connect to a remote/Cloud Librarian with: librarian install --remote <url> or --cloud",
   ].join("\n");
   return { ok: false, major: Number.isFinite(major) ? major : 0, version: cleaned, message };

@@ -2,10 +2,8 @@
 //   1. Local native Node 24 background service (zero Docker, auto-wired local auth) + Tailscale pairing
 //   2. Remote self-hosted Librarian pairing (`--remote <url> --pair-code <code>` or `--token <t>`)
 //   3. The Librarian Cloud browser device-login (`--cloud` -> the-librarian.codeministry.net)
-//   4. Optional Docker Compose (`--docker`, Node 22-safe — never imports `node:sqlite`)
 // Auto-detects and wires all 8 supported agent harnesses cleanly.
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertNotV1DataDir, openConfigStore } from "@the-librarian/server-node/config";
@@ -32,7 +30,6 @@ import {
   defaultCommandRunner,
   detectTailscale,
   installNativeService,
-  renderDockerCompose,
   validateBindHost,
   type CommandRunner,
 } from "../service.js";
@@ -271,7 +268,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   const dataDir = path.resolve(opts.dataDir ?? defaultDataDir(env));
   const dry = Boolean(opts.dryRun);
   // Also on --dry-run, so a rehearsal shows the problem before the real run.
-  if (mode === "local" || mode === "docker") assertNotV1DataDir(dataDir);
+  if (mode === "local") assertNotV1DataDir(dataDir);
 
   let mcpUrl: string;
   let token = opts.token?.trim() ?? "";
@@ -331,28 +328,6 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     } else {
       token ||= "dry-run-local-token";
       out(`[dry-run] Would initialize local Node 24 server at ${mcpUrl} (data: ${dataDir}).`);
-    }
-  } else if (mode === "docker") {
-    const localConnectHost = host === "0.0.0.0" ? "127.0.0.1" : host;
-    mcpUrl = `http://${localConnectHost}:${port}/mcp`;
-    const composePath = path.join(dataDir, "docker-compose.yml");
-    if (!dry) {
-      // Uses `@the-librarian/server-node/config` (zero `node:sqlite`), so --docker is 100% Node 22-safe.
-      const store = openConfigStore(dataDir, {
-        ...(token ? { initialAdminToken: token } : {}),
-      });
-      token = store.getConfig().adminToken;
-      fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-      fs.writeFileSync(composePath, renderDockerCompose({ dataDir, host, port }), "utf8");
-      const up = runCmd("docker", ["compose", "-f", composePath, "up", "-d"]);
-      out(
-        up.ok
-          ? `Docker service started via ${composePath}.`
-          : `Wrote ${composePath}; start manually with: docker compose -f ${composePath} up -d`,
-      );
-    } else {
-      token ||= "dry-run-docker-token";
-      out(`[dry-run] Would write ${composePath} and run docker compose up -d.`);
     }
   } else if (mode === "remote") {
     const normalized = normalizeMcpUrl(opts.remoteUrl ?? "");
@@ -426,7 +401,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     mcpUrl,
     token,
     machine,
-    ...(mode === "local" || mode === "docker" ? { dataDir, bindHost: host, bindPort: port } : {}),
+    ...(mode === "local" ? { dataDir, bindHost: host, bindPort: port } : {}),
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
     updatedAt: new Date().toISOString(),
   };

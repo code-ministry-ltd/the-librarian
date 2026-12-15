@@ -1,5 +1,5 @@
 // Native Node 24 background service manager (systemd --user / macOS launchd),
-// optional Docker Compose generator, and Tailscale detection.
+// and Tailscale detection.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -130,33 +130,6 @@ export function renderLaunchdPlist(spec: ServiceSpec): string {
     `  <string>${xmlEscape(path.join(logDir, "server.err.log"))}</string>`,
     "</dict>",
     "</plist>",
-    "",
-  ].join("\n");
-}
-
-export function renderDockerCompose(opts: {
-  readonly dataDir: string;
-  readonly host: string;
-  readonly port: number;
-  readonly imageTag?: string | undefined;
-}): string {
-  const host = validateBindHost(opts.host);
-  const dataDir = assertNoControlChars(opts.dataDir, "dataDir");
-  const tag = assertNoControlChars(opts.imageTag ?? "v2", "imageTag");
-  const portMapping = host === "0.0.0.0" ? `${opts.port}:8787` : `${host}:${opts.port}:8787`;
-  return [
-    "services:",
-    "  the-librarian:",
-    `    image: ghcr.io/code-ministry-ltd/the-librarian:${tag}`,
-    "    restart: unless-stopped",
-    "    ports:",
-    `      - ${JSON.stringify(portMapping)}`,
-    "    environment:",
-    "      - LIBRARIAN_DATA_DIR=/data",
-    "      - LIBRARIAN_HOST=0.0.0.0",
-    "      - LIBRARIAN_PORT=8787",
-    "    volumes:",
-    `      - ${JSON.stringify(`${dataDir}:/data`)}`,
     "",
   ].join("\n");
 }

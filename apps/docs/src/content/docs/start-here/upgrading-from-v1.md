@@ -11,7 +11,7 @@ The Librarian 2.0 is a different product from 1.x, not an update to it:
 | Agent tools | 8 verbs, including write tools (`remember`, `store_handoff`, …) | 4 read-only tools: `list_sessions`, `search_sessions`, `read_session`, `query_sessions` |
 | Who writes | A curator LLM files and grooms memories | Nobody: capture hooks upload transcripts, and agents search them directly |
 | Slash commands | `/handoff`, `/takeover`, `/toggle-private` | `/continue`, `/toggle-private` |
-| Server | Docker container (MCP on one port, dashboard on `:3042`) | Node 24 service, no Docker needed (MCP and dashboard on `:8787`) |
+| Server | Docker container (MCP on one port, dashboard on `:3042`) | Node 24 service, no Docker (MCP and dashboard on `:8787`) |
 
 There is no automatic migration, and none is needed to keep 1.x running. **From 1.54.9, a 1.x server never updates itself to 2.x:** `librarian server update` and the automatic update timer skip any 2.x release and print a notice pointing to these docs.
 
@@ -26,7 +26,7 @@ Earlier 1.x servers have no such cap: their `server update` and automatic update
 | Part | Pin it to v1 |
 |---|---|
 | The `librarian` CLI | Run `npx @the-librarian/cli@1 …` (for example `npx @the-librarian/cli@1 server update`), or `npm i -g @the-librarian/cli@1`. Plain `npx @the-librarian/cli` now runs v2. |
-| Docker image (if you run it yourself) | Use `ghcr.io/code-ministry-ltd/the-librarian:v1` or `:v1.54.9`. **`:latest` is now v2.** Servers managed by `librarian server up` already run a pinned image. |
+| Docker image (if you run it yourself) | Nothing to do: 2.x has no Docker image, so `ghcr.io/code-ministry-ltd/the-librarian` (including `:latest`) stays 1.x. You can still pin `:v1` or `:v1.54.9`. |
 | Claude Code plugin | The marketplace follows the repository's default branch, which is now v2. Re-add it pinned to the `v1` branch: `/plugin marketplace remove the-librarian`, then `/plugin marketplace add code-ministry-ltd/the-librarian#v1`, then reinstall the plugin. Removing a marketplace uninstalls its plugins, so the reinstall is required. |
 | Pi extension | `pi install npm:@the-librarian/pi-extension@1` |
 | Aeven / DeepSeek Harness | Mount `@the-librarian/cordis-plugin@1`. |

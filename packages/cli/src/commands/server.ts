@@ -16,7 +16,6 @@ import { checkNode24 } from "../node-version.js";
 import {
   defaultCommandRunner,
   installNativeService,
-  renderDockerCompose,
   validateBindHost,
   type CommandRunner,
 } from "../service.js";
@@ -25,7 +24,6 @@ import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, parsePositiveInt } from "../usa
 interface ServerCommandOptions {
   readonly subcommand: string;
   readonly foreground?: boolean | undefined;
-  readonly docker?: boolean | undefined;
   readonly dataDir?: string | undefined;
   readonly host?: string | undefined;
   readonly port?: number | undefined;
@@ -182,21 +180,6 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   }
 
   if (opts.subcommand === "up") {
-    if (opts.docker) {
-      const composePath = path.join(dataDir, "docker-compose.yml");
-      fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-      if (!fs.existsSync(composePath)) {
-        fs.writeFileSync(composePath, renderDockerCompose({ dataDir, host, port }), "utf8");
-      }
-      const res = runCmd("docker", ["compose", "-f", composePath, "up", "-d"]);
-      if (!res.ok) {
-        err(`docker compose up failed: ${res.stderr.trim()}`);
-        return 1;
-      }
-      out(`Started Docker container via ${composePath}.`);
-      return 0;
-    }
-
     const nodeCheck = checkNode24();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
@@ -233,16 +216,6 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   }
 
   if (opts.subcommand === "down") {
-    if (opts.docker) {
-      const composePath = path.join(dataDir, "docker-compose.yml");
-      const res = runCmd("docker", ["compose", "-f", composePath, "down"]);
-      if (!res.ok) {
-        err(`docker compose down failed: ${res.stderr.trim()}`);
-        return 1;
-      }
-      out("Stopped Docker service.");
-      return 0;
-    }
     if (platform === "linux") {
       const res = runCmd("systemctl", ["--user", "stop", "the-librarian.service"]);
       out(
@@ -269,12 +242,6 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   if (opts.subcommand === "logs") {
     const lineCount = opts.lines ?? 50;
     const lines = String(lineCount);
-    if (opts.docker) {
-      const composePath = path.join(dataDir, "docker-compose.yml");
-      const res = runCmd("docker", ["compose", "-f", composePath, "logs", "--tail", lines]);
-      out(res.stdout || res.stderr);
-      return res.ok ? 0 : 1;
-    }
     if (platform === "linux") {
       const res = runCmd("journalctl", [
         "--user",

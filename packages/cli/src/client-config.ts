@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export type InstallMode = "local" | "remote" | "cloud" | "docker";
+export type InstallMode = "local" | "remote" | "cloud";
 
 export type HarnessId =
   "claude" | "codex" | "opencode" | "pi" | "hermes" | "antigravity" | "aeven" | "deepseek-harness";
@@ -119,9 +119,7 @@ export function readClientConfig(
     }
     const modeRaw = parsed.mode;
     const mode: InstallMode =
-      modeRaw === "local" || modeRaw === "remote" || modeRaw === "cloud" || modeRaw === "docker"
-        ? modeRaw
-        : "local";
+      modeRaw === "local" || modeRaw === "remote" || modeRaw === "cloud" ? modeRaw : "local";
     const wired = Array.isArray(parsed.wiredHarnesses)
       ? parsed.wiredHarnesses.filter((h): h is HarnessId => ALL_HARNESSES.includes(h as HarnessId))
       : [];
