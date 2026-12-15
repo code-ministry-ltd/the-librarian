@@ -60,10 +60,7 @@
 
       <h2>One account, one shelf, chosen by authentication</h2>
       <ul>
-        <li>
-          A personal account's shelf is the object named <code>user:&lt;id&gt;</code>; a team's is
-          <code>org:&lt;id&gt;</code>. Both live in the EU jurisdiction.
-        </li>
+        <li>Each personal account and each team has its own Durable Object in the EU.</li>
         <li>
           The Worker passes the core an <code>AuthContext</code> carrying the member id, role and
           whether the shelf allows private mode, so the core stamps team sessions with their member,
@@ -71,7 +68,7 @@
         </li>
         <li>
           Sign-in uses email magic links and passkeys; MCP clients use OAuth; the CLI uses a browser
-          device login. Tokens and account data are kept outside the shelves.
+          device login.
         </li>
       </ul>
       <p><a href="#why-one-shelf" data-why="why-one-shelf">Why one shelf per account?</a></p>
@@ -99,7 +96,10 @@
             and signs each machine in to one of them.
           </dd>
           <dt>Source</dt>
-          <dd>Maintainer decision, 2026-12-14, recorded in the v2 spec §10 (observed)</dd>
+          <dd>
+            Maintainer decision, 2026-12-14, recorded in the v2 spec §10 (maintainer's notes, not in
+            this repo)
+          </dd>
         </dl>
       </details>
 

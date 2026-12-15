@@ -16,7 +16,7 @@ The Librarian 2.0 has two user-facing slash commands. They are sugar: everything
 
 Resume a recent session captured by any harness. Read-only: it only calls the search tools.
 
-1. `list_sessions` (`limit: 10`, `sort: "newest"`), filtered by any project, harness or search term the user gave; if a project-filtered list is empty, retry without the filter.
+1. `list_sessions` (`limit: 10`, `sort: "newest"`), with any project or harness filter the user gave (or `search_sessions` first if they gave a search term); if a project-filtered list is empty, retry without the filter.
 2. Show a numbered list (title or opening prompt, harness, project, machine, age, turn count) and ask which to continue. Skip the question when the user already named one unambiguously (for example `/continue latest`).
 3. `read_session` with `{"reads": [{"session_id": "<id>", "mode": "resume"}]}`: the opening 1–2 user prompts plus everything since the last compaction, or the trailing ~25 KB.
 4. Confirm the session, summarise where it left off in 3–5 bullets, and ask how to proceed. Fetch more with `read_session(mode: "window")` if needed.
