@@ -109,6 +109,17 @@ async function main() {
     fs.readFileSync(path.join(home, ".config", "the-librarian", "client.json"), "utf8"),
   );
   if (!token) throw new Error("librarian install wrote no agent token");
+  // Claude Code capture comes from the published package's own copy of the hook scripts.
+  const hooksDir = path.join(home, ".config", "the-librarian", "claude-hooks");
+  for (const file of ["on-stop.mjs", "on-session-start.mjs", "lib/hook-env.mjs"]) {
+    if (!fs.existsSync(path.join(hooksDir, file))) {
+      throw new Error(`librarian install did not install Claude Code hook ${file}`);
+    }
+  }
+  const claudeSettings = fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8");
+  if (!claudeSettings.includes("the-librarian/claude-hooks/on-stop.mjs")) {
+    throw new Error("librarian install did not add the capture hooks to ~/.claude/settings.json");
+  }
 
   server = spawn(bin, ["server", "up", "--foreground", "--port", PORT], {
     cwd: app,
@@ -152,7 +163,9 @@ async function main() {
       throw new Error(`MCP tools/list is missing ${tool} (HTTP ${mcp.status})`);
     }
   }
-  console.log(`npm install smoke passed: librarian ${version}, healthz, dashboard, 4 MCP tools`);
+  console.log(
+    `npm install smoke passed: librarian ${version}, Claude Code hooks, healthz, dashboard, 4 MCP tools`,
+  );
 }
 
 let failed = false;

@@ -49,6 +49,7 @@
 
 import process from "node:process";
 import { runCapture } from "./lib/capture.mjs";
+import { resolveHookEnv } from "./lib/hook-env.mjs";
 
 /**
  * Read all of stdin (the hook JSON) as a string. Resolves "" if there is none.
@@ -98,7 +99,9 @@ async function main() {
   // runCapture is itself fully fail-soft; we still guard the call so even an
   // unexpected throw never escapes as a non-zero exit / stack trace.
   try {
-    await runCapture(hook, process.env);
+    const env = resolveHookEnv(process.argv.slice(2), process.env);
+    if (!env) return;
+    await runCapture(hook, env);
   } catch {
     // Swallowed — runCapture already logs to the sidecar on known paths.
   }
