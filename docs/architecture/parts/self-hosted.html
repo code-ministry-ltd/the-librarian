@@ -26,10 +26,12 @@
 
       <h2>Secrets stay out of the database</h2>
       <p>
-        <code>&lt;data-dir&gt;/config.json</code>, mode <code>0600</code>, holds the local token,
-        hashes of paired devices' tokens, single-use pairing codes (in memory, with an expiry) and
-        the optional titler's API credentials (<code>packages/server-node/src/config.ts:3</code>).
-        The SQLite shelf holds no secrets, so it can be exported or backed up as it is.
+        <code>&lt;data-dir&gt;/config.json</code>, mode <code>0600</code>, holds the admin token
+        (dashboard sign-in, full control), hashes of device tokens (one per machine, including the
+        server machine's own harnesses; they capture and search but can't administer), single-use
+        pairing codes (in memory, with an expiry) and the optional titler's API credentials
+        (<code>packages/server-node/src/config.ts:3</code>). The SQLite shelf holds no secrets, so
+        it can be exported or backed up as it is.
       </p>
 
       <h2>A one-minute maintenance loop prunes, then settles and titles</h2>
@@ -57,9 +59,12 @@
           <tr>
             <td><code>install</code></td>
             <td>
-              Local: write config, install a <code>systemd --user</code> or
-              <code>launchd</code> service. Remote: exchange a pairing code. Cloud: browser device
-              login. Then wire every detected harness.
+              Local: ask who will connect (Tailscale, this machine, the local network or a typed
+              address), write config, mint this machine's device token, install a
+              <code>systemd --user</code> or <code>launchd</code> service, then print the URLs,
+              admin token and a pairing command (<code>packages/cli/src/access.ts</code>). Remote:
+              exchange a pairing code. Cloud: browser device login. Then wire every detected
+              harness.
             </td>
           </tr>
           <tr>
@@ -105,8 +110,8 @@
       <div id="why-body"></div>
     </dialog>
 
-    <footer data-commit="7e51fc52">
-      Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
+    <footer data-commit="ea2db4cd">
+      Describes commit ea2db4cd · 2026-12-16. Not yet checked by someone who knows this system.
     </footer>
     <script src="../site.js"></script>
   </body>

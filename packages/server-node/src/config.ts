@@ -149,6 +149,8 @@ export interface ConfigStore {
   ) =>
     | { ok: true; device: PublicDeviceSummary; token: string }
     | { ok: false; code: "RATE_LIMITED" | "INVALID_CODE" | "INVALID_LABEL"; message: string };
+  /** A device token for a machine set up directly on the server (no pairing code). */
+  createDevice: (label: string, nowMs?: number) => { device: PublicDeviceSummary; token: string };
   getPublicTitlerConfig: () => PublicTitlerConfig;
   setTitlerLlm: (input: ServerLlmConfig | null) => PublicTitlerConfig;
 }
@@ -219,6 +221,28 @@ export function openConfigStore(
   const persist = () => {
     adminTokenHash = sha256Hex(config.adminToken);
     atomicWriteJson(configPath, config);
+  };
+
+  /** Mint a device (member) token: it can capture and search, never administer the server. */
+  const addDevice = (label: string, nowMs: number) => {
+    const token = generateBearerToken("libd");
+    const device: PairedDevice = {
+      id: crypto.randomUUID(),
+      label,
+      tokenHash: sha256Hex(token),
+      createdAt: new Date(nowMs).toISOString(),
+    };
+    config.devices.push(device);
+    persist();
+    return {
+      token,
+      device: {
+        id: device.id,
+        label: device.label,
+        created_at: device.createdAt,
+        last_used_at: null,
+      } satisfies PublicDeviceSummary,
+    };
   };
 
   return {
@@ -336,27 +360,13 @@ export function openConfigStore(
       // Single-use: consume immediately.
       pairingCodes.delete(matchedKey);
 
-      const token = generateBearerToken("libd");
-      const nowIso = new Date(nowMs).toISOString();
-      const device: PairedDevice = {
-        id: crypto.randomUUID(),
-        label: cleanLabel,
-        tokenHash: sha256Hex(token),
-        createdAt: nowIso,
-      };
-      config.devices.push(device);
-      persist();
+      return { ok: true, ...addDevice(cleanLabel, nowMs) };
+    },
 
-      return {
-        ok: true,
-        token,
-        device: {
-          id: device.id,
-          label: device.label,
-          created_at: device.createdAt,
-          last_used_at: null,
-        },
-      };
+    createDevice(label: string, nowMs = Date.now()) {
+      const cleanLabel = label.trim().slice(0, 80);
+      if (!cleanLabel) throw new Error("Device label is required.");
+      return addDevice(cleanLabel, nowMs);
     },
 
     getPublicTitlerConfig(): PublicTitlerConfig {

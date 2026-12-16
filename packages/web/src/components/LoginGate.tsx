@@ -53,10 +53,10 @@ export function LoginGate({ api, theme, onAuthenticated }: LoginGateProps) {
           </div>
 
           <p className="rr-muted" style={{ margin: 0, fontSize: "0.9rem" }}>
-            Sign in with the <span className="rr-mono">adminToken</span> from your server&apos;s{" "}
-            <span className="rr-mono">config.json</span>. Your browser stores an{" "}
-            <span className="rr-mono">HttpOnly</span> cookie and never persists tokens in local
-            storage.
+            Sign in with the admin token the installer showed you. To see it again, run{" "}
+            <span className="rr-mono">npx @the-librarian/cli@next admin-token</span> on the server.
+            Your browser keeps an <span className="rr-mono">HttpOnly</span> cookie and never stores
+            the token itself.
           </p>
 
           {error ? (

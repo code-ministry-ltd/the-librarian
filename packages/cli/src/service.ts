@@ -222,7 +222,7 @@ export function installNativeService(
   };
 }
 
-interface TailscaleInfo {
+export interface TailscaleInfo {
   readonly available: boolean;
   readonly dnsName: string | null;
   readonly ipv4: string | null;

@@ -1,6 +1,8 @@
 // Main CLI command router for `@the-librarian/cli`.
 
 import { ALL_HARNESSES } from "./client-config.js";
+import { parseAccess } from "./access.js";
+import { runAdminToken } from "./commands/admin-token.js";
 import { runInstall } from "./commands/install.js";
 import { runDoctor, runServerCommand } from "./commands/server.js";
 import { runUpdate } from "./commands/update.js";
@@ -74,6 +76,14 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       err(`Invalid --port: ${portStr}`);
       return 1;
     }
+    const accessRaw = stringFlag(flags, "access");
+    const access = parseAccess(accessRaw);
+    if (accessRaw !== undefined && access === null) {
+      err(
+        `Invalid --access: ${accessRaw} (expected tailscale, local or network; use --host for any other address)`,
+      );
+      return 1;
+    }
     const mode =
       boolFlag(flags, "cloud") || stringFlag(flags, "cloud-url")
         ? "cloud"
@@ -88,6 +98,7 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       cloudUrl: stringFlag(flags, "cloud-url"),
       dataDir: stringFlag(flags, "data-dir"),
       host: stringFlag(flags, "host"),
+      access: access ?? undefined,
       port: port ?? undefined,
       machine: stringFlag(flags, "machine"),
       harnessesRaw: stringFlag(flags, "harnesses"),
@@ -102,6 +113,15 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       writeErr: err,
     });
     return res.exitCode;
+  }
+
+  if (command === "admin-token") {
+    return runAdminToken({
+      dataDir: stringFlag(flags, "data-dir"),
+      env: deps.env,
+      writeOut: out,
+      writeErr: err,
+    });
   }
 
   if (command === "update") {
