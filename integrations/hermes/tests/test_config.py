@@ -96,30 +96,40 @@ def test_read_and_write_config_fields_validates_inputs(tmp_path: Path) -> None:
         provider.write_config_fields({"timeout_ms": 0}, home)
 
 
-def test_client_json_wins_and_1x_variables_are_ignored(tmp_path: Path) -> None:
-    """``librarian install`` writes client.json; Hermes reads it ahead of its own settings,
-    and never reads the LIBRARIAN_MCP_URL / LIBRARIAN_MACHINE that Librarian 1.x exports."""
+def _client_json(tmp_path: Path, **settings: object) -> Path:
+    client = tmp_path / "client.json"
+    client.write_text(json.dumps(settings), encoding="utf-8")
+    return client
+
+
+def test_hermes_memory_setup_wins_over_client_json(tmp_path: Path) -> None:
+    """People who install from the Hermes plugin store use `hermes memory setup`; when it holds
+    an endpoint and a token, those are used even if `librarian install` wrote client.json."""
     hermes_home = tmp_path / "hermes"
     save_config(
         {"endpoint": "https://hermes-setup.example/mcp", "timeout_ms": 9000}, str(hermes_home)
     )
-    client = tmp_path / "client.json"
-    client.write_text(
-        json.dumps(
-            {
-                "mcpUrl": "https://two-x.example/mcp",
-                "token": TOKEN,
-                "machine": "studio",
-                "autoSave": False,
-                "allowPrivateMode": False,
-            }
-        ),
-        encoding="utf-8",
+    client = _client_json(tmp_path, mcpUrl="https://client-json.example/mcp", token="other")
+    loaded = load_config(
+        str(hermes_home), env={"LIBRARIAN_CONFIG": str(client), "LIBRARIAN_AGENT_TOKEN": TOKEN}
+    )
+    assert loaded is not None
+    assert loaded.endpoint == "https://hermes-setup.example/mcp"
+    assert loaded.token == TOKEN
+    assert loaded.timeout_ms == 9000
+
+
+def test_client_json_fills_in_when_hermes_setup_is_incomplete(tmp_path: Path) -> None:
+    """Without both a Hermes endpoint and token, client.json supplies the server and token,
+    and LIBRARIAN_MCP_URL / LIBRARIAN_MACHINE (exported by Librarian 1.x) are never read."""
+    hermes_home = tmp_path / "hermes"
+    save_config({"endpoint": "https://hermes-setup.example/mcp"}, str(hermes_home))
+    client = _client_json(
+        tmp_path, mcpUrl=" https://two-x.example/mcp ", token=TOKEN, machine="studio"
     )
     env = {
         "LIBRARIAN_CONFIG": str(client),
         "LIBRARIAN_MCP_URL": "https://one-x.example/mcp",
-        "LIBRARIAN_AGENT_TOKEN": "one-x-token",
         "LIBRARIAN_MACHINE": "one-x-label",
     }
     loaded = load_config(str(hermes_home), env=env)
@@ -127,27 +137,39 @@ def test_client_json_wins_and_1x_variables_are_ignored(tmp_path: Path) -> None:
     assert loaded.endpoint == "https://two-x.example/mcp"
     assert loaded.token == TOKEN
     assert loaded.machine == "studio"
-    assert loaded.timeout_ms == 9000
+    # No Hermes home at all: client.json alone is enough.
+    assert load_config(None, env=env) is not None
+    # Neither source complete: not configured.
+    assert load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(tmp_path / "none")}) is None
+
+
+def test_any_opt_out_wins_whichever_source_supplies_the_server(tmp_path: Path) -> None:
+    """Hermes's Auto-Capture Turns off, or client.json's autoSave / allowPrivateMode false,
+    applies in both directions; a machine label set in Hermes wins."""
+    hermes_home = tmp_path / "hermes"
+    save_config(
+        {"endpoint": "https://hermes-setup.example/mcp", "machine": "hermes-label"},
+        str(hermes_home),
+    )
+    client = _client_json(
+        tmp_path,
+        mcpUrl="https://two-x.example/mcp",
+        token=TOKEN,
+        machine="studio",
+        autoSave=False,
+        allowPrivateMode=False,
+    )
+    loaded = load_config(
+        str(hermes_home), env={"LIBRARIAN_CONFIG": str(client), "LIBRARIAN_AGENT_TOKEN": TOKEN}
+    )
+    assert loaded is not None
+    assert loaded.endpoint == "https://hermes-setup.example/mcp"
     assert loaded.auto_save is False
     assert loaded.allow_private_mode is False
-
-    # Without client.json, the provider's own Hermes settings (hermes memory setup) apply.
-    fallback = load_config(str(hermes_home), env={"LIBRARIAN_AGENT_TOKEN": TOKEN})
-    assert fallback is not None
-    assert fallback.endpoint == "https://hermes-setup.example/mcp"
-
-
-def test_hermes_own_switches_still_apply_with_client_json(tmp_path: Path) -> None:
-    """Turning off Auto-Capture Turns in Hermes stops capture even when client.json says on,
-    and a machine label set in Hermes wins over client.json's."""
-    hermes_home = tmp_path / "hermes"
-    save_config({"auto_save": False, "machine": "hermes-label"}, str(hermes_home))
-    client = tmp_path / "client.json"
-    client.write_text(
-        json.dumps({"mcpUrl": "https://two-x.example/mcp", "token": TOKEN, "machine": "studio"}),
-        encoding="utf-8",
-    )
-    loaded = load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(client)})
-    assert loaded is not None
-    assert loaded.auto_save is False
     assert loaded.machine == "hermes-label"
+
+    save_config({"auto_save": False}, str(hermes_home))
+    on = _client_json(tmp_path, mcpUrl="https://two-x.example/mcp", token=TOKEN)
+    from_client = load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(on)})
+    assert from_client is not None
+    assert from_client.auto_save is False
