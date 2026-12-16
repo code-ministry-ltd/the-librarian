@@ -294,8 +294,8 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const toolTurn = win.turns.find((t) => t.role === "tool");
     expect(toolTurn.tool_name).toBe("Write");
     expect(toolTurn.tool_ok).toBe(0);
-    expect(toolTurn.text).toContain("/repo/src/webhook.ts");
-    expect(toolTurn.text).toMatch(/<\d+ lines, \d+ chars>/);
+    expect(toolTurn.text).not.toContain("/repo/src/webhook.ts");
+    expect(toolTurn.text).toContain("Write() -> error");
     expect(toolTurn.text).not.toContain("[object Object]");
 
     const resume = await (

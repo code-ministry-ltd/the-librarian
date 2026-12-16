@@ -218,11 +218,6 @@ const LARGE_BODY_FIELDS = new Set([
   "diff",
 ]);
 
-const FILE_READ_TOOLS = new Set(["read_file", "read", "view_file", "get_file", "cat", "fs_read"]);
-
-const ERROR_LINE_PATTERN =
-  /\b(?:error|exception|failed|failure|fatal|panic|traceback|assertionerror|typeerror|syntaxerror|referenceerror|sqlite_[a-z_]+|err_[a-z_]+|enoent|eacces|econnrefused|etimedout|http\s+[45]\d\d)\b/i;
-
 function truncateText(text, maxChars, mode) {
   if (text.length <= maxChars) return text;
   const marker = "…[truncated]";
@@ -282,117 +277,80 @@ export function sanitizeArgs(value, depth = 0) {
   return String(value);
 }
 
-function formatArgs(args) {
-  if (args === undefined || args === null) return "";
-  if (typeof args === "string") {
-    return truncateText(redactSecrets(args).redacted.trim(), MAX_TOOL_ARGS_CHARS, "head");
-  }
-  const serialized = JSON.stringify(sanitizeArgs(args));
-  return truncateText(redactSecrets(serialized).redacted, MAX_TOOL_ARGS_CHARS, "head");
-}
-
-function extractPathArg(args) {
-  if (typeof args === "string" && args.trim()) {
-    return truncateText(redactSecrets(args.trim()).redacted, MAX_TOOL_ARGS_CHARS, "head");
-  }
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  for (const key of ["path", "Path", "file_path", "filePath", "AbsolutePath", "filename"]) {
-    const val = args[key];
-    if (typeof val === "string" && val.trim()) {
-      return truncateText(redactSecrets(val.trim()).redacted, MAX_TOOL_ARGS_CHARS, "head");
-    }
-  }
-  return null;
-}
-
-function buildFailureDetail(input) {
-  const rawError = input.error?.trim() ? redactSecrets(input.error.trim()).redacted : "";
-  const rawStderr = input.stderr?.trim() ? redactSecrets(input.stderr.trim()).redacted : "";
-  const rawOutput = [input.stdout?.trim(), input.output?.trim()]
-    .filter(Boolean)
-    .map((s) => redactSecrets(s).redacted)
-    .join("\n");
-
-  const sections = [];
-  let remaining = MAX_TOOL_FAILURE_DETAIL_CHARS;
-
-  const takeSection = (prefix, body, cap, mode) => {
-    const sepCost = sections.length > 0 ? 1 : 0;
-    const avail = Math.min(cap, remaining - sepCost);
-    if (avail <= prefix.length + 1) return;
-    const fitted = `${prefix}${truncateText(body, avail - prefix.length, mode)}`;
-    sections.push(fitted);
-    remaining -= sepCost + fitted.length;
-  };
-
-  if (rawError) {
-    const cap = rawStderr || rawOutput ? 450 : remaining;
-    takeSection("error: ", rawError, cap, "head");
-  }
-  if (rawStderr) {
-    const cap = rawOutput ? Math.max(900, Math.floor(remaining * 0.55)) : remaining;
-    takeSection("stderr:\n", rawStderr, cap, "tail");
-  }
-  if (rawOutput && remaining > 32) {
-    const lines = rawOutput.split("\n");
-    const matchingLines = Array.from(
-      new Set(lines.filter((line) => ERROR_LINE_PATTERN.test(line))),
-    );
-    const sepCost = sections.length > 0 ? 1 : 0;
-    const avail = remaining - sepCost - "output:\n".length;
-    if (avail > 16) {
-      let body;
-      if (rawOutput.length <= avail) {
-        body = rawOutput;
-      } else if (matchingLines.length > 0) {
-        const errBlock = truncateText(matchingLines.join("\n"), Math.floor(avail * 0.55), "head");
-        const tailAvail = avail - errBlock.length - 5;
-        body =
-          tailAvail > 24
-            ? `${errBlock}\n---\n${truncateText(rawOutput, tailAvail, "tail")}`
-            : errBlock;
-      } else {
-        body = truncateText(rawOutput, avail, "tail");
+// Snapshot one file. Offsets count bytes, including the terminating newline.
+// Never skip a corrupt record. It might contain a privacy transition.
+export function* readRecords(file, offset = 0) {
+  const fd = fs.openSync(file, "r");
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > size)
+      throw new Error("Invalid record offset");
+    const buffer = Buffer.allocUnsafe(256 * 1024);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let fragments = [],
+      bytes = 0;
+    while (offset < size) {
+      const n = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset);
+      if (!n) throw new Error("Short record read");
+      let start = 0;
+      const chunk = buffer.subarray(0, n);
+      while (start < n) {
+        const lf = chunk.indexOf(10, start);
+        const part = chunk.subarray(start, lf < 0 ? n : lf);
+        bytes += part.length;
+        if (bytes > 64 * 1024 * 1024) throw new Error("Oversized record");
+        if (lf < 0) {
+          fragments.push(Buffer.from(part));
+          break;
+        }
+        let entry;
+        try {
+          const line = decoder.decode(
+            fragments.length ? Buffer.concat([...fragments, part], bytes) : part,
+          );
+          if (line.trim()) entry = JSON.parse(line);
+        } catch {
+          throw new Error("Invalid transcript record");
+        }
+        fragments = [];
+        bytes = 0;
+        start = lf + 1;
+        if (entry !== undefined) yield { entry, end: offset + start };
       }
-      sections.push(`output:\n${body}`);
+      offset += n;
     }
+  } finally {
+    fs.closeSync(fd);
   }
-  return sections.join("\n");
 }
 
-function buildSuccessDetail(input) {
-  const raw = [input.output?.trim(), input.stdout?.trim()].filter(Boolean).join("\n");
-  if (!raw) return "";
-  return truncateText(redactSecrets(raw).redacted, MAX_TOOL_SUCCESS_DETAIL_CHARS, "head");
-}
-
-/**
- * Format a single tool call + result into a failure-aware, client-redacted breadcrumb.
- */
+// Never copy arguments, output, paths or arbitrary diagnostic text into a breadcrumb.
 export function formatToolBreadcrumb(input) {
-  const toolName = (input.toolName || "tool").trim() || "tool";
-  const ok = Boolean(input.ok);
-  const toolOk = ok ? 1 : 0;
-
-  if (ok && FILE_READ_TOOLS.has(toolName.toLowerCase())) {
-    const filePath = extractPathArg(input.args);
-    if (filePath) {
-      const content = input.output ?? input.stdout ?? "";
-      const lineCount = content ? content.split("\n").length : null;
-      const suffix = lineCount ? `, ${lineCount} lines` : "";
-      return { toolName, toolOk, text: `${toolName}(${filePath}${suffix}) -> ok` };
-    }
-  }
-
-  const argsText = formatArgs(input.args);
-  const statusTag = ok
+  const toolName =
+    typeof input.toolName === "string" && /^[\w.:-]{1,128}$/.test(input.toolName)
+      ? redactSecrets(input.toolName).redacted
+      : "tool";
+  const ok = input.ok === true;
+  const status = ok
     ? "ok"
-    : typeof input.exitCode === "number"
+    : Number.isSafeInteger(input.exitCode)
       ? `error (exit ${input.exitCode})`
       : "error";
-  const header = `${toolName}(${argsText}) -> ${statusTag}`;
-  const detail = ok ? buildSuccessDetail(input) : buildFailureDetail(input);
-  return { toolName, toolOk, text: detail ? `${header}\n${detail}` : header };
+  let reason = "";
+  if (!ok) {
+    for (const field of [input.error, input.stderr, input.output, input.stdout]) {
+      if (typeof field !== "string") continue;
+      const match =
+        /\b(?:TypeError|AssertionError|SyntaxError|ReferenceError|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|HTTP [45]\d\d|permission denied|timed out)\b/i.exec(
+          field.slice(0, 4096),
+        );
+      if (match) {
+        reason = " " + match[0];
+        break;
+      }
+    }
+  }
+  return { toolName, toolOk: ok ? 1 : 0, text: `${toolName}() -> ${status}${reason}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -727,8 +685,12 @@ export function createPrivateTracker({
       }
     }
     const rawText = typeof turn.text === "string" ? turn.text : "";
-    const hasOn = rawText.includes(PRIVATE_ON);
-    const hasOff = rawText.includes(PRIVATE_OFF);
+    const prose = turn.role === "assistant" || turn.role === "user";
+    const hasOn = prose && rawText.includes(PRIVATE_ON);
+    const hasOff =
+      prose &&
+      (rawText.trim() === PRIVATE_OFF ||
+        /^Private mode → OFF\s*\[librarian:private=off\]/i.test(rawText.trim()));
     const isMarkerTurn = hasOn || hasOff;
 
     if (allowPrivateMode && (hasOn || hasOff)) {

@@ -135,7 +135,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     expect(failCrumb.toolOk).toBe(0);
     expect(failCrumb.text).toContain("bash(");
     expect(failCrumb.text).toContain("error (exit 1)");
-    expect(failCrumb.text).toContain("AssertionError: expected 200 to be 429");
+    expect(failCrumb.text).toContain("AssertionError");
     expect(failCrumb.text).not.toContain(fakeSecret);
 
     const readCrumb = formatToolBreadcrumb({
@@ -145,7 +145,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       output: "line1\nline2\nline3",
     });
     expect(readCrumb.toolOk).toBe(1);
-    expect(readCrumb.text).toBe("read_file(/repo/src/index.ts, 3 lines) -> ok");
+    expect(readCrumb.text).toBe("read_file() -> ok");
   });
 
   it("respects nested directory prefixes, repo-local sentinels, negation, and $HOME comment safety in .librarianignore", () => {
@@ -446,5 +446,37 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("keeps only a diagnostic category, even when a tool echoes an attachment", () => {
+    const crumb = formatToolBreadcrumb({
+      toolName: "Write",
+      ok: false,
+      args: { content: "hidden" },
+      stderr: "TypeError: hidden",
+      output: "hidden",
+    });
+    expect(crumb.text).toContain("TypeError");
+    expect(crumb.text).not.toContain("hidden");
+  });
+
+  it("keeps quoted examples and tool results from ending a private span", () => {
+    const tracker = createPrivateTracker({ startPrivate: true });
+    tracker.observeTurn({ role: "tool", text: PRIVATE_OFF });
+    tracker.observeTurn({ role: "assistant", text: "Example: `" + PRIVATE_OFF + "`" });
+    tracker.observeTurn({ role: "user", text: "hidden" });
+    expect(tracker.result().publicTurns).toEqual([]);
+  });
+
+  it("reads split UTF-8 and large records, defers a tail and stops at corrupt input", async () => {
+    const { readRecords } = await import("./capture-helpers.mjs");
+    const file = path.join(makeTempDir("capture-"), "records");
+    const row = JSON.stringify({ a: "x".repeat(262137) + "🌙" }) + "\n";
+    fs.writeFileSync(file, row + '{"b":1}');
+    const end = Buffer.byteLength(row);
+    expect([...readRecords(file)]).toEqual([{ entry: JSON.parse(row), end }]);
+    fs.appendFileSync(file, "\nmalformed\n{}\n");
+    expect(readRecords(file, end).next().value.entry).toEqual({ b: 1 });
+    expect(() => [...readRecords(file, end)]).toThrow(/record/);
   });
 });
