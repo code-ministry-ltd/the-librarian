@@ -34,22 +34,44 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const srv = await bootServer();
     const token = srv.configStore.getConfig().adminToken;
     const text = "🌙".repeat(540000) + " uniqueEnd";
-    const delta = {
-      conv_id: "segmented",
-      harness: "codex",
-      seq: 1,
-      turns: [{ role: "assistant", seq: 1, text }],
-    };
-    const ack = await postDelta(srv.url + "/transcript", delta, token);
-    expect(ack.ok).toBe(true);
-    const res = await fetch(srv.url + "/api/sessions/segmented?mode=window", {
+    const home = makeTempDir("live-retry-");
+    const file = path.join(home, "rollout.jsonl");
+    const id = "01234567-1234-1234-1234-123456789abc";
+    const records = [
+      {
+        type: "response_item",
+        payload: { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+      },
+      {
+        type: "event_msg",
+        payload: {
+          type: "token_count",
+          info: { last_token_usage: { input_tokens: 50, output_tokens: 30 } },
+        },
+      },
+    ];
+    fs.writeFileSync(file, records.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    const hook = { session_id: id, transcript_path: file, cwd: home };
+    const env = { HOME: home, CODEX_PLUGIN_DATA: home };
+    const settings = { autoSave: true, mcpUrl: srv.url + "/mcp", token, machine: "test" };
+    const lost = await runCodexCapture(hook, env, {
+      settings,
+      post: async (...args) => {
+        await postDelta(...args);
+        throw new Error("lost response");
+      },
+    });
+    expect(lost.posted).toBe(false);
+    expect((await runCodexCapture(hook, env, { settings })).posted).toBe(true);
+    expect(
+      srv.sqlite.db.exec("SELECT id FROM usage_events WHERE session_id=?", [id]).rows,
+    ).toHaveLength(1);
+    const res = await fetch(srv.url + "/api/sessions/" + id + "?mode=window", {
       headers: { authorization: "Bearer " + token },
     });
     const data = await res.json();
     expect(data.turns).toHaveLength(1);
-    const stored = srv.sqlite.db.exec("SELECT text FROM turns WHERE session_id=?", [
-      "segmented",
-    ]).rows;
+    const stored = srv.sqlite.db.exec("SELECT text FROM turns WHERE session_id=?", [id]).rows;
     expect(stored[0].text === text).toBe(true);
     expect(
       srv.sqlite.db.exec("SELECT rowid FROM turns_fts WHERE turns_fts MATCH ?", ["uniqueEnd"]).rows,

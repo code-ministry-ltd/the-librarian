@@ -53,8 +53,12 @@ export function createTranscriptReceiver(db: SqlDb) {
       !chunk.length ||
       chunk.length > 250000 ||
       (snapshot !== undefined && snapshot !== "create" && snapshot !== "replace") ||
-      (session !== null && (typeof session !== "string" || session.length > 4096)) ||
-      Boolean(snapshot) !== Boolean(session)
+      (session !== null &&
+        (typeof session !== "string" ||
+          !session ||
+          session.trim() !== session ||
+          session.length > 4096)) ||
+      (snapshot !== undefined && !session)
     )
       invalid();
     const key = JSON.stringify([options.memberId ?? null, upload]);
@@ -95,11 +99,13 @@ export function createTranscriptReceiver(db: SqlDb) {
     } catch {
       invalid();
     }
-    if (snapshot && delta?.conv_id !== session) invalid();
+    if ((delta?.conv_id ?? null) !== session || (delta?.is_private === true && session !== null))
+      invalid();
     return ingestTranscriptDelta(db, delta, {
       ...options,
       assembled: true,
-      ...(snapshot ? { snapshot, expectedRevision: t.revision } : {}),
+      ...(snapshot ? { snapshot } : {}),
+      ...(session ? { expectedRevision: t.revision } : {}),
     });
   };
 }

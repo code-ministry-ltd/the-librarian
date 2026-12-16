@@ -686,5 +686,28 @@ function checkSnapshot(db: SqlDb): void {
     db.exec("SELECT rowid FROM turns_fts WHERE turns_fts MATCH 'newneedle'").rows,
   ).toHaveLength(1);
   expect(db.exec("SELECT output FROM usage_daily WHERE model='sample'").rows[0]?.output).toBe(5);
+  expectIngestError(
+    () => ingestTranscriptDelta(db, delta, { memberId: "intruder" }),
+    "SESSION_MEMBER_MISMATCH",
+  );
+  deleteSession(db, "sample");
+  const undated = {
+    ...snapshot,
+    turns: [{ seq: 1, role: "user" as const, text: "sample" }],
+    usage: [{ id: "sample-u", model: "sample", output: 11 }],
+  };
+  ingestTranscriptDelta(db, undated, { snapshot: "replace", nowIso: "2026-01-01" });
+  db.exec("UPDATE sessions SET title='keep' WHERE id='sample'");
+  ingestTranscriptDelta(db, undated, { snapshot: "replace", nowIso: "2026-01-02" });
+  expect(db.exec("SELECT title FROM sessions WHERE id='sample'").rows[0]?.title).toBe("keep");
+  expectIngestError(
+    () =>
+      ingestTranscriptDelta(
+        db,
+        { ...undated, turns: [{ seq: 1, role: "user", text: "stale" }] },
+        { snapshot: "replace", nowIso: "2026-01-03" },
+      ),
+    "STALE_SNAPSHOT",
+  );
   deleteSession(db, "sample");
 }

@@ -401,7 +401,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   const json = JSON.stringify({
     ...base,
     source: "import",
-    turns: [{ seq: 1, role: "user", text: raceText }],
+    turns: [{ seq: 1, role: "user", text: raceText, ts: "2026-09-12" }],
   });
   const cut = json.indexOf("🌻") + 1;
   const envelope = { session: "race", snapshot: "replace", total: 2, upload: crypto.randomUUID() };
@@ -411,14 +411,24 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   expect(await (await send(firstPart)).json()).toEqual({ pending: true });
   expect(raceRows()).toHaveLength(0);
   expect((await send(lastPart, memberHeaders)).status).toBe(400);
-  expect((await send({ ...base, turns: [{ seq: 1, role: "user", text: "newer" }] })).status).toBe(
-    200,
-  );
+  expect(
+    (await send({ ...base, turns: [{ seq: 1, role: "user", text: "newer", ts: "2026-09-11" }] }))
+      .status,
+  ).toBe(200);
   expect(await (await send(lastPart)).json()).toMatchObject({ error: "STALE_SNAPSHOT" });
   expect(raceRows()).toEqual([{ text: "newer" }]);
+  const live = { session: "race", upload: crypto.randomUUID(), total: 2 };
+  const liveJson = JSON.stringify({
+    ...base,
+    turns: [{ seq: 2, role: "assistant", text: "old continuation" }],
+  });
+  expect((await send({ ...live, index: 0, chunk: liveJson.slice(0, 10) })).status).toBe(200);
   const retry = crypto.randomUUID();
   expect((await send({ ...firstPart, upload: retry })).status).toBe(200);
   expect((await send({ ...lastPart, upload: retry })).status).toBe(200);
+  expect(await (await send({ ...live, index: 1, chunk: liveJson.slice(10) })).json()).toMatchObject(
+    { error: "STALE_SNAPSHOT" },
+  );
   expect(raceRows()).toEqual([{ text: raceText }]);
   deleteSession(db, "race");
 

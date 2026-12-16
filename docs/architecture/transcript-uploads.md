@@ -10,7 +10,7 @@ The authenticated app instance holds up to 32 unfinished transfers and 32 millio
 
 ## Imports
 
-Only public imports include `session` (the same value as `conv_id`) and `snapshot` on each envelope. A reader that cannot attest completeness uses `create`, which skips existing sessions. An authoritative reader uses `replace`. Private usage travels separately, with no session identity. Its independent event IDs allow safe retries. Direct SQLite imports use the same transaction without HTTP staging.
+Public multipart uploads include `session` (the same value as `conv_id`) on each envelope. Public imports also include `snapshot`. A concurrent change invalidates a pending transfer. Changed snapshots without evidence of freshness are rejected. A reader that cannot attest completeness uses `create`, which skips existing sessions. An authoritative reader uses `replace`. Private usage travels separately, with no session identity. Its independent event IDs allow safe retries. Direct SQLite imports use the same transaction without HTTP staging.
 
 The server compares the owner and harness, the session revision from the first part and the most recent stored turn time. A recent open live write defers replacement. Within one transaction the server compares the ordered public turns, usage by ID and source metadata against the stored values. Matching snapshots preserve generated titles. A change removes the old turns and linked usage, subtracts their daily totals, then inserts the snapshot with fresh search entries and no stale generated title. Anonymous rows stay independent. Missing historical usage preserves prior measurements. Conflicting identities or missing exact cost rows abort the transaction.
 
