@@ -11,6 +11,6 @@ Lossless transcript memory and token-analytics plugin for [Hermes Agent](https:/
 
 ## Configuration
 
-Run `npx @the-librarian/cli@next install --harnesses hermes`. The provider reads the server URL, token, `machine`, `autoSave` and `allowPrivateMode` from The Librarian's settings file (`~/.config/the-librarian/client.json`; `LIBRARIAN_CONFIG` names another).
+Run `hermes memory setup` (or configure the provider in the Hermes dashboard) with your Librarian `/mcp` URL and agent token. These settings always win.
 
-Without that file, run `hermes memory setup` (or configure the provider in the Hermes dashboard) with your Librarian `/mcp` URL and agent token.
+When Hermes has no URL and token of its own, the provider falls back to The Librarian's settings file (`~/.config/the-librarian/client.json`, written by `npx @the-librarian/cli@next install`; `LIBRARIAN_CONFIG` names another). Opt-outs combine from both places: Hermes's `auto_save: false` or the file's `autoSave: false` stops capture, and the file's `allowPrivateMode: false` refuses private mode. A `machine` label set in Hermes wins.

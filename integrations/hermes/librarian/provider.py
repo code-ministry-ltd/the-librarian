@@ -221,71 +221,51 @@ def client_config_path(env: Mapping[str, str] | None = None) -> Path:
     return base / "the-librarian" / "client.json"
 
 
-def _load_client_json(
-    env: Mapping[str, str] | None, values: Mapping[str, Any]
-) -> LibrarianConfig | None:
-    """Settings from The Librarian's ``client.json``; None when it is absent or incomplete."""
+def _read_client_json(env: Mapping[str, str] | None) -> dict[str, Any]:
+    """The Librarian's ``client.json`` (``librarian install``); {} when absent or broken."""
     try:
         data = json.loads(client_config_path(env).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    endpoint = data.get("mcpUrl")
-    token = data.get("token")
-    if not isinstance(endpoint, str) or not endpoint.strip():
-        return None
-    if not isinstance(token, str) or not token.strip():
-        return None
-    # Hermes's own provider settings still apply on top: its machine label wins when set,
-    # and either "off" switch (Hermes's Auto-Capture Turns, or client.json autoSave) stops capture.
-    hermes_machine = values.get("machine")
-    machine_val = (
-        hermes_machine
-        if isinstance(hermes_machine, str) and hermes_machine.strip()
-        else data.get("machine")
-    )
-    timeout = values.get("timeout_ms")
-    return LibrarianConfig(
-        endpoint=endpoint.strip(),
-        token=token.strip(),
-        machine=machine_val.strip()[:120]
-        if isinstance(machine_val, str) and machine_val.strip()
-        else None,
-        timeout_ms=int(timeout)
-        if isinstance(timeout, int) and not isinstance(timeout, bool)
-        else 15000,
-        auto_save=data.get("autoSave") is not False and values.get("auto_save") is not False,
-        allow_private_mode=data.get("allowPrivateMode") is not False,
-    )
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def load_config(hermes_home: str, env: Mapping[str, str] | None = None) -> LibrarianConfig | None:
-    """The Librarian's ``client.json`` first (``librarian install``); otherwise the
-    provider's own Hermes settings (``hermes memory setup``: ``endpoint`` in
-    ``$HERMES_HOME/librarian/config.json`` and the token in Hermes's secret store)."""
-    values = _read_raw_config(hermes_home)
-    from_client = _load_client_json(env, values)
-    if from_client is not None:
-        return from_client
-    endpoint = values.get("endpoint")
-    token = _read_secret("LIBRARIAN_AGENT_TOKEN", env)
-    if not isinstance(endpoint, str) or not endpoint or not token:
-        return None
+def _text(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def load_config(
+    hermes_home: str | None, env: Mapping[str, str] | None = None
+) -> LibrarianConfig | None:
+    """Hermes's own provider settings first: ``hermes memory setup`` saves ``endpoint`` in
+    ``$HERMES_HOME/librarian/config.json`` and the token in Hermes's secret store, which is how
+    people who install from the Hermes plugin store set it up. When those are incomplete, The
+    Librarian's ``client.json`` (``librarian install``) supplies the server and token.
+
+    Opt-outs are combined so that any "off" wins: Hermes's Auto-Capture Turns or client.json's
+    ``autoSave: false`` stops capture, and client.json's ``allowPrivateMode: false`` refuses
+    private mode. A machine label set in Hermes wins over client.json's."""
+    values = _read_raw_config(hermes_home) if hermes_home else {}
+    client = _read_client_json(env)
+    hermes_endpoint = _text(values.get("endpoint"))
+    hermes_token = _text(_read_secret("LIBRARIAN_AGENT_TOKEN", env)) if hermes_home else None
+    if hermes_endpoint and hermes_token:
+        endpoint, token = hermes_endpoint, hermes_token
+    else:
+        endpoint, token = _text(client.get("mcpUrl")), _text(client.get("token"))
+        if not endpoint or not token:
+            return None
+    machine = _text(values.get("machine")) or _text(client.get("machine"))
     timeout = values.get("timeout_ms")
-    timeout_ms = (
-        int(timeout) if isinstance(timeout, int) and not isinstance(timeout, bool) else 15000
-    )
-    raw_auto_save = values.get("auto_save")
-    machine_val = values.get("machine")
     return LibrarianConfig(
         endpoint=endpoint,
         token=token,
-        machine=machine_val.strip()
-        if isinstance(machine_val, str) and machine_val.strip()
-        else None,
-        timeout_ms=timeout_ms,
-        auto_save=raw_auto_save if isinstance(raw_auto_save, bool) else True,
+        machine=machine[:120] if machine else None,
+        timeout_ms=int(timeout)
+        if isinstance(timeout, int) and not isinstance(timeout, bool)
+        else 15000,
+        auto_save=values.get("auto_save") is not False and client.get("autoSave") is not False,
+        allow_private_mode=client.get("allowPrivateMode") is not False,
     )
 
 
@@ -583,10 +563,7 @@ class LibrarianProvider(_Base):
     def is_available(self) -> bool:
         if self._config is not None:
             return True
-        hermes_home = self._resolve_hermes_home()
-        if hermes_home is None:
-            return _load_client_json(self._env, {}) is not None
-        return load_config(hermes_home, self._env) is not None
+        return load_config(self._resolve_hermes_home(), self._env) is not None
 
     def unavailable_reason(self) -> str:
         if self.is_available():
@@ -597,8 +574,8 @@ class LibrarianProvider(_Base):
         has_token = bool(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env))
         if not has_endpoint and not has_token:
             return (
-                "Run `npx @the-librarian/cli@next install --harnesses hermes`, or configure "
-                "your Librarian /mcp endpoint and token with `hermes memory setup`."
+                "Configure your Librarian /mcp endpoint and token with `hermes memory setup` "
+                "(or run `npx @the-librarian/cli@next install --harnesses hermes`)."
             )
         if not has_endpoint:
             return (

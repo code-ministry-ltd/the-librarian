@@ -23,7 +23,8 @@ The beta is published so that nothing a 1.x install uses moves:
 | `npx @the-librarian/cli`, `@the-librarian/pi-extension`, `@the-librarian/cordis-plugin` | npm's `latest` tag stays 1.x. Betas are only on `next`. |
 | The Docker image `ghcr.io/code-ministry-ltd/the-librarian` | 2.0 has no Docker image, so every tag stays 1.x. |
 | The Claude Code plugin marketplace | Follows the `main` branch, which stays 1.x. |
-| Codex, OpenCode, Antigravity, Hermes and Pi settings | Only change if you run the 2.0 installer on that machine (see below). |
+| Codex, OpenCode, Antigravity and Pi settings | Only change if you run the 2.0 installer on that machine (see below). |
+| Hermes settings and plugin | The 2.0 installer writes nothing into Hermes, and the Hermes plugin store lists the 1.x plugin. |
 
 ## Trying the beta
 
@@ -45,7 +46,8 @@ v2 reads its settings only from its own [settings file](/reference/settings/), n
 Each harness uses one version at a time. `install` switches every harness it finds to v2; limit it with `--harnesses` to keep the others on 1.x.
 
 - **Claude Code** can run both. The installer adds v2's own capture and primer hooks to `~/.claude/settings.json` and leaves the 1.x plugin alone, so each version captures to its own server. Install with `--harnesses claude`.
-- **Pi, Codex, OpenCode, Antigravity and Hermes** switch to v2: 1.x and v2 use the same slot in their settings (the `librarian` MCP server, the Hermes memory provider, Pi's Librarian package), so v2 replaces 1.x's entry.
+- **Pi, Codex, OpenCode and Antigravity** switch to v2: 1.x and v2 use the same slot in their settings (the `librarian` MCP server, Pi's Librarian package), so v2 replaces 1.x's entry.
+- **Hermes** stays on 1.x. It has one Librarian memory provider at a time, and the plugin store installs the 1.x one. The v2 provider uses the URL and token saved with `hermes memory setup` first, the same place 1.x keeps them, so if you switch Hermes to v2 yourself, enter v2's URL and token there.
 
 To put harnesses back on 1.x, run `npx @the-librarian/cli@1 update`. For Pi, also remove the `npm:@the-librarian/pi-extension@next` entry from `~/.pi/agent/settings.json`.
 

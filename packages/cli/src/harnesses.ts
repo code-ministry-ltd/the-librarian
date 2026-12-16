@@ -436,12 +436,12 @@ export function wireHarness(
   }
 
   if (harness === "hermes") {
-    // The Hermes provider reads client.json itself, so there is nothing to write into Hermes.
+    // The Hermes provider falls back to client.json itself, so there is nothing to write into Hermes.
     return {
       harness,
       wired: true,
       files: [],
-      note: `Hermes's Librarian memory provider reads ${clientConfigPath(env)}; choose "librarian" in \`hermes memory setup\` if it isn't your provider yet.`,
+      note: `Hermes's Librarian memory provider uses ${clientConfigPath(env)} unless a URL and token are saved in \`hermes memory setup\` (those win); choose "librarian" there if it isn't your provider yet.`,
     };
   }
 
