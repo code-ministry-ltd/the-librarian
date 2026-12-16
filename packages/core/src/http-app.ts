@@ -4,6 +4,7 @@
 // and Cloudflare Workers / Durable Objects (`the-librarian-cloud`), separated
 // cleanly by the injected `AuthContext` seam and optional `ToolRegistry` / `LlmClient`.
 
+import { createTranscriptReceiver } from "./transcript-upload.js";
 import { Hono } from "hono";
 import {
   getMcpAnalytics,
@@ -14,12 +15,7 @@ import {
 import { LATEST_SCHEMA_VERSION } from "./db/migrate.js";
 import type { SqlDb } from "./db/types.js";
 import { BodyTooLargeError, MAX_JSON_BODY_BYTES, readBoundedText } from "./http-body.js";
-import {
-  deleteSession,
-  ingestTranscriptDelta,
-  IngestValidationError,
-  type TranscriptDeltaInput,
-} from "./ingest.js";
+import { deleteSession, IngestValidationError } from "./ingest.js";
 import { createCoreToolRegistry, handleMcpRequest, type ToolRegistry } from "./mcp-server.js";
 import { MODEL_PRICING_TABLE, type ModelPrice } from "./model-pricing.js";
 import {
@@ -283,6 +279,7 @@ export function createLibrarianApp(
   });
 
   // Transcript + token-usage delta ingestion (`POST /transcript`).
+  const receiveTranscript = createTranscriptReceiver(deps.db);
   app.post("/transcript", async (c) => {
     const auth = c.get("auth");
     const parsed = await readBoundedJson(c.req.raw, MAX_TRANSCRIPT_BODY_BYTES);
@@ -291,8 +288,8 @@ export function createLibrarianApp(
     }
 
     try {
-      const result = ingestTranscriptDelta(deps.db, parsed.value as TranscriptDeltaInput, {
-        memberId: auth.memberId,
+      const result = receiveTranscript(parsed.value, {
+        memberId: auth.memberId ?? null,
         allowPrivateMode: auth.allowPrivateMode,
       });
       return c.json(result, 200);

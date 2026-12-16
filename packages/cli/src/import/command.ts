@@ -45,27 +45,16 @@ export interface ImportSummary {
 
 function buildConversationDeltas(conv: ImportedConversation): TranscriptDeltaInput[] {
   const deltas: TranscriptDeltaInput[] = [];
-  let seq = 0;
-
-  const totalPublicChunks = Math.max(
-    Math.ceil(conv.publicTurns.length / CHUNK_SIZE),
-    Math.ceil(conv.publicUsage.length / CHUNK_SIZE),
-  );
-  for (let i = 0; i < totalPublicChunks; i++) {
-    seq += 1;
-    const turnSlice = conv.publicTurns.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-    const usageSlice = conv.publicUsage.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-    const isLast = i === totalPublicChunks - 1;
+  if (conv.publicTurns.length || conv.publicUsage.length) {
     deltas.push({
       conv_id: conv.convId,
       harness: conv.harness,
-      seq,
       source: "import",
-      turns: turnSlice,
-      ...(usageSlice.length > 0 ? { usage: usageSlice } : {}),
+      turns: conv.publicTurns,
+      usage: conv.publicUsage,
       ...(conv.project ? { project: conv.project } : {}),
       machine: conv.machine,
-      ...(isLast ? { ended: true } : {}),
+      ended: true,
     });
   }
 
@@ -84,12 +73,31 @@ function buildConversationDeltas(conv: ImportedConversation): TranscriptDeltaInp
   return deltas;
 }
 
+function* uploadParts(delta: TranscriptDeltaInput, snapshot: "create" | "replace" | undefined) {
+  const json = JSON.stringify(delta);
+  if (!snapshot && Buffer.byteLength(json) <= 2 * 1024 * 1024) {
+    yield delta;
+    return;
+  }
+  const upload = crypto.randomUUID();
+  const total = Math.ceil(json.length / 250000);
+  for (let index = 0; index < total; index++) {
+    yield {
+      upload,
+      index,
+      total,
+      chunk: json.slice(index * 250000, (index + 1) * 250000),
+      ...(snapshot ? { snapshot, session: delta.conv_id } : {}),
+    };
+  }
+}
+
 async function postDeltaHttp(
   origin: string,
   token: string,
-  delta: TranscriptDeltaInput,
+  delta: unknown,
   fetchImpl: typeof fetch,
-): Promise<{ ok: boolean; status: number; error?: string }> {
+): Promise<{ ok: boolean; status: number; error?: string; skipped?: boolean }> {
   try {
     const res = await fetchImpl(`${origin}/transcript`, {
       method: "POST",
@@ -101,9 +109,16 @@ async function postDeltaHttp(
       redirect: "error",
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
     });
-    return { ok: res.ok, status: res.status };
-  } catch (e) {
-    return { ok: false, status: 0, error: e instanceof Error ? e.message : "network error" };
+    if (!res.ok) return { ok: false, status: res.status };
+    const body = (await res.json()) as { sessionId?: string | null; pending?: boolean };
+    const part = delta as { index?: number; total?: number };
+    const pending =
+      part.index !== undefined && part.total !== undefined && part.index + 1 < part.total;
+    if (!body || (pending ? body.pending !== true : !("sessionId" in body)))
+      return { ok: false, status: res.status, error: "Invalid upload acknowledgement" };
+    return { ok: true, status: res.status, skipped: body.sessionId === null };
+  } catch {
+    return { ok: false, status: 0, error: "network error" };
   }
 }
 
@@ -286,16 +301,40 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
         }
 
         let convOk = true;
-        for (const delta of deltas) {
+        delivery: for (const delta of deltas) {
+          const snapshot = delta.is_private ? undefined : conv.authoritative ? "replace" : "create";
           if (directSqlite) {
-            ingestTranscriptDelta(directSqlite.db, delta);
-          } else if (origin && token) {
-            const res = await postDeltaHttp(origin, token, delta, fetchImpl);
-            if (!res.ok) {
-              problems.push(`${conv.harness}:${conv.convId}: ${res.error ?? `HTTP ${res.status}`}`);
-              uploadFailures += 1;
+            try {
+              const result = ingestTranscriptDelta(
+                directSqlite.db,
+                delta,
+                snapshot ? { snapshot } : {},
+              );
+              if (snapshot && !result.sessionId) {
+                problems.push(conv.harness + ": existing session skipped (incomplete history)");
+                convOk = false;
+                break;
+              }
+            } catch {
+              problems.push(conv.harness + ": snapshot rejected");
+              uploadFailures++;
               convOk = false;
               break;
+            }
+          } else if (origin && token) {
+            for (const part of uploadParts(delta, snapshot)) {
+              const res = await postDeltaHttp(origin, token, part, fetchImpl);
+              if (snapshot && res.skipped) {
+                problems.push(conv.harness + ": existing session skipped (incomplete history)");
+                convOk = false;
+                break delivery;
+              }
+              if (!res.ok) {
+                problems.push(conv.harness + ": " + (res.error ?? "HTTP " + res.status));
+                uploadFailures += 1;
+                convOk = false;
+                break delivery;
+              }
             }
           }
         }

@@ -701,7 +701,10 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
             );
           }
           bodies.push(String(init?.body ?? ""));
-          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          return new Response(
+            JSON.stringify({ sessionId: allow ? null : "44444444-2222-4333-8444-555555555555" }),
+            { status: 200 },
+          );
         },
         writeOut: () => {},
         writeErr: () => {},

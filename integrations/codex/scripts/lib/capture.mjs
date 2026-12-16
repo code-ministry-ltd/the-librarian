@@ -149,11 +149,6 @@ export async function runCapture(hook, env, deps = {}) {
       privateUsage,
     });
 
-    // Beta.1 acknowledges truncated turns. Keep the cursor until segmented delivery is available.
-    if (publicTurns.some((turn) => turn.text.length > 256000)) {
-      logSidecar(dataDir, convId, "large turn needs segmented delivery; cursor held");
-      return { posted: false, skipped: "large-turn" };
-    }
     let lastAck;
     for (const payload of [publicPayload, privateUsagePayload]) {
       if (!payload) continue;
