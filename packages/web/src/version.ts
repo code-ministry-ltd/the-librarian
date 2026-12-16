@@ -1,5 +1,5 @@
 // The dashboard's own version, kept in step with every package by release-please.
-export const WEB_VERSION = "2.0.0-alpha.0"; // x-release-please-version
+export const WEB_VERSION = "2.0.0-beta.1"; // x-release-please-version
 
 /** Pre-release builds (`2.0.0-beta.N`) are labelled as a beta in the header. */
 export const IS_PRERELEASE = WEB_VERSION.includes("-");
