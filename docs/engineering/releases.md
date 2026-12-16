@@ -27,9 +27,8 @@
   - After a release is created, the workflow checks that it is a pre-release and that GitHub's latest release is still `v1.*`. If either fails, it stops before npm.
   - npm only ever gets the `next` tag.
 - **Version numbers.**
-  - `release-please-config.json` uses `"versioning": "prerelease"` with `"prerelease-type": "beta"`, plus `"release-as": "2.0.0-beta.1"` to start the line.
-  - **After beta.1 is published, delete `release-as`** in the next PR. Otherwise release-please keeps proposing `2.0.0-beta.1`.
-  - From then on, each release counts up: `2.0.0-beta.2`, `2.0.0-beta.3`, …
+  - `release-please-config.json` uses `"versioning": "prerelease"` with `"prerelease-type": "beta"`. The line was started with `"release-as": "2.0.0-beta.1"`, removed once beta.1 was published (2026-12-16).
+  - Each release now counts up: `2.0.0-beta.2`, `2.0.0-beta.3`, …
 - **No CI on the Release PR.** release-please pushes with `GITHUB_TOKEN`, which starts no workflows, and the Actions UI doesn't offer a hand-started run because `main`'s `ci.yml` has no `workflow_dispatch`. `v2` has no required status checks (only the repository's Copilot-review and code-quality rulesets apply), so the PR can still be merged.
   - Merge it only when the latest CI run on `v2` is green.
   - The release job repeats the fresh-machine npm smoke against the tag before it publishes.

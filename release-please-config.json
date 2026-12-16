@@ -63,8 +63,7 @@
       "changelog-path": "CHANGELOG.md",
       "prerelease": true,
       "versioning": "prerelease",
-      "prerelease-type": "beta",
-      "release-as": "2.0.0-beta.1"
+      "prerelease-type": "beta"
     }
   }
 }
