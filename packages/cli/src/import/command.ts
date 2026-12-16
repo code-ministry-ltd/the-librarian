@@ -140,7 +140,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   const out = opts.writeOut ?? ((s) => process.stdout.write(`${s}\n`));
   const err = opts.writeErr ?? ((s) => process.stderr.write(`${s}\n`));
   const harnesses = opts.harnesses && opts.harnesses.length > 0 ? opts.harnesses : ALL_HARNESSES;
-  const machine = resolveMachine(opts.machine, env);
+  const machine = resolveMachine(opts.machine ?? readClientConfig(env)?.machine);
 
   // Only require Node 24's built-in `node:sqlite` when --direct is used OR when a
   // SQLite-backed harness DB actually exists on disk (lets JSONL-only machines run on Node 22).
@@ -173,8 +173,8 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   let token: string | null = null;
   if (!opts.dryRun && !opts.direct) {
     const cfg = readClientConfig(env);
-    const mcpUrl = env.LIBRARIAN_MCP_URL?.trim() || cfg?.mcpUrl || "";
-    token = env.LIBRARIAN_AGENT_TOKEN?.trim() || cfg?.token || null;
+    const mcpUrl = cfg?.mcpUrl ?? "";
+    token = cfg?.token ?? null;
     origin = mcpUrl ? deriveServerOrigin(mcpUrl) : null;
     if (!origin || !token) {
       const msg =
@@ -215,7 +215,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
 
   // Private-mode markers in historical transcripts are honoured only when the shelf allows
   // private mode: an org shelf whose admin disabled it captures everything, and so does a
-  // machine with LIBRARIAN_ALLOW_PRIVATE_MODE=false.
+  // machine whose client.json sets `allowPrivateMode: false`.
   let shelfAllows = true;
   if (origin && token) {
     const policy = await readShelfPolicy(origin, token, opts.fetchImpl ?? fetch);
@@ -235,8 +235,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     }
     shelfAllows = policy.allowPrivateMode;
   }
-  const allowPrivateMode =
-    shelfAllows && env.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() !== "false";
+  const allowPrivateMode = shelfAllows && readClientConfig(env)?.allowPrivateMode !== false;
   if (!allowPrivateMode) {
     out(
       "Private mode is disabled for this shelf: private-mode markers are ignored and everything is imported.",

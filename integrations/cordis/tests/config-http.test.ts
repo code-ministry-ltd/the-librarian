@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Config, resolveRuntimeConfig } from "../src/config.js";
 import { deriveServerOrigin, fetchPrimer, postTranscript, probeHealthz } from "../src/http.js";
+import { configEnv } from "./config-env.js";
 
 describe("Config schema and runtime resolution (v2)", () => {
   it("fills sensible defaults when given an empty config object", () => {
@@ -20,14 +21,16 @@ describe("Config schema and runtime resolution (v2)", () => {
     expect(() => Config({ harness: "unknown" as never })).toThrow();
   });
 
-  it("falls back to environment variables and respects LIBRARIAN_AUTO_SAVE, LIBRARIAN_ALLOW_PRIVATE_MODE, and LIBRARIAN_MACHINE", () => {
+  it("falls back to client.json and respects its autoSave, allowPrivateMode and machine", () => {
     const parsed = Config({ harness: "aeven", injectPrimer: true });
     const resolved = resolveRuntimeConfig(parsed, {
-      LIBRARIAN_MCP_URL: "https://librarian.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: ["demo", "value", "one"].join("-"),
-      LIBRARIAN_AUTO_SAVE: "false",
-      LIBRARIAN_ALLOW_PRIVATE_MODE: "false",
-      LIBRARIAN_MACHINE: "workstation-1",
+      ...configEnv({
+        mcpUrl: "https://librarian.example.test/mcp",
+        token: ["demo", "value", "one"].join("-"),
+        autoSave: false,
+        allowPrivateMode: false,
+        machine: "workstation-1",
+      }),
     });
     expect(resolved.configured).toBe(true);
     expect(resolved.origin).toBe("https://librarian.example.test");
@@ -38,13 +41,26 @@ describe("Config schema and runtime resolution (v2)", () => {
     expect(resolved.allowPrivateMode).toBe(false);
   });
 
+  it("ignores the LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN that Librarian 1.x exports", () => {
+    const oneX = {
+      LIBRARIAN_MCP_URL: "https://one-x.example/mcp",
+      LIBRARIAN_AGENT_TOKEN: ["one", "x", "val"].join("-"),
+    };
+    const parsed = Config({ harness: "aeven" });
+    expect(resolveRuntimeConfig(parsed, { HOME: "/nonexistent", ...oneX }).configured).toBe(false);
+    const both = resolveRuntimeConfig(parsed, {
+      ...configEnv({ mcpUrl: "https://two-x.example/mcp", token: ["two", "x", "val"].join("-") }),
+      ...oneX,
+    });
+    expect(both.origin).toBe("https://two-x.example");
+  });
+
   it("marks config unconfigured when endpoint or token is missing or non-http(s)", () => {
     const parsed = Config({});
     expect(resolveRuntimeConfig(parsed, {}).configured).toBe(false);
     expect(
       resolveRuntimeConfig(parsed, {
-        LIBRARIAN_MCP_URL: "file:///etc/passwd",
-        LIBRARIAN_AGENT_TOKEN: ["demo", "value", "two"].join("-"),
+        ...configEnv({ mcpUrl: "file:///etc/passwd", token: ["demo", "value", "two"].join("-") }),
       }).configured,
     ).toBe(false);
   });

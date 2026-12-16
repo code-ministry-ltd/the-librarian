@@ -37,6 +37,14 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     return dir;
   }
 
+  /** An environment whose LIBRARIAN_CONFIG names a fresh client.json holding `settings`. */
+  function configEnv(settings) {
+    const dir = makeTempDir("librarian-int-client-");
+    const file = path.join(dir, "client.json");
+    fs.writeFileSync(file, JSON.stringify(settings));
+    return { LIBRARIAN_CONFIG: file, XDG_STATE_HOME: path.join(dir, "state") };
+  }
+
   async function bootServer() {
     const dataDir = makeTempDir("librarian-int-srv-");
     const srv = await startLibrarianServer({
@@ -76,9 +84,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
-      LIBRARIAN_MACHINE: "dev-laptop",
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "dev-laptop" }),
       CLAUDE_PLUGIN_DATA: pluginData,
     };
 
@@ -342,8 +348,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken }),
       CLAUDE_PLUGIN_DATA: pluginData,
     };
 
@@ -419,9 +424,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
-      LIBRARIAN_MACHINE: "codex-box",
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "codex-box" }),
       CODEX_PLUGIN_DATA: dataDir, // Also verifies legacy CODEX_PLUGIN_DATA fallback!
     };
 
@@ -571,9 +574,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
-      LIBRARIAN_MACHINE: "oc-laptop",
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "oc-laptop" }),
     };
 
     const injector = makePrimerInjector({ env, dataDir: makeTempDir("librarian-oc-data-") });
@@ -715,9 +716,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     fs.mkdirSync(path.join(repoDir, ".git"), { recursive: true });
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
-      LIBRARIAN_MACHINE: "agy-host",
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "agy-host" }),
       PLUGIN_DATA: pluginData,
     };
 
@@ -906,14 +905,14 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const offlineFetch = async () => {
       throw new Error("ECONNREFUSED");
     };
-    const base = {
-      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: ["lib", "strict", "policy", "check1234"].join("_"),
-    };
+    const base = configEnv({
+      mcpUrl: "https://lib.example.test/mcp",
+      token: ["lib", "strict", "policy", "check1234"].join("_"),
+    });
 
     const harnesses = [
       ["claude", "CLAUDE_PLUGIN_DATA", (env, deps) => runClaudeSessionStart(env, deps)],
-      ["codex", "LIBRARIAN_CODEX_DATA", (env, deps) => runCodexSessionStart({}, env, deps)],
+      ["codex", "CODEX_PLUGIN_DATA", (env, deps) => runCodexSessionStart({}, env, deps)],
       ["antigravity", "PLUGIN_DATA", (env, deps) => runAntigravitySessionStart({}, env, deps)],
     ];
     for (const [name, dataVar, run] of harnesses) {
@@ -933,5 +932,55 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     expect(await strictOc.allowPrivateMode()).toBe(false);
     const offlineOc = makePrimerInjector({ env: base, fetchImpl: offlineFetch, dataDir: ocDir });
     expect(await offlineOc.allowPrivateMode()).toBe(false);
+  });
+  it("side by side with 1.x: every harness ignores 1.x's variables and folders and reaches 2.x", async () => {
+    const srv = await bootServer();
+    const adminToken = srv.configStore.getConfig().adminToken;
+    // Only the 2.x server's primer carries this, so the static fallback can't pass the check.
+    srv.sqlite.db.exec("INSERT INTO meta (key, value) VALUES ('primer.addendum', ?)", [
+      "Served by 2.x.",
+    ]);
+
+    // A machine running 1.x: its shell variables, and its capture folders under ~/.librarian.
+    const home = makeTempDir("librarian-side-by-side-");
+    const oneXDirs = ["claude-plugin-data", "codex-plugin-data", "antigravity-plugin-data"];
+    for (const dir of oneXDirs) {
+      fs.mkdirSync(path.join(home, ".librarian", dir), { recursive: true });
+      fs.writeFileSync(path.join(home, ".librarian", dir, "server-policy.json"), "{}");
+    }
+    const listOneX = () =>
+      fs.readdirSync(path.join(home, ".librarian"), { recursive: true }).map(String).sort();
+    const before = listOneX();
+    const configFile = path.join(home, ".config", "the-librarian", "client.json");
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    fs.writeFileSync(configFile, JSON.stringify({ mcpUrl: `${srv.url}/mcp`, token: adminToken }));
+    const env = {
+      HOME: home,
+      LIBRARIAN_MCP_URL: "http://127.0.0.1:9/mcp",
+      LIBRARIAN_AGENT_TOKEN: "one-x-token-not-for-2x",
+      LIBRARIAN_DATA_DIR: path.join(home, ".librarian"),
+    };
+
+    const outputs = {
+      claude: await runClaudeSessionStart(env),
+      codex: await runCodexSessionStart({}, env),
+      antigravity: await runAntigravitySessionStart({}, env),
+      opencode: await makePrimerInjector({ env }).systemFor("s1"),
+    };
+    for (const [harness, text] of Object.entries(outputs)) {
+      expect({ harness, served: String(text).includes("Served by 2.x.") }).toEqual({
+        harness,
+        served: true,
+      });
+    }
+    // State went to 2.x's own folder; 1.x's folders are exactly as they were.
+    for (const harness of ["claude", "codex", "antigravity", "opencode"]) {
+      const cached = path.join(home, ".local", "state", "the-librarian", harness);
+      expect({ harness, cached: fs.existsSync(path.join(cached, "server-policy.json")) }).toEqual({
+        harness,
+        cached: true,
+      });
+    }
+    expect(listOneX()).toEqual(before);
   });
 });

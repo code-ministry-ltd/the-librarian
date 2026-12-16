@@ -7,7 +7,6 @@ import { runSessionStart } from "./lib/session-start.mjs";
 
 async function main() {
   const env = resolveHookEnv(process.argv.slice(2), process.env);
-  if (!env) return;
   const out = await runSessionStart(env);
   if (out) process.stdout.write(out);
 }

@@ -17,7 +17,7 @@ This sets up everything Claude Code needs, with no plugin to install:
 - **Capture and the primer:** `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd` hooks in `~/.claude/settings.json`. The hook scripts are copied to `~/.config/the-librarian/claude-hooks/`, read the server address and token from `~/.config/the-librarian/client.json`, and keep their progress in `~/.local/state/the-librarian/claude/`. Your own hooks in `settings.json` are kept, and running install again replaces these entries rather than adding more.
 - **Commands:** `/continue` and `/toggle-private` under `~/.claude/commands/`, removing any stale v1 `/handoff` or `/takeover` commands.
 
-The hooks ignore the `LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` shell variables, which Librarian 1.x also sets for its own server. On a machine that still runs the 1.x Claude Code plugin, both keep working: 1.x captures to the 1.x server and 2.x to the 2.x server.
+The hooks read the server and token from the [settings file](/reference/settings/) and ignore the `LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` shell variables that Librarian 1.x sets for its own server. On a machine that still runs the 1.x Claude Code plugin, both keep working: 1.x captures to the 1.x server and 2.x to the 2.x server.
 
 The hooks run `node`, so Node must be on the `PATH` Claude Code starts its hooks with. If `~/.claude/settings.json` can't be read as JSON, install leaves it alone and sets up search and commands only, saying capture was not wired.
 
@@ -36,7 +36,7 @@ To remove the 2.x hooks, delete the entries whose command contains `the-libraria
 
 - Run `/toggle-private` (or include `[librarian:private=on]`) to strip all prose, tool calls, project names, and real session IDs client-side before upload. Anonymous token counts continue. On an organisation shelf whose admin has disabled private mode, `/toggle-private` is refused and everything is captured; see [Private mode](/guides/private-mode/).
 - Add a `.librarianignore` file to any repository (or `~/.config/the-librarian/ignore`) to opt it out completely.
-- Set `LIBRARIAN_AUTO_SAVE=false` to pause capture on a machine.
+- Add `"autoSave": false` to the [settings file](/reference/settings/) to pause capture on a machine.
 
 ## Backfill existing sessions
 

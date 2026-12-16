@@ -1,7 +1,7 @@
 // Refuse to use a Librarian 1.x data folder as a 2.x data folder.
 //
-// 1.x and 2.x both read `LIBRARIAN_DATA_DIR`, so a 1.x user who still has it set (or who points
-// `--data-dir` at their old folder) would otherwise start 2.x inside their 1.x data: 2.x would
+// A user who points 2.x at their 1.x data folder (`--data-dir`, or `dataDir` in client.json)
+// would otherwise start 2.x inside their 1.x data: 2.x would
 // write `config.json` and `librarian.sqlite` beside the vault, and an old 1.x `librarian.sqlite`
 // would be opened and migrated. Nothing in this module writes; it only looks.
 //
@@ -22,7 +22,7 @@ const V1_MARKERS: readonly string[] = [
 
 const V1_DATA_DIR_MESSAGE =
   "This folder holds Librarian 1.x data, so 2.x won't use it. Your 1.x data has not been touched. " +
-  "Run 2.x with its own data folder: unset LIBRARIAN_DATA_DIR or pass a different --data-dir.";
+  "Run 2.x with its own data folder: pass a different --data-dir.";
 
 export class V1DataDirError extends Error {
   readonly dataDir: string;

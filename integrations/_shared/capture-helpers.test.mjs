@@ -9,7 +9,10 @@ import {
   DEFAULT_PRIMER_FALLBACK,
   fetchPrimer,
   formatToolBreadcrumb,
+  clientConfigPath,
+  defaultStateDir,
   isProjectIgnored,
+  loadSettings,
   postDelta,
   PRIVATE_OFF,
   PRIVATE_ON,
@@ -290,10 +293,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     expect(calls[0].init.redirect).toBe("error");
     expect(calls[0].init.headers.authorization).toBe(`Bearer ${fakeTok}`);
 
-    const env = {
-      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: fakeTok,
-    };
+    const env = { mcpUrl: "https://lib.example.test/mcp", token: fakeTok };
     expect(await fetchPrimer(env, mockFetch)).toBe("Custom operator primer");
     expect(await fetchPrimer({}, mockFetch)).toBe(DEFAULT_PRIMER_FALLBACK);
     expect(await fetchPrimer(env, async () => new Response("err", { status: 500 }))).toBe(
@@ -322,21 +322,19 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     expect(await probeShelfPolicy(env, async () => new Response("{}", { status: 404 }))).toEqual(
       unknown,
     );
-    expect(await probeShelfPolicy({ LIBRARIAN_MCP_URL: env.LIBRARIAN_MCP_URL }, mockFetch)).toEqual(
-      unknown,
-    );
+    expect(await probeShelfPolicy({ mcpUrl: env.mcpUrl, token: "" }, mockFetch)).toEqual(unknown);
 
     expect(resolveAllowPrivateMode({}, true)).toBe(true);
     expect(resolveAllowPrivateMode({}, false)).toBe(false);
-    expect(resolveAllowPrivateMode({ LIBRARIAN_ALLOW_PRIVATE_MODE: "false" }, true)).toBe(false);
+    expect(resolveAllowPrivateMode({ allowPrivateMode: false }, true)).toBe(false);
   });
 
   it("caches the shelf policy, keeps the last known policy when unreachable, and banners only when disabled", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "lib-policy-"));
     try {
       const env = {
-        LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-        LIBRARIAN_AGENT_TOKEN: ["lib", "policy", "unitcheck12345"].join("_"),
+        mcpUrl: "https://lib.example.test/mcp",
+        token: ["lib", "policy", "unitcheck12345"].join("_"),
       };
       const strict = async () =>
         new Response(
@@ -362,7 +360,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
           { status: 200 },
         );
       const local = await refreshShelfPolicy(
-        { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
+        { ...env, allowPrivateMode: false },
         relaxedDir,
         relaxed,
       );
@@ -382,6 +380,71 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       );
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+  it("reads settings only from client.json, never from the variables Librarian 1.x exports", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lib-settings-"));
+    try {
+      const oneX = {
+        LIBRARIAN_MCP_URL: "https://one-x.example/mcp",
+        LIBRARIAN_AGENT_TOKEN: "one-x-token",
+        LIBRARIAN_MACHINE: "one-x-label",
+        LIBRARIAN_AUTO_SAVE: "false",
+        LIBRARIAN_ALLOW_PRIVATE_MODE: "false",
+      };
+      // Default location: $XDG_CONFIG_HOME, else ~/.config; LIBRARIAN_CONFIG wins.
+      expect(clientConfigPath({ HOME: dir })).toBe(
+        path.join(dir, ".config", "the-librarian", "client.json"),
+      );
+      expect(clientConfigPath({ HOME: dir, XDG_CONFIG_HOME: path.join(dir, "xdg") })).toBe(
+        path.join(dir, "xdg", "the-librarian", "client.json"),
+      );
+      const file = path.join(dir, "elsewhere.json");
+      expect(clientConfigPath({ HOME: dir, LIBRARIAN_CONFIG: file })).toBe(file);
+
+      // No file: unconfigured, and the 1.x variables change nothing.
+      const missing = loadSettings({ HOME: dir, ...oneX });
+      expect(missing).toMatchObject({
+        configured: false,
+        mcpUrl: "",
+        token: "",
+        autoSave: true,
+        allowPrivateMode: true,
+      });
+      expect(missing.machine).not.toBe("one-x-label");
+
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          mcpUrl: " https://two-x.example/mcp ",
+          token: "two-x-token",
+          machine: "studio",
+          autoSave: false,
+          allowPrivateMode: false,
+        }),
+      );
+      expect(loadSettings({ HOME: dir, LIBRARIAN_CONFIG: file, ...oneX })).toEqual({
+        configured: true,
+        mcpUrl: "https://two-x.example/mcp",
+        token: "two-x-token",
+        machine: "studio",
+        autoSave: false,
+        allowPrivateMode: false,
+      });
+
+      // A broken file is treated as absent (fail-soft), never thrown.
+      fs.writeFileSync(file, "{ not json");
+      expect(loadSettings({ HOME: dir, LIBRARIAN_CONFIG: file }).configured).toBe(false);
+
+      // State lives in 2.x's own folder, never 1.x's ~/.librarian/<harness>-plugin-data.
+      expect(defaultStateDir({ HOME: dir }, "pi")).toBe(
+        path.join(dir, ".local", "state", "the-librarian", "pi"),
+      );
+      expect(defaultStateDir({ HOME: dir, XDG_STATE_HOME: path.join(dir, "st") }, "codex")).toBe(
+        path.join(dir, "st", "the-librarian", "codex"),
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

@@ -12,9 +12,10 @@ import {
   defaultDataDir,
   deriveServerOrigin,
   normalizeMcpUrl,
+  readClientConfig,
+  removeLegacyEnvSnippet,
   resolveMachine,
   writeClientConfig,
-  writeEnvShellSnippet,
   type ClientConfig,
   type HarnessId,
   type InstallMode,
@@ -259,7 +260,8 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       : opts.cloudUrl
         ? "cloud"
         : "local";
-  const machine = resolveMachine(opts.machine, env);
+  const previous = readClientConfig(env);
+  const machine = resolveMachine(opts.machine ?? previous?.machine);
 
   let host: string;
   try {
@@ -407,16 +409,19 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     token,
     machine,
     ...(mode === "local" ? { dataDir, bindHost: host, bindPort: port } : {}),
+    // Keep the machine-wide switches a user set in client.json across reinstalls.
+    ...(previous?.autoSave === false ? { autoSave: false } : {}),
+    ...(previous?.allowPrivateMode === false ? { allowPrivateMode: false } : {}),
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
     updatedAt: new Date().toISOString(),
   };
 
   if (!dry) {
     const cfgFile = writeClientConfig(config, env);
-    const envFile = writeEnvShellSnippet(config, env);
+    removeLegacyEnvSnippet(env);
     out("");
-    out(`Saved client config (0600): ${cfgFile}`);
-    out(`Saved shell env snippet (0600): ${envFile}`);
+    out(`Saved settings (0600): ${cfgFile}`);
+    out("Every 2.x harness plugin reads this file; there is nothing to add to your shell profile.");
     out(`Dashboard: ${deriveServerOrigin(mcpUrl) ?? mcpUrl}`);
     out("Tip: run `librarian import` to backfill historical transcripts and token analytics.");
   }

@@ -1,35 +1,25 @@
-// Environment-driven configuration for the Pi ↔ Librarian integration.
+// Configuration for the Pi ↔ Librarian integration.
 //
-// The extension stays DORMANT unless a remote Librarian is configured
-// (LIBRARIAN_MCP_URL + LIBRARIAN_AGENT_TOKEN). This mirrors the other harness
-// integrations: no endpoint/token → no automatic calls, no surprises.
-//
-// The Librarian 2.0: config is limited to what the 4 read-only MCP tool proxies
-// and authenticated `/primer.md` fetch need.
+// The extension stays DORMANT unless The Librarian's `client.json` (written by
+// `librarian install`; `LIBRARIAN_CONFIG` names another file) holds a server URL and
+// token. It never reads LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN: Librarian 1.x
+// exports those for its own server, so trusting them would send 2.x traffic there on a
+// machine running both.
+
+import { loadSettings, type LibrarianSettings } from "./capture-helpers.mjs";
 
 interface LibrarianConfig {
   endpoint: string;
   token: string;
-  timeoutMs?: number | undefined;
-}
-
-function parsePositiveInt(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+  settings: LibrarianSettings;
 }
 
 /**
- * Read config from the environment. Returns null when the remote Librarian is
- * not configured — the caller treats that as "extension dormant".
+ * Read this machine's settings. Returns null when no server is configured — the caller
+ * treats that as "extension dormant".
  */
 export function readConfig(env: NodeJS.ProcessEnv = process.env): LibrarianConfig | null {
-  const endpoint = env.LIBRARIAN_MCP_URL?.trim();
-  const token = env.LIBRARIAN_AGENT_TOKEN?.trim();
-  if (!endpoint || !token) return null;
-
-  const config: LibrarianConfig = { endpoint, token };
-  const timeoutMs = parsePositiveInt(env.LIBRARIAN_TIMEOUT_MS);
-  if (timeoutMs !== undefined) config.timeoutMs = timeoutMs;
-  return config;
+  const settings = loadSettings(env);
+  if (!settings.configured) return null;
+  return { endpoint: settings.mcpUrl, token: settings.token, settings };
 }

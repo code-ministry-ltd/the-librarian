@@ -49,7 +49,6 @@ LogFn = Callable[[str, str], None]
 _CONFIG_FILENAME = "config.json"
 _PROVIDER_NAME = "librarian"
 _POLICY_CACHE_FILENAME = "server-policy.json"
-_AUTO_SAVE_OFF = "false"
 _PRUNE_MAX_AGE_S = 7 * 24 * 60 * 60
 
 _QUERY_SESSIONS_SCHEMA_DOC = "\n".join(
@@ -85,6 +84,7 @@ class LibrarianConfig:
     machine: str | None = None
     timeout_ms: int = 15000
     auto_save: bool = True
+    allow_private_mode: bool = True
 
 
 def config_schema() -> list[dict[str, Any]]:
@@ -204,8 +204,63 @@ def _validate_endpoint_url(endpoint: str) -> None:
         )
 
 
+def client_config_path(env: Mapping[str, str] | None = None) -> Path:
+    """The Librarian 2.x ``client.json`` written by ``librarian install`` (0600):
+    ``LIBRARIAN_CONFIG`` when set, else ``$XDG_CONFIG_HOME/the-librarian/client.json``,
+    else ``~/.config/the-librarian/client.json``."""
+    source = env if env is not None else os.environ
+    explicit = (source.get("LIBRARIAN_CONFIG") or "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    xdg = (source.get("XDG_CONFIG_HOME") or "").strip()
+    if xdg:
+        base = Path(xdg)
+    else:
+        home = (source.get("HOME") or source.get("USERPROFILE") or "").strip()
+        base = (Path(home) if home else Path.home()) / ".config"
+    return base / "the-librarian" / "client.json"
+
+
+def _load_client_json(
+    env: Mapping[str, str] | None, values: Mapping[str, Any]
+) -> LibrarianConfig | None:
+    """Settings from The Librarian's ``client.json``; None when it is absent or incomplete."""
+    try:
+        data = json.loads(client_config_path(env).read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    endpoint = data.get("mcpUrl")
+    token = data.get("token")
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        return None
+    if not isinstance(token, str) or not token.strip():
+        return None
+    machine_val = data.get("machine")
+    timeout = values.get("timeout_ms")
+    return LibrarianConfig(
+        endpoint=endpoint.strip(),
+        token=token.strip(),
+        machine=machine_val.strip()[:120]
+        if isinstance(machine_val, str) and machine_val.strip()
+        else None,
+        timeout_ms=int(timeout)
+        if isinstance(timeout, int) and not isinstance(timeout, bool)
+        else 15000,
+        auto_save=data.get("autoSave") is not False,
+        allow_private_mode=data.get("allowPrivateMode") is not False,
+    )
+
+
 def load_config(hermes_home: str, env: Mapping[str, str] | None = None) -> LibrarianConfig | None:
+    """The Librarian's ``client.json`` first (``librarian install``); otherwise the
+    provider's own Hermes settings (``hermes memory setup``: ``endpoint`` in
+    ``$HERMES_HOME/librarian/config.json`` and the token in Hermes's secret store)."""
     values = _read_raw_config(hermes_home)
+    from_client = _load_client_json(env, values)
+    if from_client is not None:
+        return from_client
     endpoint = values.get("endpoint")
     token = _read_secret("LIBRARIAN_AGENT_TOKEN", env)
     if not isinstance(endpoint, str) or not endpoint or not token:
@@ -535,15 +590,15 @@ class LibrarianProvider(_Base):
         has_token = bool(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env))
         if not has_endpoint and not has_token:
             return (
-                "Configure your Librarian /mcp endpoint and set LIBRARIAN_AGENT_TOKEN "
-                "(run `hermes memory setup` or edit provider settings)."
+                "Run `npx @the-librarian/cli@next install --harnesses hermes`, or configure "
+                "your Librarian /mcp endpoint and token with `hermes memory setup`."
             )
         if not has_endpoint:
             return (
                 "Configure your Librarian /mcp endpoint "
                 "(run `hermes memory setup` or edit provider settings)."
             )
-        return "Set LIBRARIAN_AGENT_TOKEN in your Hermes profile environment."
+        return "Set the Librarian agent token with `hermes memory setup`."
 
     def get_config_schema(self) -> list[dict[str, Any]]:
         return config_schema()
@@ -653,10 +708,7 @@ class LibrarianProvider(_Base):
         return f"{self._primer.rstrip()}\n\n{banner}" if banner else self._primer
 
     def _auto_save_enabled(self) -> bool:
-        if self._config is not None and not self._config.auto_save:
-            return False
-        val = _read_secret("LIBRARIAN_AUTO_SAVE", self._env) or ""
-        return val.strip().lower() != _AUTO_SAVE_OFF
+        return self._config is None or self._config.auto_save
 
     def _policy_cache_path(self) -> Path | None:
         if not self._hermes_home:
@@ -721,8 +773,7 @@ class LibrarianProvider(_Base):
         self._load_shelf_policy()
         if self._server_allow_private_mode is False:
             return False
-        env_flag = (_read_secret("LIBRARIAN_ALLOW_PRIVATE_MODE", self._env) or "").strip().lower()
-        return env_flag != "false"
+        return self._config is None or self._config.allow_private_mode
 
     def sync_turn(
         self,
@@ -810,9 +861,7 @@ class LibrarianProvider(_Base):
         # Do not ship `ended: true` while inside a private span (or on never-public sessions).
         emit_ended = ended and not (allow_private and end_private)
         project = _privacy.derive_project(cwd)
-        machine = _privacy.derive_machine(
-            self._env, override=self._config.machine if self._config else None
-        )
+        machine = _privacy.derive_machine(override=self._config.machine if self._config else None)
 
         deltas = _capture.build_v2_deltas(
             conv_id=conv_id,

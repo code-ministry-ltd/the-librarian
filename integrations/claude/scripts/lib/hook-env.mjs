@@ -1,18 +1,17 @@
-// Where a Claude Code hook sends to, and where it keeps its cursors.
+// Which settings file a Claude Code hook reads, and where it keeps its cursors.
 //
-// Two ways these scripts run:
-//   - As the Claude Code plugin (marketplace install): no arguments. The server URL and token come
-//     from LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN, and cursors live in $CLAUDE_PLUGIN_DATA.
-//   - Wired by `librarian install` into ~/.claude/settings.json:
-//       node <hooks>/on-stop.mjs --client-config <~/.config/the-librarian/client.json> --state-dir <dir>
-//     The target then comes ONLY from that 2.x client config (0600), never from the environment.
-//     Librarian 1.x sets the same two variables in the shell for its own server, so trusting them
-//     here would send 2.x captures to 1.x. Cursors go to --state-dir, which is 2.x's own folder:
-//     sharing cursors with 1.x hooks would make each skip turns the other had already sent.
+// Every 2.x hook reads its server URL, token and options from The Librarian's `client.json`
+// (`loadSettings` in capture-helpers.mjs), never from LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN:
+// Librarian 1.x exports those for its own server.
 //
-// Never throws. Returns null when the hook should do nothing (config named but unreadable).
-
-import fs from "node:fs";
+// `librarian install` wires these scripts into ~/.claude/settings.json as
+//   node <hooks>/on-stop.mjs --client-config <client.json> --state-dir <dir>
+// `--client-config` names the settings file (same as LIBRARIAN_CONFIG) and `--state-dir` the
+// cursor folder (same as CLAUDE_PLUGIN_DATA). With no arguments (the Claude Code plugin), the
+// defaults apply: LIBRARIAN_CONFIG or ~/.config/the-librarian/client.json, and
+// $CLAUDE_PLUGIN_DATA or ~/.local/state/the-librarian/claude.
+//
+// Never throws.
 
 /** Read `--name value` from argv; undefined when absent or valueless. */
 function argValue(argv, name) {
@@ -23,29 +22,18 @@ function argValue(argv, name) {
 }
 
 /**
- * The environment a hook should run with.
+ * The environment a hook should run with: the process environment plus the settings file and
+ * cursor folder named on the command line.
  * @param {readonly string[]} argv  process.argv.slice(2)
  * @param {Record<string, string | undefined>} env  process.env
- * @returns {Record<string, string | undefined> | null}
+ * @returns {Record<string, string | undefined>}
  */
 export function resolveHookEnv(argv, env) {
   const configPath = argValue(argv, "--client-config");
   const stateDir = argValue(argv, "--state-dir");
-  if (!configPath) {
-    return stateDir ? { ...env, CLAUDE_PLUGIN_DATA: stateDir } : env;
-  }
-  let cfg;
-  try {
-    cfg = JSON.parse(fs.readFileSync(configPath, "utf8"));
-  } catch {
-    return null;
-  }
-  const mcpUrl = typeof cfg?.mcpUrl === "string" ? cfg.mcpUrl.trim() : "";
-  const token = typeof cfg?.token === "string" ? cfg.token.trim() : "";
-  if (!mcpUrl || !token) return null;
-  const next = { ...env, LIBRARIAN_MCP_URL: mcpUrl, LIBRARIAN_AGENT_TOKEN: token };
-  const machine = typeof cfg.machine === "string" ? cfg.machine.trim() : "";
-  if (machine) next.LIBRARIAN_MACHINE = machine;
-  if (stateDir) next.CLAUDE_PLUGIN_DATA = stateDir;
-  return next;
+  return {
+    ...env,
+    ...(configPath ? { LIBRARIAN_CONFIG: configPath } : {}),
+    ...(stateDir ? { CLAUDE_PLUGIN_DATA: stateDir } : {}),
+  };
 }

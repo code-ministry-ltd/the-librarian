@@ -3,11 +3,10 @@
 import {
   buildV2Deltas,
   createPrivateTracker,
-  deriveMachine,
   deriveProject,
   deriveServerUrl,
-  isAutoSaveOff,
   isProjectIgnored,
+  loadSettings,
   postDelta,
   resolveAllowPrivateMode,
 } from "./capture-helpers.mjs";
@@ -39,7 +38,8 @@ export async function runCapture(
   const post = deps.post ?? postDelta;
 
   try {
-    if (isAutoSaveOff(env)) {
+    const settings = deps.settings ?? loadSettings(env);
+    if (!settings.autoSave) {
       return { posted: false, skipped: "disabled" };
     }
 
@@ -52,8 +52,8 @@ export async function runCapture(
       return { posted: false, skipped: "ignored-project" };
     }
 
-    const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/transcript");
-    const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+    const url = deriveServerUrl(settings.mcpUrl, "/transcript");
+    const token = settings.token;
     if (!url || !token) {
       return { posted: false, skipped: "not-configured" };
     }
@@ -70,7 +70,7 @@ export async function runCapture(
       ended: Boolean(ended),
     });
 
-    const allowPrivateMode = resolveAllowPrivateMode(env, serverAllowPrivateMode);
+    const allowPrivateMode = resolveAllowPrivateMode(settings, serverAllowPrivateMode);
     const tracker = createPrivateTracker({
       startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
@@ -83,7 +83,7 @@ export async function runCapture(
     const { publicTurns, publicUsage, privateUsage, endPrivate, endTurnSeq } = tracker.result();
 
     const project = deriveProject(directory);
-    const machine = deriveMachine(env);
+    const machine = settings.machine;
     const reachedTail = nextMessageIndex >= listLen;
     const effectiveEnded = Boolean(ended) && reachedTail && !endPrivate;
 

@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   LOCAL_PRIVATE_MODE_REFUSAL,
   PRIVATE_MODE_REFUSAL,
@@ -8,14 +11,27 @@ import { COMMAND_SPECS, registerCommands } from "../extensions/librarian/command
 import librarian from "../extensions/librarian/index.js";
 
 describe("Pi librarian extension entrypoint (v2)", () => {
-  const savedUrl = process.env.LIBRARIAN_MCP_URL;
-  const savedToken = process.env.LIBRARIAN_AGENT_TOKEN;
+  const saved = {
+    LIBRARIAN_CONFIG: process.env.LIBRARIAN_CONFIG,
+    XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+  };
+  let tmp = "";
+  let configFile = "";
+
+  beforeEach(() => {
+    // Never read or write the real client.json or state folder of the machine running the tests.
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-index-"));
+    configFile = path.join(tmp, "client.json");
+    process.env.LIBRARIAN_CONFIG = configFile;
+    process.env.XDG_STATE_HOME = path.join(tmp, "state");
+  });
 
   afterEach(() => {
-    if (savedUrl === undefined) delete process.env.LIBRARIAN_MCP_URL;
-    else process.env.LIBRARIAN_MCP_URL = savedUrl;
-    if (savedToken === undefined) delete process.env.LIBRARIAN_AGENT_TOKEN;
-    else process.env.LIBRARIAN_AGENT_TOKEN = savedToken;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   function makeMockPi() {
@@ -54,9 +70,6 @@ describe("Pi librarian extension entrypoint (v2)", () => {
   }
 
   it("stays dormant when unconfigured and registers only /continue and /toggle-private", async () => {
-    delete process.env.LIBRARIAN_MCP_URL;
-    delete process.env.LIBRARIAN_AGENT_TOKEN;
-
     const mock = makeMockPi();
     librarian(mock.pi);
     expect(mock.tools).toEqual([]);
@@ -66,12 +79,17 @@ describe("Pi librarian extension entrypoint (v2)", () => {
     await mock.commandHandlers.get("continue")!("", {
       ui: { notify: (msg) => mock.notifications.push(msg) },
     });
-    expect(mock.notifications[0]).toContain("LIBRARIAN_MCP_URL");
+    expect(mock.notifications[0]).toContain("install --harnesses pi");
   });
 
   it("wires the 4 read-only tools, primer hook, capture hook, and /continue + /toggle-private when configured", () => {
-    process.env.LIBRARIAN_MCP_URL = "http://127.0.0.1:1/mcp";
-    process.env.LIBRARIAN_AGENT_TOKEN = ["pi", "tok", "unit123456"].join("_");
+    fs.writeFileSync(
+      configFile,
+      JSON.stringify({
+        mcpUrl: "http://127.0.0.1:1/mcp",
+        token: ["pi", "tok", "unit123456"].join("_"),
+      }),
+    );
 
     const mock = makeMockPi();
     librarian(mock.pi);

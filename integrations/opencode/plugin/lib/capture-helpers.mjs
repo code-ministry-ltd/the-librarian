@@ -21,7 +21,7 @@ export const PRIVATE_MODE_REFUSAL =
 
 /** What the user is told when private mode is disabled only on this machine. */
 export const LOCAL_PRIVATE_MODE_REFUSAL =
-  "Private mode is disabled on this machine (LIBRARIAN_ALLOW_PRIVATE_MODE=false). This session will continue to be logged.";
+  "Private mode is disabled on this machine (`allowPrivateMode: false` in The Librarian's client.json). This session will continue to be logged.";
 
 /** The refusal that matches why private mode is off (`policy.source`: "org" or "local"). */
 export function privateModeRefusal(policy) {
@@ -474,9 +474,7 @@ export function deriveProject(cwd) {
   return base || null;
 }
 
-export function deriveMachine(env = process.env) {
-  const explicit = env?.LIBRARIAN_MACHINE?.trim();
-  if (explicit) return explicit;
+function hostnameLabel() {
   try {
     return os.hostname().trim() || "unknown";
   } catch {
@@ -484,11 +482,49 @@ export function deriveMachine(env = process.env) {
   }
 }
 
-export function isAutoSaveOff(env) {
-  return (
-    typeof env?.LIBRARIAN_AUTO_SAVE === "string" &&
-    env.LIBRARIAN_AUTO_SAVE.trim().toLowerCase() === "false"
-  );
+function homeDir(env) {
+  return env?.HOME?.trim() || env?.USERPROFILE?.trim() || os.homedir();
+}
+
+/**
+ * Where The Librarian 2.x keeps its one settings file: `LIBRARIAN_CONFIG` when set (tests, a
+ * second profile), else `$XDG_CONFIG_HOME/the-librarian/client.json`, else
+ * `~/.config/the-librarian/client.json`. `librarian install` writes it (0600).
+ */
+export function clientConfigPath(env = process.env) {
+  const explicit = env?.LIBRARIAN_CONFIG?.trim();
+  if (explicit) return path.resolve(explicit);
+  const xdg = env?.XDG_CONFIG_HOME?.trim();
+  return path.join(xdg || path.join(homeDir(env), ".config"), "the-librarian", "client.json");
+}
+
+/**
+ * Read this machine's Librarian 2.x settings from `client.json`. Never throws: a missing or
+ * unreadable file gives `configured: false`, and the caller stays dormant.
+ *
+ * Settings come only from this file, never from `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN`:
+ * Librarian 1.x exports those for its own server, and trusting them would send 2.x captures
+ * there on a machine running both.
+ */
+export function loadSettings(env = process.env, configPath = clientConfigPath(env)) {
+  let cfg = null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(configPath, "utf8"));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) cfg = parsed;
+  } catch {
+    cfg = null;
+  }
+  const str = (v) => (typeof v === "string" ? v.trim() : "");
+  const mcpUrl = str(cfg?.mcpUrl);
+  const token = str(cfg?.token);
+  return {
+    configured: Boolean(mcpUrl && token),
+    mcpUrl,
+    token,
+    machine: str(cfg?.machine).slice(0, 120) || hostnameLabel(),
+    autoSave: cfg?.autoSave !== false,
+    allowPrivateMode: cfg?.allowPrivateMode !== false,
+  };
 }
 
 /**
@@ -608,7 +644,7 @@ export function privateModeBanner(policy) {
   const refusal = `If the user runs /toggle-private or asks to go private or off the record, do not emit the private-mode marker. Reply exactly: "${privateModeRefusal(policy)}"`;
   if (policy.source === "local") {
     return [
-      "Librarian: private mode is disabled on this machine (`LIBRARIAN_ALLOW_PRIVATE_MODE=false`). Every turn of this session is logged.",
+      "Librarian: private mode is disabled on this machine (`allowPrivateMode: false` in client.json). Every turn of this session is logged.",
       refusal,
     ].join("\n");
   }
@@ -864,9 +900,9 @@ export async function postDelta(url, payload, token, fetchImpl = globalThis.fetc
 /**
  * Fetch the composed primer from `GET /primer.md` (fail-soft to `DEFAULT_PRIMER_FALLBACK`).
  */
-export async function fetchPrimer(env, fetchImpl = globalThis.fetch) {
-  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/primer.md");
-  const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+export async function fetchPrimer(settings, fetchImpl = globalThis.fetch) {
+  const url = deriveServerUrl(settings?.mcpUrl, "/primer.md");
+  const token = settings?.token?.trim();
   if (!url || !token) return DEFAULT_PRIMER_FALLBACK;
 
   const controller = new AbortController();
@@ -896,10 +932,10 @@ export async function fetchPrimer(env, fetchImpl = globalThis.fetch) {
  * resolves the shelf from the token, so an org member gets their org's policy).
  * Always resolves; never throws. `reachable: false` means "keep the last cached policy".
  */
-export async function probeShelfPolicy(env, fetchImpl = globalThis.fetch) {
+export async function probeShelfPolicy(settings, fetchImpl = globalThis.fetch) {
   const unreachable = { reachable: false, allowPrivateMode: true, orgName: null };
-  const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/shelf/policy");
-  const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+  const url = deriveServerUrl(settings?.mcpUrl, "/shelf/policy");
+  const token = settings?.token?.trim();
   if (!url || !token) return unreachable;
 
   const controller = new AbortController();
@@ -930,27 +966,27 @@ export async function probeShelfPolicy(env, fetchImpl = globalThis.fetch) {
 /**
  * Refresh the cached shelf policy at session start: a fresh answer is cached; when the
  * server is unreachable the last cached policy stands. Applies the local
- * `LIBRARIAN_ALLOW_PRIVATE_MODE=false` override. Never throws.
+ * `allowPrivateMode: false` setting. Never throws.
  */
-export async function refreshShelfPolicy(env, dataDir, fetchImpl = globalThis.fetch) {
+export async function refreshShelfPolicy(settings, dataDir, fetchImpl = globalThis.fetch) {
   let policy;
-  const fresh = await probeShelfPolicy(env, fetchImpl);
+  const fresh = await probeShelfPolicy(settings, fetchImpl);
   if (fresh.reachable) {
     writeServerPolicy(dataDir, fresh);
     policy = { allowPrivateMode: fresh.allowPrivateMode, orgName: fresh.orgName };
   } else {
     policy = readServerPolicy(dataDir);
   }
-  return applyLocalPolicy(env, policy);
+  return applyLocalPolicy(settings, policy);
 }
 
 /**
- * Combine a server (org) policy with the local `LIBRARIAN_ALLOW_PRIVATE_MODE=false` override.
+ * Combine a server (org) policy with the local `allowPrivateMode: false` setting.
  * `source` says why private mode is off: "org" (the shelf's policy) wins over "local".
  */
-export function applyLocalPolicy(env, policy) {
+export function applyLocalPolicy(settings, policy) {
   const serverAllows = policy?.allowPrivateMode !== false;
-  const allowPrivateMode = resolveAllowPrivateMode(env, serverAllows);
+  const allowPrivateMode = resolveAllowPrivateMode(settings, serverAllows);
   return {
     allowPrivateMode,
     orgName: typeof policy?.orgName === "string" && policy.orgName ? policy.orgName : null,
@@ -959,12 +995,14 @@ export function applyLocalPolicy(env, policy) {
 }
 
 /**
- * Default per-harness state directory (`~/.librarian/<harness>-plugin-data`) for harnesses
- * without one of their own; holds the cached shelf policy.
+ * Per-harness state folder (cursors, cached shelf policy, sidecar log):
+ * `$XDG_STATE_HOME/the-librarian/<harness>`, else `~/.local/state/the-librarian/<harness>`.
+ * Never 1.x's `~/.librarian/<harness>-plugin-data`: sharing cursors with the 1.x plugin would
+ * make each skip turns the other had already sent.
  */
-export function defaultDataDir(env, harness) {
-  const home = env?.HOME || env?.USERPROFILE || ".";
-  return path.join(home, ".librarian", `${harness}-plugin-data`);
+export function defaultStateDir(env, harness) {
+  const xdg = env?.XDG_STATE_HOME?.trim();
+  return path.join(xdg || path.join(homeDir(env), ".local", "state"), "the-librarian", harness);
 }
 
 /** Append the private-mode banner (if any) to session-start context. */
@@ -975,9 +1013,7 @@ export function withPolicyBanner(text, policy) {
   return base ? `${base}\n\n${banner}` : banner;
 }
 
-export function resolveAllowPrivateMode(env, cachedServerAllow = true) {
-  if (env?.LIBRARIAN_ALLOW_PRIVATE_MODE?.trim().toLowerCase() === "false") {
-    return false;
-  }
+export function resolveAllowPrivateMode(settings, cachedServerAllow = true) {
+  if (settings?.allowPrivateMode === false) return false;
   return cachedServerAllow !== false;
 }

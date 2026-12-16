@@ -100,7 +100,6 @@ async function main() {
   // unexpected throw never escapes as a non-zero exit / stack trace.
   try {
     const env = resolveHookEnv(process.argv.slice(2), process.env);
-    if (!env) return;
     await runCapture(hook, env);
   } catch {
     // Swallowed — runCapture already logs to the sidecar on known paths.

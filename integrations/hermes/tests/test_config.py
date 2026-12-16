@@ -94,3 +94,44 @@ def test_read_and_write_config_fields_validates_inputs(tmp_path: Path) -> None:
         provider.write_config_fields({"timeout_ms": True}, home)
     with pytest.raises(ValueError, match="greater than 0"):
         provider.write_config_fields({"timeout_ms": 0}, home)
+
+
+def test_client_json_wins_and_1x_variables_are_ignored(tmp_path: Path) -> None:
+    """``librarian install`` writes client.json; Hermes reads it ahead of its own settings,
+    and never reads the LIBRARIAN_MCP_URL / LIBRARIAN_MACHINE that Librarian 1.x exports."""
+    hermes_home = tmp_path / "hermes"
+    save_config(
+        {"endpoint": "https://hermes-setup.example/mcp", "timeout_ms": 9000}, str(hermes_home)
+    )
+    client = tmp_path / "client.json"
+    client.write_text(
+        json.dumps(
+            {
+                "mcpUrl": "https://two-x.example/mcp",
+                "token": TOKEN,
+                "machine": "studio",
+                "autoSave": False,
+                "allowPrivateMode": False,
+            }
+        ),
+        encoding="utf-8",
+    )
+    env = {
+        "LIBRARIAN_CONFIG": str(client),
+        "LIBRARIAN_MCP_URL": "https://one-x.example/mcp",
+        "LIBRARIAN_AGENT_TOKEN": "one-x-token",
+        "LIBRARIAN_MACHINE": "one-x-label",
+    }
+    loaded = load_config(str(hermes_home), env=env)
+    assert loaded is not None
+    assert loaded.endpoint == "https://two-x.example/mcp"
+    assert loaded.token == TOKEN
+    assert loaded.machine == "studio"
+    assert loaded.timeout_ms == 9000
+    assert loaded.auto_save is False
+    assert loaded.allow_private_mode is False
+
+    # Without client.json, the provider's own Hermes settings (hermes memory setup) apply.
+    fallback = load_config(str(hermes_home), env={"LIBRARIAN_AGENT_TOKEN": TOKEN})
+    assert fallback is not None
+    assert fallback.endpoint == "https://hermes-setup.example/mcp"

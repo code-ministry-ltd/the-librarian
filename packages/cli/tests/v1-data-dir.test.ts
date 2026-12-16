@@ -4,8 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli, writeClientConfig } from "../src/index.js";
 
-// 1.x and 2.x both read LIBRARIAN_DATA_DIR. A 1.x user who still has it set must get a clear
-// refusal from 2.x, with their 1.x folder left exactly as it was.
+// A user who points 2.x at their 1.x data folder (`--data-dir`, or `dataDir` in client.json) must
+// get a clear refusal, with the 1.x folder left exactly as it was. 1.x exports LIBRARIAN_DATA_DIR,
+// which 2.x ignores entirely.
 
 const tempDirs: string[] = [];
 
@@ -23,7 +24,7 @@ function listTree(dir: string): string[] {
   return fs.readdirSync(dir, { recursive: true }).map(String).sort();
 }
 
-describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
+describe("librarian CLI pointed at 1.x data", () => {
   it("install refuses with a plain message, exits 1 and writes nothing into the 1.x folder", async () => {
     const home = makeTempDir("librarian-cli-home-");
     const v1Dir = makeTempDir("librarian-cli-v1-");
@@ -33,13 +34,16 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
     const before = listTree(v1Dir);
 
     const out: string[] = [];
-    const code = await runCli(["install", "--no-service", "--harnesses", "claude"], {
-      env: { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), LIBRARIAN_DATA_DIR: v1Dir },
-      platform: "linux",
-      runCmd: () => ({ ok: false, stdout: "", stderr: "" }),
-      writeOut: (l) => out.push(l),
-      writeErr: (l) => out.push(`ERR:${l}`),
-    });
+    const code = await runCli(
+      ["install", "--no-service", "--harnesses", "claude", "--data-dir", v1Dir],
+      {
+        env: { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") },
+        platform: "linux",
+        runCmd: () => ({ ok: false, stdout: "", stderr: "" }),
+        writeOut: (l) => out.push(l),
+        writeErr: (l) => out.push(`ERR:${l}`),
+      },
+    );
 
     expect(code).toBe(1);
     const text = out.join("\n");
@@ -67,8 +71,8 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
       const commands: string[] = [];
 
       const out: string[] = [];
-      const code = await runCli(args, {
-        env: { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), LIBRARIAN_DATA_DIR: v1Dir },
+      const code = await runCli([...args, "--data-dir", v1Dir], {
+        env: { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") },
         platform: "linux",
         runCmd: (cmd, cmdArgs) => {
           commands.push([cmd, ...cmdArgs].join(" "));
@@ -124,15 +128,11 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
     const home = makeTempDir("librarian-cli-home-");
     const v1Dir = makeV1Dir();
     const before = listTree(v1Dir);
-    const env = {
-      HOME: home,
-      XDG_CONFIG_HOME: path.join(home, ".config"),
-      LIBRARIAN_DATA_DIR: v1Dir,
-    };
+    const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, ".config") };
 
     for (const args of [
-      ["install", "--dry-run", "--no-service"],
-      ["import", "--direct", "--harnesses", "claude"],
+      ["install", "--dry-run", "--no-service", "--data-dir", v1Dir],
+      ["import", "--direct", "--harnesses", "claude", "--data-dir", v1Dir],
     ]) {
       const out: string[] = [];
       const code = await runCli(args, {
@@ -147,5 +147,33 @@ describe("librarian CLI with LIBRARIAN_DATA_DIR pointing at 1.x data", () => {
       expect(out.join("\n")).not.toMatch(/\n\s+at /);
     }
     expect(listTree(v1Dir)).toEqual(before);
+  });
+
+  it("ignores the LIBRARIAN_DATA_DIR / HOST / PORT that 1.x exports and uses 2.x's own folder", async () => {
+    const home = makeTempDir("librarian-cli-home-");
+    const v1Dir = makeV1Dir();
+    const before = listTree(v1Dir);
+    const out: string[] = [];
+    const code = await runCli(["install", "--no-service", "--harnesses", "claude"], {
+      env: {
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, ".config"),
+        LIBRARIAN_DATA_DIR: v1Dir,
+        LIBRARIAN_HOST: "0.0.0.0",
+        LIBRARIAN_PORT: "3838",
+      },
+      platform: "linux",
+      runCmd: () => ({ ok: false, stdout: "", stderr: "" }),
+      writeOut: (l) => out.push(l),
+      writeErr: (l) => out.push(`ERR:${l}`),
+    });
+
+    expect(code).toBe(0);
+    expect(listTree(v1Dir)).toEqual(before);
+    const cfg = JSON.parse(
+      fs.readFileSync(path.join(home, ".config", "the-librarian", "client.json"), "utf8"),
+    ) as { dataDir: string; mcpUrl: string };
+    expect(cfg.dataDir).toBe(path.join(home, ".local", "share", "the-librarian"));
+    expect(cfg.mcpUrl).toBe("http://127.0.0.1:8787/mcp");
   });
 });

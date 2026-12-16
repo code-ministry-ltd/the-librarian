@@ -22,7 +22,7 @@ pnpm test         # Vitest on Node 24 and workerd
 
 ```sh
 pnpm build
-LIBRARIAN_DATA_DIR=./.data node packages/server-node/dist/bin.js   # server + built dashboard on :8787
+node packages/server-node/dist/bin.js --data-dir ./.data            # server + built dashboard on :8787
 pnpm --filter @the-librarian/web dev                               # optional: dashboard with hot reload, proxied to :8787
 ```
 

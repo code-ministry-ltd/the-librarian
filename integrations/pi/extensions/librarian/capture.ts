@@ -1,18 +1,18 @@
 // Pi v2 capture orchestrator & `agent_end` hook wiring (fail-soft, testable).
 
-import path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   buildV2Deltas,
   createPrivateTracker,
-  deriveMachine,
+  defaultStateDir,
   deriveProject,
   deriveServerUrl,
-  isAutoSaveOff,
   isProjectIgnored,
+  loadSettings,
   postDelta,
   readServerPolicy,
   resolveAllowPrivateMode,
+  type LibrarianSettings,
   type PostDeltaAck,
 } from "./capture-helpers.mjs";
 import { pruneOldState, readCaptureState, writeCaptureState } from "./capture-state.js";
@@ -24,6 +24,8 @@ type CaptureLogger = (message: string) => void;
 
 interface CaptureDeps {
   dataDir: string;
+  /** This machine's settings; read from client.json when omitted. */
+  settings?: LibrarianSettings | undefined;
   post?: typeof postDelta | undefined;
   log?: CaptureLogger | undefined;
 }
@@ -42,11 +44,9 @@ interface CaptureResult {
   ack?: PostDeltaAck | undefined;
 }
 
+/** 2.x's own state folder for Pi (never 1.x's `~/.librarian/pi-extension-data`). */
 export function resolveDataDir(env: Record<string, string | undefined>): string {
-  const explicit = env.LIBRARIAN_PI_DATA;
-  if (explicit && explicit.trim()) return explicit;
-  const home = env.HOME || env.USERPROFILE || ".";
-  return path.join(home, ".librarian", "pi-extension-data");
+  return defaultStateDir(env, "pi");
 }
 
 export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promise<CaptureResult> {
@@ -55,7 +55,8 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
   const dataDir = deps.dataDir;
   const env = input.env ?? {};
 
-  if (isAutoSaveOff(env)) {
+  const settings = deps.settings ?? loadSettings(env);
+  if (!settings.autoSave) {
     return { posted: false, skipped: "auto-save-off" };
   }
 
@@ -72,10 +73,10 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
       return { posted: false, skipped: "ignored-project" };
     }
 
-    const url = deriveServerUrl(env.LIBRARIAN_MCP_URL, "/transcript");
-    const token = env.LIBRARIAN_AGENT_TOKEN?.trim();
+    const url = deriveServerUrl(settings.mcpUrl, "/transcript");
+    const token = settings.token;
     if (!url || !token) {
-      log("skip: LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN not set");
+      log("skip: no Librarian server configured in client.json");
       return { posted: false, skipped: "not-configured" };
     }
 
@@ -84,7 +85,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
     const events = extractPiEvents(input.messages, { convId, deltaSeq: nextSeq });
 
     const serverPolicy = readServerPolicy(dataDir);
-    const allowPrivateMode = resolveAllowPrivateMode(env, serverPolicy.allowPrivateMode);
+    const allowPrivateMode = resolveAllowPrivateMode(settings, serverPolicy.allowPrivateMode);
     const tracker = createPrivateTracker({
       startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
@@ -97,7 +98,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
     const { publicTurns, publicUsage, privateUsage, endPrivate, endTurnSeq } = tracker.result();
 
     const project = deriveProject(input.cwd);
-    const machine = deriveMachine(env);
+    const machine = settings.machine;
     const ended = input.ended === true && !endPrivate;
 
     const { publicPayload, privateUsagePayload } = buildV2Deltas({
@@ -170,7 +171,11 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
   }
 }
 
-export function registerCaptureHook(pi: ExtensionAPI, dataDir: string): void {
+export function registerCaptureHook(
+  pi: ExtensionAPI,
+  dataDir: string,
+  settings?: LibrarianSettings,
+): void {
   pi.on("agent_end", async (event, ctx) => {
     try {
       const convId = ctx?.sessionManager?.getSessionId?.() ?? "";
@@ -182,7 +187,7 @@ export function registerCaptureHook(pi: ExtensionAPI, dataDir: string): void {
           env: process.env,
           cwd,
         },
-        { dataDir },
+        { dataDir, settings },
       );
     } catch {
       // Fail-soft: never block Pi turns.

@@ -5,7 +5,7 @@ banner:
   content: The Librarian 2.0 is in beta. It may change a lot, or be dropped. Install it with <code>npx @the-librarian/cli@next install</code>; 1.x is unaffected.
 ---
 
-> **2.0 is a beta.** It installs from npm's `next` tag (`@the-librarian/cli@next`). Plain `@the-librarian/cli` is still 1.x. Try it on a machine that doesn't run 1.x: on the same machine the two share `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN`, so some harnesses would talk to the wrong server. Coming from 1.x? Read [1.x and the 2.0 beta](/start-here/upgrading-from-v1/) first.
+> **2.0 is a beta.** It installs from npm's `next` tag (`@the-librarian/cli@next`). Plain `@the-librarian/cli` is still 1.x. It can run on the same machine as 1.x. Coming from 1.x? Read [1.x and the 2.0 beta](/start-here/upgrading-from-v1/) first.
 
 ## Requirements (self-hosted)
 

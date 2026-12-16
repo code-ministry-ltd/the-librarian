@@ -26,7 +26,7 @@ interface TranscriptPostResult {
 }
 
 /**
- * Derive `<scheme>://<host>[:<port>]` from `LIBRARIAN_MCP_URL` (typically
+ * Derive `<scheme>://<host>[:<port>]` from the MCP URL (typically
  * `https://host/mcp`). Accepts only `http:` and `https:`; returns `null` for
  * empty, malformed, or other schemes so callers fail soft.
  */

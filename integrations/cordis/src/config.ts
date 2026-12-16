@@ -3,11 +3,12 @@
 // Follows Aeven & DeepSeek Harness conventions: every tunable value is declared
 // in the exported Schemastery `Config` schema with safe defaults so deployments
 // can override any setting in `cordis.patch.yml` without editing code, while
-// zero-config users get automatic resolution from `LIBRARIAN_MCP_URL` and
-// `LIBRARIAN_AGENT_TOKEN`.
+// zero-config users get The Librarian's `client.json` (written by `librarian install`;
+// `LIBRARIAN_CONFIG` names another file). LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN are
+// never read: Librarian 1.x exports those for its own server.
 
 import Schema from "@deepseek-ai/schemastery";
-import { deriveMachine } from "./capture-helpers.mjs";
+import { loadSettings } from "./capture-helpers.mjs";
 import { deriveServerOrigin } from "./http.js";
 
 export type CordisHarnessId = "aeven" | "deepseek-harness" | "cordis";
@@ -18,11 +19,11 @@ const DEFAULT_SECTION_ORDER = 500;
 export interface Config {
   /** Which harness mounted this bundle — used for transcript attribution. */
   harness: CordisHarnessId;
-  /** Optional override for `LIBRARIAN_MCP_URL` (e.g. `https://host/mcp`). */
+  /** Optional override for client.json `mcpUrl` (e.g. `https://host/mcp`). */
   endpoint: string;
-  /** Optional override for `LIBRARIAN_AGENT_TOKEN`. Never logged. */
+  /** Optional override for client.json `token`. Never logged. */
   token: string;
-  /** Optional override for machine label (defaults to `LIBRARIAN_MACHINE` or `os.hostname()`). */
+  /** Optional override for machine label (defaults to client.json `machine` or `os.hostname()`). */
   machine: string;
   /** Per-request HTTP timeout in milliseconds for awareness/primer/capture calls. */
   timeoutMs: number;
@@ -42,9 +43,14 @@ export interface Config {
 
 export const Config: Schema<Partial<Config>, Config> = Schema.object({
   harness: Schema.union(["aeven", "deepseek-harness", "cordis"] as const).default("cordis"),
-  endpoint: Schema.string().default("").description("Override LIBRARIAN_MCP_URL"),
-  token: Schema.string().role("secret").default("").description("Override LIBRARIAN_AGENT_TOKEN"),
-  machine: Schema.string().default("").description("Override LIBRARIAN_MACHINE / hostname"),
+  endpoint: Schema.string().default("").description("Override the server URL from client.json"),
+  token: Schema.string()
+    .role("secret")
+    .default("")
+    .description("Override the token from client.json"),
+  machine: Schema.string()
+    .default("")
+    .description("Override the machine label from client.json / hostname"),
   timeoutMs: Schema.number().min(1).default(DEFAULT_TIMEOUT_MS),
   injectPrimer: Schema.boolean().default(false),
   autoSave: Schema.boolean().default(true),
@@ -66,16 +72,9 @@ export interface RuntimeConfig {
   readonly sectionOrder: number;
 }
 
-function isAutoSaveOffByEnv(env: Record<string, string | undefined>): boolean {
-  return (env.LIBRARIAN_AUTO_SAVE ?? "").trim().toLowerCase() === "false";
-}
-
-function isPrivateModeDisabledByEnv(env: Record<string, string | undefined>): boolean {
-  return (env.LIBRARIAN_ALLOW_PRIVATE_MODE ?? "").trim().toLowerCase() === "false";
-}
-
 /**
- * Merge validated Cordis plugin config with process environment variables.
+ * Merge validated Cordis plugin config with The Librarian's client.json (`env` only locates
+ * that file: LIBRARIAN_CONFIG, XDG_CONFIG_HOME, HOME).
  * Never throws: missing or non-http(s) endpoint yields `configured: false` so
  * the plugin stays dormant and fail-soft.
  */
@@ -83,11 +82,12 @@ export function resolveRuntimeConfig(
   config: Config,
   env: Record<string, string | undefined> = process.env,
 ): RuntimeConfig {
-  const endpointRaw = (config.endpoint.trim() || env.LIBRARIAN_MCP_URL?.trim() || "").trim();
-  const tokenRaw = (config.token.trim() || env.LIBRARIAN_AGENT_TOKEN?.trim() || "").trim();
+  const settings = loadSettings(env);
+  const endpointRaw = config.endpoint.trim() || settings.mcpUrl;
+  const tokenRaw = config.token.trim() || settings.token;
   const origin = deriveServerOrigin(endpointRaw);
   const configured = origin !== null && tokenRaw.length > 0;
-  const machine = config.machine.trim() || deriveMachine(env);
+  const machine = config.machine.trim() || settings.machine;
 
   return {
     configured,
@@ -98,8 +98,8 @@ export function resolveRuntimeConfig(
     machine,
     timeoutMs: config.timeoutMs,
     injectPrimer: config.injectPrimer,
-    autoSave: config.autoSave && !isAutoSaveOffByEnv(env),
-    allowPrivateMode: config.allowPrivateMode && !isPrivateModeDisabledByEnv(env),
+    autoSave: config.autoSave && settings.autoSave,
+    allowPrivateMode: config.allowPrivateMode && settings.allowPrivateMode,
     sectionOrder: config.sectionOrder,
   };
 }

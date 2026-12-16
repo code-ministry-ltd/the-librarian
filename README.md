@@ -10,7 +10,7 @@
 
 > **[Documentation →](https://librarian-docs.codeministry.net/)** — install, connect your agents, guides and reference.
 >
-> **This branch is The Librarian 2.0 beta.** It's a different product from 1.x, it may change a lot, and it may be dropped. Betas are published to npm's `next` tag: `npx @the-librarian/cli@next install`. Plain `@the-librarian/cli`, the Claude Code marketplace and the docs site are still 1.x, and 1.x servers never update themselves to a beta. See [1.x and the 2.0 beta](apps/docs/src/content/docs/start-here/upgrading-from-v1.md).
+> **This branch is The Librarian 2.0 beta.** It's a different product from 1.x, it may change a lot, and it may be dropped. Betas are published to npm's `next` tag: `npx @the-librarian/cli@next install`. Plain `@the-librarian/cli`, the Claude Code marketplace and the docs site are still 1.x, and 1.x servers never update themselves to a beta. The two can run on the same machine: 2.0 keeps its settings in one file of its own (`~/.config/the-librarian/client.json`) and reads none of 1.x's environment variables. See [1.x and the 2.0 beta](apps/docs/src/content/docs/start-here/upgrading-from-v1.md).
 
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 

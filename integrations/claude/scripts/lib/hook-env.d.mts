@@ -2,4 +2,4 @@
 export function resolveHookEnv(
   argv: readonly string[],
   env: Record<string, string | undefined>,
-): Record<string, string | undefined> | null;
+): Record<string, string | undefined>;

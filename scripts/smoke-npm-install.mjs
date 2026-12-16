@@ -33,9 +33,20 @@ const tarballs = path.join(work, "tgz");
 const app = path.join(work, "app");
 const home = path.join(work, "home");
 const PORT = String(18_000 + Math.floor(Math.random() * 1000));
-const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "" };
-delete env.LIBRARIAN_MCP_URL;
-delete env.LIBRARIAN_AGENT_TOKEN;
+// The variables Librarian 1.x exports, pointing nowhere useful: 2.x must ignore every one.
+const env = {
+  ...process.env,
+  HOME: home,
+  XDG_CONFIG_HOME: "",
+  XDG_DATA_HOME: "",
+  XDG_STATE_HOME: "",
+  LIBRARIAN_MCP_URL: "http://127.0.0.1:9/mcp",
+  LIBRARIAN_AGENT_TOKEN: "one-x-token-not-for-2x",
+  LIBRARIAN_DATA_DIR: path.join(work, "one-x-data"),
+  LIBRARIAN_HOST: "0.0.0.0",
+  LIBRARIAN_PORT: "9",
+};
+delete env.LIBRARIAN_CONFIG;
 
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, {
@@ -109,6 +120,9 @@ async function main() {
     fs.readFileSync(path.join(home, ".config", "the-librarian", "client.json"), "utf8"),
   );
   if (!token) throw new Error("librarian install wrote no agent token");
+  if (fs.existsSync(path.join(work, "one-x-data"))) {
+    throw new Error("librarian install used 1.x's LIBRARIAN_DATA_DIR");
+  }
   // Claude Code capture comes from the published package's own copy of the hook scripts.
   const hooksDir = path.join(home, ".config", "the-librarian", "claude-hooks");
   for (const file of ["on-stop.mjs", "on-session-start.mjs", "lib/hook-env.mjs"]) {

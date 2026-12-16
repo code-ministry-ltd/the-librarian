@@ -25,7 +25,7 @@ import { createPrimerSource, registerPrimerHook } from "./primer.js";
 import { registerLibrarianTools } from "./tools.js";
 
 const CONFIG_HINT =
-  "The Librarian is not configured. Set LIBRARIAN_MCP_URL and LIBRARIAN_AGENT_TOKEN.";
+  "The Librarian is not configured. Run `npx @the-librarian/cli@next install --harnesses pi`.";
 
 const COMMAND_VERBS = ["continue", "toggle-private"] as const;
 
@@ -47,19 +47,15 @@ export default function librarian(pi: ExtensionAPI): void {
   const dataDir = resolveDataDir(process.env);
   // Shelf policy (org admins can disable private mode) — read once per session, fail-soft
   // to the last cached policy.
-  const policyReady = refreshShelfPolicy(process.env, dataDir).catch(() =>
-    applyLocalPolicy(process.env, readServerPolicy(dataDir)),
+  const policyReady = refreshShelfPolicy(config.settings, dataDir).catch(() =>
+    applyLocalPolicy(config.settings, readServerPolicy(dataDir)),
   );
 
-  const mcp = createMcpClient({
-    endpoint: config.endpoint,
-    token: config.token,
-    ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
-  });
+  const mcp = createMcpClient({ endpoint: config.endpoint, token: config.token });
 
   registerLibrarianTools(pi, mcp);
   const getPrimer = createPrimerSource({ endpoint: config.endpoint, token: config.token });
   registerPrimerHook(pi, async () => withPolicyBanner(await getPrimer(), await policyReady));
-  registerCaptureHook(pi, dataDir);
+  registerCaptureHook(pi, dataDir, config.settings);
   registerCommands(pi, () => policyReady);
 }
