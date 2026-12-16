@@ -1,4 +1,4 @@
-// Background maintenance pass for self-hosted Node 24 server:
+// Background maintenance pass for self-hosted Node server:
 // 1. Optional retention pruner (`retention_days` in shelf settings): runs FIRST so expired
 //    sessions are deleted before wasting LLM titling calls on them, cascading turns + FTS5 +
 //    raw usage_events while preserving `usage_daily` analytics rollups.

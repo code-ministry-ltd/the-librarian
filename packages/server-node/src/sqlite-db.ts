@@ -1,4 +1,4 @@
-// Node 24 native `node:sqlite` adapter implementing `@the-librarian/core`'s `SqlDb`.
+// Node native `node:sqlite` adapter implementing `@the-librarian/core`'s `SqlDb`.
 //
 // Maintains TWO handles to the same WAL-mode SQLite file:
 // - `rw`: read-write handle (`enableForeignKeyConstraints: true`) for migrations, ingest, settings

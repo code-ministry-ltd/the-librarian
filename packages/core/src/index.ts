@@ -1,6 +1,6 @@
 /**
  * @the-librarian/core — Pure Web-Standard TypeScript engine for The Librarian 2.0.
- * Zero Node.js or Cloudflare runtime imports; runs identically on Node 24 LTS and workerd.
+ * Zero Node.js or Cloudflare runtime imports; runs identically on Node and workerd.
  */
 import { LATEST_SCHEMA_VERSION } from "./db/migrate.js";
 

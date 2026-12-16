@@ -4,7 +4,7 @@ import path from "node:path";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  checkNode24,
+  checkNodeVersion,
   parseArgs,
   readClientConfig,
   renderLaunchdPlist,
@@ -28,16 +28,19 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
 
-  it("prints an actionable Node 24 LTS upgrade guide on Node 22 and passes on Node 24+", () => {
-    const old = checkNode24("22.14.0");
+  it("prints an actionable upgrade guide below Node 22.16 and passes on 22.16+", () => {
+    const old = checkNodeVersion("22.15.1");
     expect(old.ok).toBe(false);
     expect(old.major).toBe(22);
-    expect(old.message).toContain("Node 24 LTS");
-    expect(old.message).toContain("fnm install 24");
+    expect(old.message).toContain("Node 22.16.0 or newer");
+    expect(old.message).toContain("fnm install --lts");
+    expect(checkNodeVersion("20.19.0").ok).toBe(false);
+    expect(checkNodeVersion("v22.16.0")).toMatchObject({ ok: true, major: 22 });
+    expect(checkNodeVersion("26.15.0")).toMatchObject({ ok: true, major: 26 });
     expect(old.message).toContain("--cloud");
     expect(old.message).not.toContain("--docker");
 
-    expect(checkNode24("24.10.0")).toMatchObject({ ok: true, major: 24 });
+    expect(checkNodeVersion("24.10.0")).toMatchObject({ ok: true, major: 24 });
   });
 
   it("parses flags, --key=value, and positionals cleanly", () => {
@@ -56,7 +59,7 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     });
   });
 
-  it("installs local Node 24 daemon, detects Tailscale, wires all 8 harnesses, and removes stale v1 handoff commands", async () => {
+  it("installs local Node daemon, detects Tailscale, wires all 8 harnesses, and removes stale v1 handoff commands", async () => {
     const home = makeTempDir("librarian-cli-home-");
     const dataDir = path.join(home, "data");
     const env = {

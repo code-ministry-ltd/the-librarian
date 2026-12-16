@@ -2,7 +2,7 @@
 // Web-Standard Streamable HTTP MCP JSON-RPC 2.0 handler (spec §8.1, §8.2).
 //
 // `CORE_MCP_TOOLS` is the single source of truth shared by:
-// - the live `/mcp` endpoint (Node 24 + Cloudflare workerd)
+// - the live `/mcp` endpoint (Node + Cloudflare workerd)
 // - `scripts/docs-gen.mjs` (`apps/docs/src/content/docs/reference/mcp-verbs.md`)
 // - harness schema-parity tests (Pi, Hermes, etc.).
 

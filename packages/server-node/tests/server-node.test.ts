@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MAX_JSON_BODY_BYTES } from "@the-librarian/core";
 import { startLibrarianServer, type RunningLibrarianServer } from "../src/index.js";
 
-describe("@the-librarian/server-node (real HTTP + real Node 24 node:sqlite)", () => {
+describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () => {
   const tempDirs: string[] = [];
   const servers: RunningLibrarianServer[] = [];
   const rawHttpServers: http.Server[] = [];

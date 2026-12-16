@@ -7,7 +7,7 @@ import { ApiError, createLibrarianApiClient } from "../src/index.js";
 
 /**
  * Layer 3 integration test: exercises ALL 21 methods of `createLibrarianApiClient`
- * against a REAL `@the-librarian/server-node` HTTP server backed by REAL Node 24 `node:sqlite`.
+ * against a REAL `@the-librarian/server-node` HTTP server backed by REAL Node `node:sqlite`.
  */
 describe("createLibrarianApiClient against live server-node + node:sqlite (Layer 3)", () => {
   const servers: RunningLibrarianServer[] = [];

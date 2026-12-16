@@ -1,6 +1,6 @@
 ---
 title: Install & Connect
-description: Install The Librarian 2.0 self-hosted on Node 24 LTS, pair over Tailscale, or connect to The Librarian Cloud.
+description: Install The Librarian 2.0 self-hosted on Node.js 22.16 or newer, pair over Tailscale, or connect to The Librarian Cloud.
 banner:
   content: The Librarian 2.0 is in beta. It may change a lot, or be dropped. Install it with <code>npx @the-librarian/cli@next install</code>; 1.x is unaffected.
 ---
@@ -9,7 +9,7 @@ banner:
 
 ## Requirements (self-hosted)
 
-- **Node.js 24 LTS** (`>=24.0.0`; it uses the built-in `node:sqlite`, so there are no native add-ons and no Docker).
+- **Node.js 22.16 or newer** (any current LTS: 22, 24 or 26). It uses the built-in `node:sqlite`, so there are no native add-ons and no Docker. Node 20 has no built-in SQLite, so it can't run the server.
 - Optional: **Tailscale** for multi-machine pairing.
 
 ## Quick start (self-hosted local daemon)
@@ -18,7 +18,7 @@ banner:
 npx @the-librarian/cli@next install
 ```
 
-This sets up `<data-dir>/config.json` (`0600`), installs a native Node 24 background service (`systemd --user` on Linux or `launchd` on macOS), detects Tailscale (printing a ready-to-paste pairing command for other machines), and wires all detected agent harnesses automatically.
+This sets up `<data-dir>/config.json` (`0600`), installs a native background service (`systemd --user` on Linux or `launchd` on macOS), detects Tailscale (printing a ready-to-paste pairing command for other machines), and wires all detected agent harnesses automatically.
 
 ## Pair a second machine over Tailscale
 

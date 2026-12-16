@@ -27,7 +27,7 @@ const CREATE_SCHEMA_MIGRATIONS = `CREATE TABLE IF NOT EXISTS schema_migrations (
  * Read the current applied schema version without mutating the database.
  * Returns `0` when `schema_migrations` does not exist yet.
  * Cloudflare Durable Object SQLite refuses `PRAGMA user_version` (`SQLITE_AUTH`),
- * so both Node 24 and workerd track versions in `schema_migrations`.
+ * so both Node and workerd track versions in `schema_migrations`.
  */
 export function getSchemaVersion(db: SqlDb): number {
   const { rows: tableRows } = db.queryReadOnly<{ name: string }>(

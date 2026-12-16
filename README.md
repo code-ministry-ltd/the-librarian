@@ -19,11 +19,11 @@
 - **Read-only for agents.** No write tools and nothing injected unasked. Capture happens in hooks, outside the model.
 - **Private by design.** Secrets are redacted on your machine before upload. `/toggle-private` strips a stretch of conversation on your machine, keeping only anonymous token counts.
 - **Token analytics.** Monthly and daily spend, per harness and model, cache hit rate and savings, by project, and by member on a team.
-- **Self-hosted or Cloud.** A Node 24 service on your machine or tailnet, with no Docker or database to run, or [The Librarian Cloud](https://the-librarian.codeministry.net) for you or your team.
+- **Self-hosted or Cloud.** A Node.js service on your machine or tailnet, with no Docker or database to run, or [The Librarian Cloud](https://the-librarian.codeministry.net) for you or your team.
 
 ## Install
 
-You need Node.js 24 LTS. One command starts a local server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
+You need Node.js 22.16 or newer (any current LTS: 22, 24 or 26). One command starts a local server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
 
 ```sh
 npx @the-librarian/cli@next install
@@ -89,7 +89,7 @@ Full parameters: [MCP tools reference](apps/docs/src/content/docs/reference/mcp-
 
 | Path | What it is |
 |---|---|
-| `packages/core` | Runtime-pure core (no `node:*` imports): schema, ingestion, the four tools, SQL guard, analytics, HTTP and MCP app. Tested on Node 24 and Cloudflare `workerd`. |
+| `packages/core` | Runtime-pure core (no `node:*` imports): schema, ingestion, the four tools, SQL guard, analytics, HTTP and MCP app. Tested on Node and Cloudflare `workerd`. |
 | `packages/server-node` | The self-hosted server: `node:sqlite`, config and pairing, retention and titling scheduler, exports, the dashboard. |
 | `packages/web` | The Reading Room dashboard (Vite + React), shared with the Cloud. |
 | `packages/cli` | `@the-librarian/cli`: `install`, `update`, `server`, `import`, `status`, `doctor`. |

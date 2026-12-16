@@ -1,4 +1,4 @@
-// `librarian update`: refreshes the local Node 24 background service and
+// `librarian update`: refreshes the local Node background service and
 // re-wires every configured harness in one command.
 
 import path from "node:path";
@@ -12,7 +12,7 @@ import {
   writeClientConfig,
 } from "../client-config.js";
 import { wireHarness } from "../harnesses.js";
-import { checkNode24 } from "../node-version.js";
+import { checkNodeVersion } from "../node-version.js";
 import { defaultCommandRunner, installNativeService, type CommandRunner } from "../service.js";
 import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
 
@@ -40,7 +40,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
 
   let serviceFailed = false;
   if (cfg.mode === "local") {
-    const nodeCheck = checkNode24();
+    const nodeCheck = checkNodeVersion();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
       return 1;

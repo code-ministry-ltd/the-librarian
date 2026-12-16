@@ -1,5 +1,5 @@
 // `librarian install`: 30-second setup for:
-//   1. Local native Node 24 background service (auto-wired local auth) + Tailscale pairing
+//   1. Local native Node background service (auto-wired local auth) + Tailscale pairing
 //   2. Remote self-hosted Librarian pairing (`--remote <url> --pair-code <code>` or `--token <t>`)
 //   3. The Librarian Cloud browser device-login (`--cloud` -> the-librarian.codeministry.net)
 // Auto-detects and wires all 8 supported agent harnesses cleanly.
@@ -27,7 +27,7 @@ import {
   wireHarness,
   type HarnessWireOutcome,
 } from "../harnesses.js";
-import { checkNode24 } from "../node-version.js";
+import { checkNodeVersion } from "../node-version.js";
 import {
   defaultCommandRunner,
   detectTailscale,
@@ -283,7 +283,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   let pairingCode: string | undefined;
 
   if (mode === "local") {
-    const nodeCheck = checkNode24();
+    const nodeCheck = checkNodeVersion();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
       return { exitCode: 1, config: null, wired: [] };
@@ -335,7 +335,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       }
     } else {
       token ||= "dry-run-local-token";
-      out(`[dry-run] Would initialize local Node 24 server at ${mcpUrl} (data: ${dataDir}).`);
+      out(`[dry-run] Would initialize local server at ${mcpUrl} (data: ${dataDir}).`);
     }
   } else if (mode === "remote") {
     const normalized = normalizeMcpUrl(opts.remoteUrl ?? "");

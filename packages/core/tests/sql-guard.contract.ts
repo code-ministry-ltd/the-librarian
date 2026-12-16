@@ -71,7 +71,7 @@ function seedGuardFixtures(db: SqlDb): void {
 
 /**
  * Shared real-SQLite functional & adversarial contract for `executeGuardedSql`.
- * Executed on BOTH Node 24 (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
+ * Executed on BOTH Node (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
  */
 export function runSqlGuardContract(createDb: () => SqlDb): void {
   const db = createDb();
