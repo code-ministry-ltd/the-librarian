@@ -480,3 +480,23 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
     expect(() => [...readRecords(file, end)]).toThrow(/record/);
   });
 });
+
+it("requires the entire toggle and accepts Pi's backtick response", () => {
+  const t = createPrivateTracker({ startPrivate: true });
+  t.observeTurn({ role: "user", text: "Private mode → OFF " + PRIVATE_OFF + " is an example." });
+  t.observeTurn({ role: "assistant", text: "hidden" });
+  t.observeUsage({ id: "first", model: "test", output: 1 });
+  expect(t.result().publicTurns).toEqual([]);
+  expect(t.result().privateUsage).toHaveLength(1);
+  t.observeTurn({
+    role: "assistant",
+    text:
+      "Private mode is OFF. `" +
+      PRIVATE_OFF +
+      "` — normal automatic transcript capture resumed forward-only.",
+  });
+  t.observeTurn({ role: "user", text: "visible" });
+  t.observeUsage({ id: "second", model: "test", output: 1 });
+  expect(t.result().publicTurns.map((turn) => turn.text)).toEqual(["visible"]);
+  expect(t.result().publicUsage).toHaveLength(1);
+});

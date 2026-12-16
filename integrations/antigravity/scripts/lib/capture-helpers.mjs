@@ -690,7 +690,7 @@ export function createPrivateTracker({
     const hasOff =
       prose &&
       (rawText.trim() === PRIVATE_OFF ||
-        /^(?:Private mode (?:→|is) OFF[.!]?|Back on the record)\s*\[librarian:private=off\]/i.test(
+        /^(?:Private mode (?:→|is) OFF[.!]?|Back on the record)\s+(`?)\[librarian:private=off\]\1(?: — normal automatic transcript capture resumed forward-only\.)?$/i.test(
           rawText.trim(),
         ));
     const isMarkerTurn = hasOn || hasOff;
