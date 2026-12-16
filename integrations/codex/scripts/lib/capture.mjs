@@ -13,19 +13,13 @@ import {
   postDelta,
   pruneOldCursors,
   readServerPolicy,
+  readRecords,
   resolveAllowPrivateMode,
 } from "./capture-helpers.mjs";
 import { cursorPath, freshCursor, readCursor, writeCursor } from "./cursor.mjs";
-import {
-  completeLineBytes,
-  deriveConvId,
-  extractCodexEvents,
-  parseCompleteEntries,
-} from "./transcript.mjs";
+import { codexSessionId, deriveConvId, decodeCodexRecord } from "./transcript.mjs";
 
 const PRUNE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_SHIP_BYTES = 256 * 1024;
-const MAX_EMPTY_WINDOWS = 16;
 
 /** Cursor folder: the one the Codex plugin host provides, else 2.x's own state folder. */
 export function resolveDataDir(env) {
@@ -97,147 +91,77 @@ export async function runCapture(hook, env, deps = {}) {
       cursor = freshCursor();
     }
 
-    for (let windowIdx = 0; windowIdx < MAX_EMPTY_WINDOWS; windowIdx++) {
-      const start = cursor.offset;
-      const readLen = Math.min(size - start, MAX_SHIP_BYTES);
-      let buf = Buffer.alloc(0);
-      if (readLen > 0) {
-        let fd;
-        try {
-          fd = fs.openSync(transcriptPath, "r");
-          buf = Buffer.alloc(readLen);
-          const bytesRead = fs.readSync(fd, buf, 0, readLen, start);
-          if (bytesRead < readLen) buf = buf.subarray(0, bytesRead);
-        } catch {
-          logSidecar(dataDir, convId, "skip: transcript read failed");
-          return { posted: false, skipped: "no-transcript" };
-        } finally {
-          if (fd !== undefined) {
-            try {
-              fs.closeSync(fd);
-            } catch {
-              // ignore
-            }
-          }
-        }
-      }
-
-      const consumed = completeLineBytes(buf);
-      const windowIsFull = readLen === MAX_SHIP_BYTES && buf.length === MAX_SHIP_BYTES;
-      if (consumed === 0 && windowIsFull) {
-        // Fail closed: never advance past an oversized line that could hide a private toggle.
-        logSidecar(
-          dataDir,
-          convId,
-          `skip: oversized line exceeds ${MAX_SHIP_BYTES} bytes; cursor held (fail-closed)`,
-        );
-        return { posted: false, skipped: "oversized-line" };
-      }
-
-      const chunk = buf.subarray(0, consumed).toString("utf8");
-      const nextOffset = start + consumed;
-      const drainedToEof = nextOffset >= size;
-      const ended = isSessionEnd(h) && drainedToEof;
-
-      const { entries, invalidLines } = parseCompleteEntries(chunk);
-      if (invalidLines > 0) {
-        // Fail closed on ANY malformed JSONL line.
-        logSidecar(dataDir, convId, "skip: invalid JSONL lines; cursor held (fail-closed)");
-        return { posted: false, skipped: "corrupt-jsonl" };
-      }
-
-      const extracted = extractCodexEvents(entries, {
-        convId,
-        lastModel: cursor.lastModel,
-        lastTotalUsage: cursor.lastTotalUsage,
-        pendingCalls: cursor.pendingCalls,
-      });
-
-      const tracker = createPrivateTracker({
-        startPrivate: cursor.private,
-        startTurnSeq: cursor.turnSeq,
-        allowPrivateMode,
-      });
-      for (const ev of extracted.events) {
+    const extracted = { ...cursor };
+    let nextOffset = cursor.offset;
+    const sessionId = codexSessionId(convId, machine);
+    const tracker = createPrivateTracker({
+      startPrivate: cursor.private,
+      startTurnSeq: cursor.turnSeq,
+      allowPrivateMode,
+    });
+    for (const { entry, end } of readRecords(transcriptPath, cursor.offset)) {
+      if (end > size) break;
+      if (!entry || typeof entry.type !== "string") throw new Error("invalid entry");
+      nextOffset = end;
+      for (const ev of decodeCodexRecord(entry, end, sessionId, extracted)) {
         if (ev.kind === "turn") tracker.observeTurn(ev.turn);
         else if (ev.kind === "usage") tracker.observeUsage(ev.usage);
       }
-      const { publicTurns, publicUsage, privateUsage, endPrivate, endTurnSeq } = tracker.result();
+    }
+    const ended = isSessionEnd(h) && nextOffset === size;
+    const { publicTurns, publicUsage, privateUsage, endPrivate, endTurnSeq } = tracker.result();
 
-      const nextSeq = cursor.seq + 1;
-      const { publicPayload, privateUsagePayload } = buildV2Deltas({
-        convId,
-        harness: "codex",
-        seq: nextSeq,
-        project,
-        machine,
-        ended: ended && !endPrivate,
-        hasPriorPublic: cursor.seq > 0,
-        publicTurns,
-        publicUsage,
-        privateUsage,
-      });
+    const nextSeq = cursor.seq + 1;
+    const { publicPayload, privateUsagePayload } = buildV2Deltas({
+      convId: sessionId,
+      harness: "codex",
+      seq: nextSeq,
+      project,
+      machine,
+      ended: ended && !endPrivate,
+      hasPriorPublic: cursor.seq > 0,
+      publicTurns,
+      publicUsage,
+      privateUsage,
+    });
 
-      if (!publicPayload && !privateUsagePayload) {
-        cursor = {
-          offset: nextOffset,
-          seq: cursor.seq,
-          turnSeq: endTurnSeq,
-          private: endPrivate,
-          lastModel: extracted.lastModel,
-          lastTotalUsage: extracted.lastTotalUsage,
-          pendingCalls: endPrivate ? {} : extracted.pendingCalls,
-        };
-        writeCursor(dataDir, convId, cursor);
-        if (drainedToEof || consumed === 0) {
-          return { posted: false, skipped: "no-new-turns" };
-        }
-        continue;
+    // Beta.1 acknowledges truncated turns. Keep the cursor until segmented delivery is available.
+    if (publicTurns.some((turn) => turn.text.length > 256000)) {
+      logSidecar(dataDir, convId, "large turn needs segmented delivery; cursor held");
+      return { posted: false, skipped: "large-turn" };
+    }
+    let lastAck;
+    for (const payload of [publicPayload, privateUsagePayload]) {
+      if (!payload) continue;
+      let ack;
+      try {
+        ack = await post(url, payload, token);
+      } catch {
+        logSidecar(dataDir, convId, "ship failed (will retry)");
+        return { posted: false, skipped: "post-failed" };
       }
-
-      let lastAck;
-      for (const payload of [publicPayload, privateUsagePayload]) {
-        if (!payload) continue;
-        let ack;
-        try {
-          ack = await post(url, payload, token);
-        } catch (err) {
-          logSidecar(
-            dataDir,
-            convId,
-            `ship failed (will retry): ${(err && err.message) || "network error"}`,
-          );
-          return { posted: false, skipped: "post-failed" };
-        }
-        if (!ack || !ack.ok) {
-          logSidecar(dataDir, convId, `ship not acked (status ${ack ? ack.status : "?"})`);
-          return { posted: false, skipped: "not-acked", ack };
-        }
-        lastAck = ack;
+      if (!ack || !ack.ok) {
+        logSidecar(dataDir, convId, `ship not acked (status ${ack ? ack.status : "?"})`);
+        return { posted: false, skipped: "not-acked", ack };
       }
-
-      cursor = {
-        offset: nextOffset,
-        seq: publicPayload ? nextSeq : cursor.seq,
-        turnSeq: endTurnSeq,
-        private: endPrivate,
-        lastModel: extracted.lastModel,
-        lastTotalUsage: extracted.lastTotalUsage,
-        pendingCalls: endPrivate ? {} : extracted.pendingCalls,
-      };
-      writeCursor(dataDir, convId, cursor);
-      return { posted: true, ack: lastAck };
+      lastAck = ack;
     }
 
-    return { posted: false, skipped: "no-new-turns" };
-  } catch (err) {
-    logSidecar(
-      dataDir,
-      convId,
-      `unexpected error (fail-soft): ${(err && err.message) || "unknown"}`,
-    );
-    return { posted: false, skipped: "error" };
+    cursor = {
+      offset: nextOffset,
+      seq: publicPayload ? nextSeq : cursor.seq,
+      turnSeq: endTurnSeq,
+      private: endPrivate,
+      lastModel: extracted.lastModel,
+      lastTotalUsage: extracted.lastTotalUsage,
+      pendingCalls: endPrivate ? {} : extracted.pendingCalls,
+      mirror: endPrivate ? null : extracted.mirror,
+    };
+    writeCursor(dataDir, convId, cursor);
+    return lastAck ? { posted: true, ack: lastAck } : { posted: false, skipped: "no-new-turns" };
+  } catch {
+    logSidecar(dataDir, convId, "invalid rollout or unreadable file; cursor held");
+    return { posted: false, skipped: "corrupt-jsonl" };
   }
 }
-
 export { cursorPath };

@@ -20,7 +20,7 @@ function trimPendingCalls(raw) {
   const out = {};
   for (const [k, v] of Object.entries(raw).slice(-MAX_PENDING_CALLS)) {
     if (v && typeof v === "object" && typeof v.name === "string") {
-      out[k] = { name: v.name, args: v.args };
+      out[k] = { name: v.name };
     }
   }
   return out;
@@ -67,6 +67,7 @@ export function readCursor(dataDir, convId) {
       lastModel: typeof parsed.lastModel === "string" && parsed.lastModel ? parsed.lastModel : null,
       lastTotalUsage: sanitizeTotals(parsed.lastTotalUsage),
       pendingCalls: trimPendingCalls(parsed.pendingCalls),
+      mirror: parsed.mirror ?? null,
     };
   } catch {
     return freshCursor();
@@ -89,6 +90,7 @@ export function writeCursor(dataDir, convId, state) {
         lastModel: state.lastModel || null,
         lastTotalUsage: sanitizeTotals(state.lastTotalUsage),
         pendingCalls: trimPendingCalls(state.pendingCalls),
+        mirror: state.mirror ?? null,
       }),
       { encoding: "utf8", mode: 0o600 },
     );
