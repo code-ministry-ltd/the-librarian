@@ -31,7 +31,7 @@ import {
 import {
   accessFor,
   accessForHost,
-  accessForSavedHost,
+  lanIPv4,
   askAccess,
   terminalAsk,
   urlHost,
@@ -306,7 +306,12 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   const machine = resolveMachine(opts.machine ?? previous?.machine);
 
   const port = opts.port ?? DEFAULT_LOCAL_PORT;
-  const dataDir = path.resolve(opts.dataDir ?? defaultDataDir(env));
+  // A reinstall keeps the data folder an earlier local install chose.
+  const dataDir = path.resolve(
+    opts.dataDir ??
+      (previous?.mode === "local" ? previous.dataDir : undefined) ??
+      defaultDataDir(env),
+  );
   const dry = Boolean(opts.dryRun);
   // Also on --dry-run, so a rehearsal shows the problem before the real run.
   if (mode === "local") assertNotV1DataDir(dataDir);
@@ -327,13 +332,14 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       return { exitCode: 1, config: null, wired: [] };
     }
     const ts = detectTailscale(runCmd);
+    const savedHost = previous?.mode === "local" ? previous.bindHost : undefined;
     try {
       if (opts.host !== undefined) access = accessForHost(opts.host, ts);
       else if (opts.access) access = accessFor(opts.access, ts);
-      else if (interactive) access = await askAccess(opts.ask ?? terminalAsk(), out, ts);
-      else if (previous?.mode === "local" && previous.bindHost) {
-        access = accessForSavedHost(previous.bindHost, ts);
-      } else access = accessFor("local", ts);
+      else if (interactive) {
+        access = await askAccess(opts.ask ?? terminalAsk(), out, ts, lanIPv4, savedHost);
+      } else if (savedHost) access = accessForHost(savedHost, ts);
+      else access = accessFor("local", ts);
     } catch (e) {
       err((e as Error).message);
       return { exitCode: 1, config: null, wired: [] };
@@ -355,10 +361,13 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       // can capture and search, but never administer the server. Reinstalls keep the same one.
       const saved = previous?.mode === "local" ? previous.token : "";
       const verdict = saved ? store.verifyToken(saved) : { valid: false as const };
-      token =
-        verdict.valid && verdict.kind === "device"
-          ? saved
-          : store.createDevice(`${machine} (server)`).token;
+      const keepToken = verdict.valid && verdict.kind === "device";
+      token = keepToken ? saved : store.createDevice(`${machine} (server)`).token;
+      if (opts.noService && !keepToken) {
+        out(
+          "If the server is already running, restart it so it accepts this machine's new device token.",
+        );
+      }
       if (!opts.noService) {
         const cliBinPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin.js");
         const svc = installNativeService(
@@ -366,7 +375,8 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
           { platform: opts.platform, env, run: runCmd, dryRun: false },
         );
         out(svc.note);
-        if (access.kind !== "local") {
+        // A pairing code is a credential for 10 minutes: only fetch one to show a person.
+        if (access.kind !== "local" && svc.started && interactive) {
           pairing = await requestLivePairingCode(localOrigin, adminToken, fetchImpl, sleepMs);
           pairingCode = pairing?.code;
         }
