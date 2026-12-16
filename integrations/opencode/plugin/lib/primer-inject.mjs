@@ -7,8 +7,9 @@
 
 import {
   applyLocalPolicy,
-  defaultDataDir,
+  defaultStateDir,
   fetchPrimer,
+  loadSettings,
   readServerPolicy,
   refreshShelfPolicy,
   withPolicyBanner,
@@ -17,7 +18,8 @@ import {
 export function makePrimerInjector({
   env = process.env,
   fetchImpl = globalThis.fetch,
-  dataDir = defaultDataDir(env, "opencode"),
+  settings = loadSettings(env),
+  dataDir = defaultStateDir(env, "opencode"),
 } = {}) {
   /** @type {Map<string, Promise<string>>} */
   const primerBySession = new Map();
@@ -25,8 +27,8 @@ export function makePrimerInjector({
 
   function getPolicy() {
     if (!policyPromise) {
-      policyPromise = refreshShelfPolicy(env, dataDir, fetchImpl).catch(() =>
-        applyLocalPolicy(env, readServerPolicy(dataDir)),
+      policyPromise = refreshShelfPolicy(settings, dataDir, fetchImpl).catch(() =>
+        applyLocalPolicy(settings, readServerPolicy(dataDir)),
       );
     }
     return policyPromise;
@@ -37,7 +39,7 @@ export function makePrimerInjector({
       if (!sessionID || typeof sessionID !== "string") return "";
       let p = primerBySession.get(sessionID);
       if (!p) {
-        p = Promise.all([fetchPrimer(env, fetchImpl), getPolicy()])
+        p = Promise.all([fetchPrimer(settings, fetchImpl), getPolicy()])
           .then(([primer, policy]) => withPolicyBanner(primer, policy))
           .catch(() => "");
         primerBySession.set(sessionID, p);

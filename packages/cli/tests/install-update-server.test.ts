@@ -165,7 +165,10 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
         path.join(home, ".gemini", "antigravity-cli", "global_workflows", "continue.md"),
       ),
     ).toBe(true);
-    expect(fs.statSync(path.join(home, ".hermes", ".env")).mode & 0o777).toBe(0o600);
+    // Hermes reads client.json itself: nothing (no token) is written into Hermes's files.
+    expect(fs.existsSync(path.join(home, ".hermes", ".env"))).toBe(false);
+    // No shell snippet: nothing reads environment variables any more.
+    expect(fs.existsSync(path.join(home, ".config", "the-librarian", "env.sh"))).toBe(false);
     expect(
       fs.statSync(path.join(home, ".config", "the-librarian", "client.json")).mode & 0o777,
     ).toBe(0o600);

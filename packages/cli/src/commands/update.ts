@@ -7,8 +7,8 @@ import { assertNotV1DataDir } from "@the-librarian/server-node/config";
 import {
   defaultDataDir,
   readClientConfig,
+  removeLegacyEnvSnippet,
   writeClientConfig,
-  writeEnvShellSnippet,
 } from "../client-config.js";
 import { wireHarness } from "../harnesses.js";
 import { checkNode24 } from "../node-version.js";
@@ -86,7 +86,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   if (!dry) {
     const next = { ...cfg, updatedAt: new Date().toISOString() };
     writeClientConfig(next, env);
-    writeEnvShellSnippet(next, env);
+    removeLegacyEnvSnippet(env);
   }
 
   if (serviceFailed || harnessFailed) {

@@ -11,7 +11,7 @@ The Hermes plugin (`integrations/hermes/librarian/`) is a pure Python stdlib mem
 npx @the-librarian/cli@next install --harnesses hermes
 ```
 
-This writes `$HERMES_HOME/librarian/config.json` (`0600`, non-secret settings) and persists `LIBRARIAN_AGENT_TOKEN` in `$HERMES_HOME/.env` (`0600`).
+The provider reads the server and token from the [settings file](/reference/settings/), so the installer writes nothing into Hermes. Choose "librarian" as your memory provider in `hermes memory setup` if it isn't already. Without a settings file (for example, if you only use Hermes), `hermes memory setup` can store the `/mcp` URL and token in Hermes instead.
 
 Alternatively, configure inside Hermes with `hermes memory setup` or the Hermes Web Dashboard.
 

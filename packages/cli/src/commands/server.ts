@@ -19,7 +19,7 @@ import {
   validateBindHost,
   type CommandRunner,
 } from "../service.js";
-import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT, parsePositiveInt } from "../usage.js";
+import { DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
 
 interface ServerCommandOptions {
   readonly subcommand: string;
@@ -131,23 +131,13 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
 
   let host: string;
   try {
-    host = validateBindHost(
-      opts.host ?? env.LIBRARIAN_HOST?.trim() ?? cfg?.bindHost ?? DEFAULT_LOCAL_HOST,
-    );
+    host = validateBindHost(opts.host ?? cfg?.bindHost ?? DEFAULT_LOCAL_HOST);
   } catch (e) {
     err((e as Error).message);
     return 1;
   }
 
-  let port = opts.port ?? cfg?.bindPort ?? DEFAULT_LOCAL_PORT;
-  if (opts.port === undefined && env.LIBRARIAN_PORT?.trim()) {
-    const parsedEnvPort = parsePositiveInt(env.LIBRARIAN_PORT, { min: 1, max: 65535 });
-    if (parsedEnvPort === null) {
-      err(`Invalid LIBRARIAN_PORT: ${env.LIBRARIAN_PORT}`);
-      return 1;
-    }
-    port = parsedEnvPort;
-  }
+  const port = opts.port ?? cfg?.bindPort ?? DEFAULT_LOCAL_PORT;
 
   if (opts.subcommand === "doctor") {
     const res = await runDoctor({ dataDir, env, fetchImpl, writeOut: out });
@@ -188,7 +178,7 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
 
     if (opts.foreground) {
       const serverMod = await import("@the-librarian/server-node");
-      const staticDir = serverMod.resolveStaticDir(env);
+      const staticDir = serverMod.resolveStaticDir();
       const running = await serverMod.startLibrarianServer({
         dataDir,
         host,

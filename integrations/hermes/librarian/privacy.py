@@ -30,7 +30,8 @@ PRIVATE_MODE_REFUSAL = (
 #: What the user is told when private mode is disabled only on this machine
 #: (kept identical to ``LOCAL_PRIVATE_MODE_REFUSAL`` in the JS capture helpers).
 LOCAL_PRIVATE_MODE_REFUSAL = (
-    "Private mode is disabled on this machine (LIBRARIAN_ALLOW_PRIVATE_MODE=false). "
+    "Private mode is disabled on this machine (`allowPrivateMode: false` in The Librarian's "
+    "client.json). "
     "This session will continue to be logged."
 )
 
@@ -53,7 +54,7 @@ def private_mode_banner(
     if source == "local":
         return (
             "Librarian: private mode is disabled on this machine "
-            "(`LIBRARIAN_ALLOW_PRIVATE_MODE=false`). Every turn of this session is logged.\n"
+            "(`allowPrivateMode: false` in client.json). Every turn of this session is logged.\n"
             + refusal
         )
     org = f" ({org_name})" if org_name else ""
@@ -437,14 +438,10 @@ def derive_project(cwd: str | None) -> str | None:
         return None
 
 
-def derive_machine(env: Mapping[str, str] | None = None, override: str | None = None) -> str:
-    """Resolve machine hostname label (override -> LIBRARIAN_MACHINE -> hostname)."""
+def derive_machine(override: str | None = None) -> str:
+    """Resolve machine label (configured ``machine`` -> hostname)."""
     if isinstance(override, str) and override.strip():
         return override.strip()[:120]
-    source = env if env is not None else os.environ
-    explicit = (source.get("LIBRARIAN_MACHINE") or "").strip()
-    if explicit:
-        return explicit[:120]
     try:
         return socket.gethostname().strip()[:120] or "unknown"
     except OSError:

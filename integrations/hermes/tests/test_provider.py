@@ -68,8 +68,7 @@ def test_local_override_banner_does_not_blame_the_organisation() -> None:
     client = FakeClient(primer=PRIMER, allow_private_mode=True)
     provider = LibrarianProvider(
         client=client,
-        config=LibrarianConfig(ENDPOINT, TOKEN),
-        env={"LIBRARIAN_ALLOW_PRIVATE_MODE": "false"},
+        config=LibrarianConfig(ENDPOINT, TOKEN, allow_private_mode=False),
     )
     block = provider.system_prompt_block()
     assert "disabled on this machine" in block
@@ -78,8 +77,7 @@ def test_local_override_banner_does_not_blame_the_organisation() -> None:
     # With both the local override and the org ban, the org's message wins.
     both = LibrarianProvider(
         client=FakeClient(primer=PRIMER, allow_private_mode=False, org_name="Acme"),
-        config=LibrarianConfig(ENDPOINT, TOKEN),
-        env={"LIBRARIAN_ALLOW_PRIVATE_MODE": "false"},
+        config=LibrarianConfig(ENDPOINT, TOKEN, allow_private_mode=False),
     )
     assert "disabled by your organisation (Acme)" in both.system_prompt_block()
 

@@ -15,15 +15,16 @@ function hasIndexHtml(dir: string): boolean {
 
 /**
  * Resolve the static web UI directory for `librarian-server`:
- * 1. Explicit `LIBRARIAN_STATIC_DIR` (`"none"` / `"off"` disables static UI serving).
+ * 1. An explicit folder (`librarian-server --static-dir`; `"none"` / `"off"` disables static
+ *    UI serving).
  * 2. Monorepo sibling `../../web/dist-app` relative to `baseDir`.
  * 3. Installed `@the-librarian/web/dist-app` resolved via Node module resolution.
  */
 export function resolveStaticDir(
-  env: Readonly<Record<string, string | undefined>>,
+  explicitDir?: string,
   baseDir: string = import.meta.dirname,
 ): string | null {
-  const explicit = env.LIBRARIAN_STATIC_DIR?.trim();
+  const explicit = explicitDir?.trim();
   if (explicit) {
     if (/^(none|off|false)$/i.test(explicit)) return null;
     return explicit;

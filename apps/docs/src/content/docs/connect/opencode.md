@@ -13,7 +13,7 @@ npx @the-librarian/cli@next install --harnesses opencode
 
 This adds the `mcp.librarian` remote Streamable HTTP entry (with `Authorization` and `X-Librarian-Harness: opencode`) and writes `/continue` and `/toggle-private` commands under `~/.config/opencode/commands/`.
 
-For automatic capture, copy `integrations/opencode/plugin/` into `~/.config/opencode/plugins/` and source `~/.config/the-librarian/env.sh`.
+For automatic capture, copy `integrations/opencode/plugin/` into `~/.config/opencode/plugins/`. The plugin reads the server and token from the [settings file](/reference/settings/).
 
 ## What gets captured
 

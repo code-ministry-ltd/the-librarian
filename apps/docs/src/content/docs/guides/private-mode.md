@@ -7,7 +7,7 @@ Private mode keeps part of a conversation off your Librarian shelf. Run `/toggle
 
 Mentioning the literal `[librarian:private=on]` marker anywhere in a turn switches private mode on, even when you are only talking about it.
 
-To turn capture off entirely on one machine, set `LIBRARIAN_AUTO_SAVE=false`. To make a machine refuse private mode, set `LIBRARIAN_ALLOW_PRIVATE_MODE=false`: `/toggle-private` then replies that private mode is disabled on this machine.
+To turn capture off entirely on one machine, add `"autoSave": false` to its [settings file](/reference/settings/). To make a machine refuse private mode, add `"allowPrivateMode": false`: `/toggle-private` then replies that private mode is disabled on this machine.
 
 ## Organisation shelves
 

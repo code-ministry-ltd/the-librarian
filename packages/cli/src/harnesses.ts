@@ -3,7 +3,8 @@
 //
 // Invariants (AGENTS.md §2, §6):
 // - Zero `/journal.md` hooks and zero `/handoff` or `/takeover` slash commands.
-// - Bearer tokens go in `Authorization` headers or 0600 env/config files, never URLs.
+// - Bearer tokens go in `Authorization` headers or 0600 config files, never URLs.
+// - No environment variables: every 2.x plugin reads client.json (see client-config.ts).
 // - Fail closed when an existing JSON config cannot be parsed (never clobber user config!).
 
 import fs from "node:fs";
@@ -75,36 +76,6 @@ function writeJsonAtomic(filePath: string, data: unknown, mode = 0o600): void {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode });
-  fs.renameSync(tmp, filePath);
-}
-
-function upsertEnvLine(filePath: string, key: string, value: string): void {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
-  let lines: string[] = [];
-  try {
-    lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
-  } catch {
-    // New .env file.
-  }
-  const safeVal = JSON.stringify(value);
-  const prefix = `${key}=`;
-  let replaced = false;
-  const next = lines.map((line) => {
-    if (line.startsWith(prefix)) {
-      replaced = true;
-      return `${prefix}${safeVal}`;
-    }
-    return line;
-  });
-  if (!replaced) {
-    if (next.length > 0 && next[next.length - 1] === "") next.pop();
-    next.push(`${prefix}${safeVal}`);
-  }
-  const tmp = `${filePath}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, `${next.join("\n").replace(/\n*$/, "")}\n`, {
-    encoding: "utf8",
-    mode: 0o600,
-  });
   fs.renameSync(tmp, filePath);
 }
 
@@ -465,32 +436,12 @@ export function wireHarness(
   }
 
   if (harness === "hermes") {
-    const hermesHome = env.HERMES_HOME?.trim() || path.join(home, ".hermes");
-    const cfgPath = path.join(hermesHome, "librarian", "config.json");
-    const envPath = path.join(hermesHome, ".env");
-    const files = [cfgPath, envPath];
-    if (!dry) {
-      const existing = readExistingJsonObject(cfgPath);
-      if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
-      writeJsonAtomic(
-        cfgPath,
-        {
-          ...existing.data,
-          endpoint: target.mcpUrl,
-          machine: target.machine,
-          auto_save: existing.data.auto_save !== false,
-        },
-        0o600,
-      );
-      upsertEnvLine(envPath, "LIBRARIAN_AGENT_TOKEN", target.token);
-    }
+    // The Hermes provider reads client.json itself, so there is nothing to write into Hermes.
     return {
       harness,
       wired: true,
-      files,
-      note: dry
-        ? "[dry-run] Would write Hermes librarian/config.json and LIBRARIAN_AGENT_TOKEN in .env."
-        : "Wired Hermes memory provider config.json + LIBRARIAN_AGENT_TOKEN (.env 0600).",
+      files: [],
+      note: `Hermes's Librarian memory provider reads ${clientConfigPath(env)}; choose "librarian" in \`hermes memory setup\` if it isn't your provider yet.`,
     };
   }
 
@@ -560,15 +511,15 @@ export function wireHarness(
       files: [piSettings],
       note: dry
         ? `[dry-run] Would register ${PI_EXTENSION_SOURCE} in ~/.pi/agent/settings.json.`
-        : `Registered ${PI_EXTENSION_SOURCE} in ~/.pi/agent/settings.json (source ~/.config/the-librarian/env.sh).`,
+        : `Registered ${PI_EXTENSION_SOURCE} in ~/.pi/agent/settings.json.`,
     };
   }
 
-  const envSnippet = path.join(xdgConfig, "the-librarian", "env.sh");
+  // Aeven and DeepSeek Harness: the plugin's bundle patch reads client.json itself.
   return {
     harness,
     wired: true,
-    files: [envSnippet],
-    note: `Export LIBRARIAN_MCP_URL & LIBRARIAN_AGENT_TOKEN from ${envSnippet} and mount ${CORDIS_PLUGIN_PACKAGE}.`,
+    files: [],
+    note: `Add ${CORDIS_PLUGIN_PACKAGE} to your bundle; it reads ${clientConfigPath(env)}.`,
   };
 }

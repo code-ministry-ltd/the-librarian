@@ -27,7 +27,7 @@ The beta is published so that nothing a 1.x install uses moves:
 
 ## Trying the beta
 
-Use a machine that doesn't run 1.x if you can: a spare computer, a VM or a fresh user account.
+You can try it on the machine that runs 1.x. A spare computer or VM is still the most cautious choice.
 
 ```sh
 npx @the-librarian/cli@next install
@@ -38,12 +38,14 @@ v2 starts with an empty shelf and fills it from the transcripts your harnesses a
 
 ### On a machine that also runs 1.x
 
-Your 1.x server and data are never touched. v2 keeps its data in its own folder, and if `LIBRARIAN_DATA_DIR` (or `--data-dir`) points at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there.
+Your 1.x server and data are never touched. v2 keeps everything in its own folders, none of them inside 1.x's `~/.librarian` ([what is where](/reference/settings/)). If you point `--data-dir` at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there.
 
-Your agents are a different matter: `install` rewires every harness it finds to v2. Limit it with `--harnesses`.
+v2 reads its settings only from its own [settings file](/reference/settings/), never from the `LIBRARIAN_*` variables 1.x sets in your shell. So a harness wired to v2 talks only to v2, and one still on 1.x talks only to 1.x.
 
-- **Claude Code** works side by side. The installer adds v2's own capture and primer hooks to `~/.claude/settings.json` and leaves the 1.x plugin alone, so each version captures to its own server. Install with `--harnesses claude`.
-- **Pi, Codex, OpenCode, Antigravity and Hermes** switch to v2, and Pi's 1.x extension is replaced with the beta. Some of these read `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN`, which 1.x also sets in your shell, so on a 1.x machine they can end up talking to the wrong server.
+Each harness uses one version at a time. `install` switches every harness it finds to v2; limit it with `--harnesses` to keep the others on 1.x.
+
+- **Claude Code** can run both. The installer adds v2's own capture and primer hooks to `~/.claude/settings.json` and leaves the 1.x plugin alone, so each version captures to its own server. Install with `--harnesses claude`.
+- **Pi, Codex, OpenCode, Antigravity and Hermes** switch to v2: 1.x and v2 use the same slot in their settings (the `librarian` MCP server, the Hermes memory provider, Pi's Librarian package), so v2 replaces 1.x's entry.
 
 To put harnesses back on 1.x, run `npx @the-librarian/cli@1 update`. For Pi, also remove the `npm:@the-librarian/pi-extension@next` entry from `~/.pi/agent/settings.json`.
 

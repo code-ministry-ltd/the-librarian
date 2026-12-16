@@ -256,7 +256,7 @@ function finishConversation(opts: {
 function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   const root = path.join(home, ".claude", "projects");
   if (!fs.existsSync(root)) {
@@ -412,7 +412,7 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
 function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   const root = path.join(home, ".codex", "sessions");
   if (!fs.existsSync(root)) {
@@ -608,7 +608,7 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
 function readPiHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   const root = path.join(home, ".pi", "agent", "sessions");
   if (!fs.existsSync(root)) {
@@ -761,7 +761,7 @@ async function openReadOnlySqlite(filePath: string): Promise<{
 async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<HarnessReadResult> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   const xdgData = env.XDG_DATA_HOME?.trim() || path.join(home, ".local", "share");
   const file = path.join(xdgData, "opencode", "opencode.db");
@@ -932,7 +932,7 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
 async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<HarnessReadResult> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   const hermesHome = env.HERMES_HOME?.trim() || path.join(home, ".hermes");
   const file = path.join(hermesHome, "state.db");
@@ -1043,7 +1043,7 @@ function unwrapAntigravityUserText(raw: string): string {
 function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
 
   const brains = ANTIGRAVITY_PRODUCTS.map((p) => path.join(home, ".gemini", p, "brain")).filter(
@@ -1277,7 +1277,7 @@ function readCordisFamily(
   opts: ReadHarnessOptions,
 ): HarnessReadResult {
   const env = opts.env ?? process.env;
-  const machine = opts.machine ?? resolveMachine(undefined, env);
+  const machine = opts.machine ?? resolveMachine();
   const allowPrivate = opts.allowPrivateMode !== false;
   if (!fs.existsSync(rootDir)) {
     return { harness, conversations: [], skippedIgnored: 0, problems: [], source: null };

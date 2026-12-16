@@ -248,17 +248,13 @@ describe("librarian install wires Claude Code capture directly", () => {
     expect(claudeJson.mcpServers.librarian.url).toBe(`${srv.url}/mcp`);
   });
 
-  it("resolveHookEnv: plugin mode keeps the environment; a config without a token sends nothing", () => {
-    const home = makeTempDir("librarian-claude-env-");
-    const env = { LIBRARIAN_MCP_URL: "http://plugin/mcp", LIBRARIAN_AGENT_TOKEN: "t" };
-    expect(resolveHookEnv([], env)).toBe(env);
-    expect(resolveHookEnv(["--state-dir", "/s"], env)).toEqual({
-      ...env,
-      CLAUDE_PLUGIN_DATA: "/s",
-    });
-
-    const noToken = path.join(home, "client.json");
-    fs.writeFileSync(noToken, JSON.stringify({ mcpUrl: "http://v2/mcp", token: "  " }));
-    expect(resolveHookEnv(["--client-config", noToken], env)).toBeNull();
+  it("resolveHookEnv: --client-config and --state-dir name the settings file and cursor folder", () => {
+    const env = { HOME: "/home/someone" };
+    expect(resolveHookEnv([], env)).toEqual(env);
+    expect(resolveHookEnv(["--client-config", "/c/client.json", "--state-dir", "/s"], env)).toEqual(
+      { ...env, LIBRARIAN_CONFIG: "/c/client.json", CLAUDE_PLUGIN_DATA: "/s" },
+    );
+    // A flag with no value changes nothing.
+    expect(resolveHookEnv(["--client-config", "--state-dir"], env)).toEqual(env);
   });
 });

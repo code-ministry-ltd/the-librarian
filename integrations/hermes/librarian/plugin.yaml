@@ -16,5 +16,3 @@ description: Lossless transcript archive and token-analytics provider backed by 
 # kind: standalone is REQUIRED so both the memory-provider loader and the general
 # plugin loader (for /continue + /toggle-private) activate this plugin.
 kind: standalone
-requires_env:
-  - LIBRARIAN_AGENT_TOKEN

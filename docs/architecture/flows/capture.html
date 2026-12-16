@@ -65,11 +65,14 @@
         <li>
           Claude Code fires the hook on <code>UserPromptSubmit</code>, <code>Stop</code> and
           <code>SessionEnd</code>; it calls
-          <code>runCapture</code> (<code>integrations/claude/scripts/lib/capture.mjs:38</code>).
+          <code>runCapture</code> (<code>integrations/claude/scripts/lib/capture.mjs:37</code>).
         </li>
         <li>
-          It does nothing if <code>LIBRARIAN_AUTO_SAVE=false</code> (<code>:44</code>) or the
-          project matches <code>.librarianignore</code> (<code>:59</code>).
+          It reads the server, token and switches from the machine's one settings file,
+          <code>client.json</code>, never from environment variables
+          (<code>integrations/_shared/capture-helpers.mjs:509</code>). It does nothing if that file
+          sets <code>autoSave: false</code> (<code>:44</code>) or the project matches
+          <code>.librarianignore</code> (<code>:59</code>).
         </li>
         <li>
           It reads the shelf's private-mode policy, cached on disk, and combines it with the
@@ -81,17 +84,17 @@
         </li>
         <li>
           The private tracker follows <code>[librarian:private=on|off]</code> markers and redacts
-          every turn's text (<code>integrations/_shared/capture-helpers.mjs:674</code>,
-          <code>:708</code>). Tool calls become breadcrumbs: redacted arguments, plus the tail of
+          every turn's text (<code>integrations/_shared/capture-helpers.mjs:710</code>,
+          <code>:744</code>). Tool calls become breadcrumbs: redacted arguments, plus the tail of
           the error when the call failed (<code>:372</code>).
         </li>
         <li>
           <code>buildV2Deltas</code> makes up to two payloads: the normal delta, and an anonymous
-          usage-only delta for private turns with no session id or project (<code>:787</code>).
+          usage-only delta for private turns with no session id or project (<code>:823</code>).
         </li>
         <li>
           <code>postDelta</code> sends each with the bearer token in a header only, refuses
-          redirects, and times out after 10 s (<code>:838</code>). Any failure is logged to a local
+          redirects, and times out after 10 s (<code>:874</code>). Any failure is logged to a local
           sidecar file; the turn is never blocked.
         </li>
       </ol>
@@ -158,7 +161,7 @@
       <div id="why-body"></div>
     </dialog>
 
-    <footer data-commit="7e51fc52">
+    <footer data-commit="d8bf6a02">
       Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
     </footer>
     <script src="../site.js"></script>

@@ -1,15 +1,14 @@
 // Codex v2 capture orchestrator (fail-soft, fail-closed on privacy, testable).
 
 import fs from "node:fs";
-import path from "node:path";
 import {
   buildV2Deltas,
   createPrivateTracker,
-  deriveMachine,
+  defaultStateDir,
   deriveProject,
   deriveServerUrl,
-  isAutoSaveOff,
   isProjectIgnored,
+  loadSettings,
   logSidecar,
   postDelta,
   pruneOldCursors,
@@ -28,11 +27,11 @@ const PRUNE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SHIP_BYTES = 256 * 1024;
 const MAX_EMPTY_WINDOWS = 16;
 
+/** Cursor folder: the one the Codex plugin host provides, else 2.x's own state folder. */
 export function resolveDataDir(env) {
-  const explicit = env?.LIBRARIAN_CODEX_DATA || env?.CODEX_PLUGIN_DATA;
+  const explicit = env?.CODEX_PLUGIN_DATA;
   if (explicit && explicit.trim()) return explicit;
-  const home = env?.HOME || env?.USERPROFILE || ".";
-  return path.join(home, ".librarian", "codex-plugin-data");
+  return defaultStateDir(env, "codex");
 }
 
 function isSessionEnd(hook) {
@@ -45,7 +44,8 @@ export async function runCapture(hook, env, deps = {}) {
   const dataDir = resolveDataDir(env);
   const h = hook && typeof hook === "object" ? hook : {};
 
-  if (isAutoSaveOff(env)) {
+  const settings = deps.settings ?? loadSettings(env);
+  if (!settings.autoSave) {
     return { posted: false, skipped: "disabled" };
   }
   if (h.agent_id) {
@@ -65,10 +65,10 @@ export async function runCapture(hook, env, deps = {}) {
       return { posted: false, skipped: "ignored-project" };
     }
 
-    const url = deriveServerUrl(env?.LIBRARIAN_MCP_URL, "/transcript");
-    const token = env?.LIBRARIAN_AGENT_TOKEN?.trim();
+    const url = deriveServerUrl(settings.mcpUrl, "/transcript");
+    const token = settings.token;
     if (!url || !token) {
-      logSidecar(dataDir, convId, "skip: LIBRARIAN_MCP_URL / LIBRARIAN_AGENT_TOKEN not set");
+      logSidecar(dataDir, convId, "skip: no Librarian server configured in client.json");
       return { posted: false, skipped: "not-configured" };
     }
 
@@ -87,9 +87,9 @@ export async function runCapture(hook, env, deps = {}) {
     }
 
     const serverPolicy = readServerPolicy(dataDir);
-    const allowPrivateMode = resolveAllowPrivateMode(env, serverPolicy.allowPrivateMode);
+    const allowPrivateMode = resolveAllowPrivateMode(settings, serverPolicy.allowPrivateMode);
     const project = deriveProject(h.cwd);
-    const machine = deriveMachine(env);
+    const machine = settings.machine;
 
     // Reset ALL per-file state on transcript rotation/shrink.
     let cursor = readCursor(dataDir, convId);

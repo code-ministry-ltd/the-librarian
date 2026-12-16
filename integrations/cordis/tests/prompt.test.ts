@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Config, resolveRuntimeConfig } from "../src/config.js";
 import { buildPromptState, cachedPolicy, registerPromptSection } from "../src/prompt.js";
+import { configEnv } from "./config-env.js";
 
 const tempDirs: string[] = [];
 function tempDataDir(): string {
@@ -37,8 +38,7 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
 
     const token = ["demo", "prompt", "val"].join("-");
     const runtime = resolveRuntimeConfig(Config({ harness: "aeven", injectPrimer: true }), {
-      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: token,
+      ...configEnv({ mcpUrl: "https://lib.example.test/mcp", token: token }),
     });
 
     const state = await buildPromptState(runtime, fetchMock, tempDataDir());
@@ -67,8 +67,7 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
     });
     const token = ["demo", "policy", "val"].join("-");
     const runtime = resolveRuntimeConfig(Config({ harness: "aeven", injectPrimer: false }), {
-      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: token,
+      ...configEnv({ mcpUrl: "https://lib.example.test/mcp", token: token }),
     });
 
     const dataDir = tempDataDir();
@@ -102,8 +101,10 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
     const runtime = resolveRuntimeConfig(
       Config({ harness: "deepseek-harness", injectPrimer: false }),
       {
-        LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-        LIBRARIAN_AGENT_TOKEN: ["demo", "prompt", "val"].join("-"),
+        ...configEnv({
+          mcpUrl: "https://lib.example.test/mcp",
+          token: ["demo", "prompt", "val"].join("-"),
+        }),
       },
     );
 
@@ -119,8 +120,10 @@ describe("buildPromptState and registerPromptSection (v2 — zero journal)", () 
     });
 
     const runtime = resolveRuntimeConfig(Config({ harness: "aeven", injectPrimer: true }), {
-      LIBRARIAN_MCP_URL: "https://lib.example.test/mcp",
-      LIBRARIAN_AGENT_TOKEN: ["demo", "prompt", "val"].join("-"),
+      ...configEnv({
+        mcpUrl: "https://lib.example.test/mcp",
+        token: ["demo", "prompt", "val"].join("-"),
+      }),
     });
 
     const state = await buildPromptState(runtime, fetchMock, tempDataDir());

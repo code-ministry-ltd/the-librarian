@@ -27,8 +27,22 @@ export declare function formatToolBreadcrumb(input: ToolBreadcrumbInput): {
 };
 
 export declare function deriveProject(cwd: string | null | undefined): string | null;
-export declare function deriveMachine(env?: Readonly<Record<string, string | undefined>>): string;
-export declare function isAutoSaveOff(env?: Readonly<Record<string, string | undefined>>): boolean;
+/** This machine's Librarian 2.x settings, read from `client.json` (see `loadSettings`). */
+export interface LibrarianSettings {
+  readonly configured: boolean;
+  readonly mcpUrl: string;
+  readonly token: string;
+  readonly machine: string;
+  readonly autoSave: boolean;
+  readonly allowPrivateMode: boolean;
+}
+export declare function clientConfigPath(
+  env?: Readonly<Record<string, string | undefined>>,
+): string;
+export declare function loadSettings(
+  env?: Readonly<Record<string, string | undefined>>,
+  configPath?: string,
+): LibrarianSettings;
 export declare function isProjectIgnored(
   cwd: string | null | undefined,
   env?: Readonly<Record<string, string | undefined>>,
@@ -53,10 +67,10 @@ export declare const PRIVATE_MODE_REFUSAL: string;
 export declare const LOCAL_PRIVATE_MODE_REFUSAL: string;
 export declare function privateModeRefusal(policy: ServerPolicy | null | undefined): string;
 export declare function applyLocalPolicy(
-  env: Readonly<Record<string, string | undefined>> | undefined,
+  settings: Pick<LibrarianSettings, "allowPrivateMode"> | null | undefined,
   policy: ServerPolicy | null | undefined,
 ): EffectivePolicy;
-export declare function defaultDataDir(
+export declare function defaultStateDir(
   env: Readonly<Record<string, string | undefined>> | undefined,
   harness: string,
 ): string;
@@ -189,21 +203,21 @@ export declare function postDelta(
 ): Promise<PostDeltaAck>;
 
 export declare function fetchPrimer(
-  env: Readonly<Record<string, string | undefined>> | undefined,
+  settings: Pick<LibrarianSettings, "mcpUrl" | "token"> | null | undefined,
   fetchImpl?: typeof fetch,
 ): Promise<string>;
 
 export declare function probeShelfPolicy(
-  env: Readonly<Record<string, string | undefined>> | undefined,
+  settings: Pick<LibrarianSettings, "mcpUrl" | "token"> | null | undefined,
   fetchImpl?: typeof fetch,
 ): Promise<{ reachable: boolean; allowPrivateMode: boolean; orgName: string | null }>;
 
 export declare function resolveAllowPrivateMode(
-  env: Readonly<Record<string, string | undefined>> | undefined,
+  settings: Pick<LibrarianSettings, "allowPrivateMode"> | null | undefined,
   cachedServerAllow?: boolean,
 ): boolean;
 export declare function refreshShelfPolicy(
-  env: Readonly<Record<string, string | undefined>> | undefined,
+  settings: Pick<LibrarianSettings, "mcpUrl" | "token" | "allowPrivateMode"> | null | undefined,
   dataDir: string,
   fetchImpl?: typeof fetch,
 ): Promise<EffectivePolicy>;

@@ -90,6 +90,7 @@ export default defineConfig({
             { slug: "reference/mcp-verbs" },
             { slug: "reference/cli" },
             { slug: "reference/primer" },
+            { slug: "reference/settings" },
           ],
         },
         {

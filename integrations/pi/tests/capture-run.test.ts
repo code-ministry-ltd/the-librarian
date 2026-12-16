@@ -16,6 +16,14 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
     return d;
   }
 
+  /** An environment whose LIBRARIAN_CONFIG names a fresh client.json holding `settings`. */
+  function configEnv(settings: Record<string, unknown>): Record<string, string> {
+    const dir = makeDir("librarian-pi-client-");
+    const file = path.join(dir, "client.json");
+    fs.writeFileSync(file, JSON.stringify(settings));
+    return { LIBRARIAN_CONFIG: file, XDG_STATE_HOME: path.join(dir, "state") };
+  }
+
   afterEach(async () => {
     while (servers.length > 0) await servers.pop()!.close();
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
@@ -77,9 +85,7 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
     ];
 
     const env = {
-      LIBRARIAN_MCP_URL: `${srv.url}/mcp`,
-      LIBRARIAN_AGENT_TOKEN: adminToken,
-      LIBRARIAN_MACHINE: "marvin",
+      ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "marvin" }),
     };
 
     // First attempt fails on the second (private usage) POST -> cursor held.
@@ -131,11 +137,12 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
   it("fails closed on privacy when a [librarian:private=on] turn with usage hits HTTP 503, honours auto-save/compliance/ended-private, and avoids private usage ID collisions", async () => {
     const workDir = makeDir("librarian-pi-privacy-");
     const dataDir = path.join(workDir, "pi-data");
-    const env = {
-      LIBRARIAN_MCP_URL: "http://127.0.0.1:3847/mcp",
-      LIBRARIAN_AGENT_TOKEN: ["pi", "priv", "val"].join("-"),
-      LIBRARIAN_MACHINE: "marvin",
+    const settings = {
+      mcpUrl: "http://127.0.0.1:3847/mcp",
+      token: ["pi", "priv", "val"].join("-"),
+      machine: "marvin",
     };
+    const env = configEnv(settings);
 
     const sent: Array<{ raw: string; payload: Record<string, unknown> }> = [];
     let nextStatus = 503;
@@ -221,24 +228,24 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
     const u3 = (sent[2]!.payload.usage as Array<{ id: string }>)[0]!.id;
     expect(u2).not.toBe(u3);
 
-    // 5. LIBRARIAN_AUTO_SAVE=false kill-switch skips all capture.
+    // 5. `autoSave: false` in client.json skips all capture.
     const off = await runCapture(
       {
         convId: "autosave-off",
         messages: [{ role: "user", content: "Hello" }],
-        env: { ...env, LIBRARIAN_AUTO_SAVE: "false" },
+        env: configEnv({ ...settings, autoSave: false }),
       },
       { dataDir, post: mockPost },
     );
     expect(off).toEqual({ posted: false, skipped: "auto-save-off" });
 
-    // 6. LIBRARIAN_ALLOW_PRIVATE_MODE=false (org compliance) captures turns despite marker.
+    // 6. `allowPrivateMode: false` in client.json captures turns despite the marker.
     const complianceSent: Array<Record<string, unknown>> = [];
     const rComp = await runCapture(
       {
         convId: "compliance-sess",
         messages: [{ role: "user", content: `${PRIVATE_ON} audited work` }],
-        env: { ...env, LIBRARIAN_ALLOW_PRIVATE_MODE: "false" },
+        env: configEnv({ ...settings, allowPrivateMode: false }),
       },
       {
         dataDir,

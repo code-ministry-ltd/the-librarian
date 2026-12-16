@@ -19,6 +19,7 @@ import type {
   CordisSessionEvent,
   CordisSystemPromptService,
 } from "../src/types.js";
+import { configEnv } from "./config-env.js";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -129,6 +130,35 @@ describe("extractProse", () => {
   });
 });
 
+/**
+ * Evaluate the patch's `!!js` MCP-row values the way the harness does (an expression with the
+ * `process` global), against a given environment, and check they come from client.json alone.
+ */
+function expectMcpRowReadsClientJson(mcpRow: Record<string, unknown> | undefined): void {
+  const config = mcpRow?.config as { url: { __js: string }; headers: Record<string, unknown> };
+  const evaluate = (js: unknown, env: Record<string, string>): unknown =>
+    new Function("process", `return (${(js as { __js: string }).__js});`)({
+      env,
+      getBuiltinModule: (id: string) => process.getBuiltinModule(id),
+    });
+  const oneX = {
+    LIBRARIAN_MCP_URL: "https://one-x.example/mcp",
+    LIBRARIAN_AGENT_TOKEN: ["one", "x", "val"].join("-"),
+  };
+  const token = ["two", "x", "val"].join("-");
+  const withFile = {
+    ...configEnv({ mcpUrl: "https://two-x.example/mcp", token }),
+    ...oneX,
+  };
+  expect(evaluate(mcpRow?.disabled, withFile)).toBe(false);
+  expect(evaluate(config.url, withFile)).toBe("https://two-x.example/mcp");
+  expect(evaluate(config.headers.Authorization, withFile)).toBe(`Bearer ${token}`);
+
+  const noFile = { LIBRARIAN_CONFIG: path.join(os.tmpdir(), "no-such-librarian.json"), ...oneX };
+  expect(evaluate(mcpRow?.disabled, noFile)).toBe(true);
+  expect(evaluate(config.headers.Authorization, noFile)).toBe("");
+}
+
 describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", () => {
   it("wires @aeven/mcp-client + aeven harness with injectPrimer:true in cordis.avn.patch.yml", () => {
     const raw = fs.readFileSync(path.join(PACKAGE_ROOT, "cordis.avn.patch.yml"), "utf8");
@@ -141,7 +171,7 @@ describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", ()
     const pluginRow = rows.find((r) => r.id === "the-librarian");
 
     expect(mcpRow?.name).toBe("@aeven/mcp-client");
-    expect(mcpRow?.disabled).toEqual({ __js: "!process.env.LIBRARIAN_MCP_URL" });
+    expectMcpRowReadsClientJson(mcpRow);
     const mcpCfg = mcpRow?.config as Record<string, unknown>;
     expect(mcpCfg?.serverName).toBe("librarian");
     expect(mcpCfg?.transport).toBe("streamable-http");
@@ -164,7 +194,7 @@ describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", ()
     const pluginRow = rows.find((r) => r.id === "the-librarian");
 
     expect(mcpRow?.name).toBe("@deepseek-ai/dsh-mcp-client");
-    expect(mcpRow?.disabled).toEqual({ __js: "!process.env.LIBRARIAN_MCP_URL" });
+    expectMcpRowReadsClientJson(mcpRow);
     const mcpCfg = mcpRow?.config as Record<string, unknown>;
     expect(mcpCfg?.serverName).toBe("librarian");
     expect(mcpCfg?.transport).toBe("streamable-http");

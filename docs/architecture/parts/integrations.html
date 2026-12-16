@@ -69,7 +69,14 @@
       <h2>The shared library decides what leaves the machine</h2>
       <ul>
         <li>
-          Skips: <code>LIBRARIAN_AUTO_SAVE=false</code>, and projects matched by
+          Settings: the server, token, machine label and switches come from one file per machine,
+          <code>~/.config/the-librarian/client.json</code> (<code>loadSettings</code>), never from
+          environment variables, which Librarian 1.x sets for its own server. State goes to
+          <code>~/.local/state/the-librarian/&lt;harness&gt;</code>, never 1.x's
+          <code>~/.librarian</code>.
+        </li>
+        <li>
+          Skips: <code>autoSave: false</code> in that file, and projects matched by
           <code>.librarianignore</code>.
         </li>
         <li>
@@ -138,7 +145,7 @@
       <div id="why-body"></div>
     </dialog>
 
-    <footer data-commit="7e51fc52">
+    <footer data-commit="d8bf6a02">
       Describes commit 7e51fc52 · 2026-12-15. Not yet checked by someone who knows this system.
     </footer>
     <script src="../site.js"></script>

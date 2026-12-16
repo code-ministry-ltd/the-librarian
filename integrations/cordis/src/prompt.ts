@@ -8,7 +8,7 @@
 import {
   applyLocalPolicy,
   DEFAULT_PRIMER_FALLBACK,
-  defaultDataDir,
+  defaultStateDir,
   type EffectivePolicy,
   privateModeBanner,
   readServerPolicy,
@@ -27,17 +27,21 @@ export interface PromptState {
   readonly text: string;
 }
 
-/** Where Cordis caches the last known shelf policy (`~/.librarian/cordis-plugin-data`). */
+/** Where Cordis caches the last known shelf policy (`~/.local/state/the-librarian/cordis`). */
 export function cordisDataDir(env: Record<string, string | undefined> = process.env): string {
-  return defaultDataDir(env, "cordis");
+  return defaultStateDir(env, "cordis");
 }
 
-function policyEnv(runtime: RuntimeConfig): Record<string, string | undefined> {
+function policySettings(runtime: RuntimeConfig): {
+  mcpUrl: string;
+  token: string;
+  allowPrivateMode: boolean;
+} {
   return {
-    LIBRARIAN_MCP_URL: runtime.origin ? `${runtime.origin}/mcp` : undefined,
-    LIBRARIAN_AGENT_TOKEN: runtime.token || undefined,
-    // `runtime.allowPrivateMode` already folds in config and LIBRARIAN_ALLOW_PRIVATE_MODE.
-    LIBRARIAN_ALLOW_PRIVATE_MODE: runtime.allowPrivateMode ? undefined : "false",
+    mcpUrl: runtime.origin ? `${runtime.origin}/mcp` : "",
+    token: runtime.token ?? "",
+    // `runtime.allowPrivateMode` already folds in the plugin config and client.json.
+    allowPrivateMode: runtime.allowPrivateMode,
   };
 }
 
@@ -46,7 +50,7 @@ function policyEnv(runtime: RuntimeConfig): Record<string, string | undefined> {
  * already refused at startup (before the session-start refresh resolves) and when offline.
  */
 export function cachedPolicy(runtime: RuntimeConfig, dataDir: string): EffectivePolicy {
-  return applyLocalPolicy(policyEnv(runtime), readServerPolicy(dataDir));
+  return applyLocalPolicy(policySettings(runtime), readServerPolicy(dataDir));
 }
 
 function buildAwarenessBanner(runtime: RuntimeConfig, health: HealthzStatus): string {
@@ -55,7 +59,7 @@ function buildAwarenessBanner(runtime: RuntimeConfig, health: HealthzStatus): st
   }
   const parts = ["The Librarian is connected (read-only MCP tools under `mcp__librarian__*`)."];
   if (!runtime.autoSave) {
-    parts.push("Automatic capture is off on this machine (`LIBRARIAN_AUTO_SAVE=false`).");
+    parts.push("Automatic capture is off on this machine (`autoSave: false`).");
   } else if (!health.captureEnabled) {
     parts.push("Automatic capture is disabled on the server.");
   }
@@ -80,7 +84,7 @@ export async function buildPromptState(
   const [health, policy] = await Promise.all([
     probeHealthz(runtime.origin, runtime.timeoutMs, fetchImpl),
     // The authenticated shelf policy is per account (an org member gets their org's policy).
-    refreshShelfPolicy(policyEnv(runtime), dataDir, fetchImpl),
+    refreshShelfPolicy(policySettings(runtime), dataDir, fetchImpl),
   ]);
   const sections: string[] = [buildAwarenessBanner(runtime, health), privateModeBanner(policy)];
 

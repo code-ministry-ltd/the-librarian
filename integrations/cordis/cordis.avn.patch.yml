@@ -2,21 +2,24 @@
 #
 # Mounts Aeven's built-in Streamable HTTP MCP client for The Librarian's 4
 # read-only search tools (`list_sessions`, `search_sessions`, `read_session`,
-# `query_sessions` — disabled automatically when LIBRARIAN_MCP_URL is unset,
+# `query_sessions` — disabled automatically when The Librarian's client.json is missing,
 # and fail-soft on startup outages), plus the shared Cordis plugin for v2
 # awareness/primer injection (zero journal), `/continue` + `/toggle-private`
 # commands, and client-redacted transcript + token usage capture.
+# The server URL and token come from The Librarian's settings file (written by
+# `librarian install`; LIBRARIAN_CONFIG names another), never from LIBRARIAN_MCP_URL /
+# LIBRARIAN_AGENT_TOKEN, which Librarian 1.x exports for its own server.
 - insert:
     - id: mcp-librarian
       name: "@aeven/mcp-client"
-      disabled: !!js "!process.env.LIBRARIAN_MCP_URL"
+      disabled: !!js "!(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); } catch { return {}; } })().mcpUrl"
       config:
         serverName: librarian
         title: The Librarian
         transport: streamable-http
-        url: !!js "process.env.LIBRARIAN_MCP_URL"
+        url: !!js "(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); } catch { return {}; } })().mcpUrl"
         headers:
-          Authorization: !!js "process.env.LIBRARIAN_AGENT_TOKEN ? `Bearer ${process.env.LIBRARIAN_AGENT_TOKEN}` : ''"
+          Authorization: !!js "(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); } catch { return {}; } })().token ? `Bearer ${(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); return JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); } catch { return {}; } })().token}` : ''"
           X-Librarian-Harness: aeven
         awaitStartup: false
         failOnStartupError: false

@@ -9,10 +9,9 @@ Pi connects to The Librarian 2.0 via `@the-librarian/pi-extension`, which expose
 
 ```sh
 npx @the-librarian/cli@next install --harnesses pi
-source ~/.config/the-librarian/env.sh
 ```
 
-The installer registers `npm:@the-librarian/pi-extension@next` (the 2.0 beta) in `~/.pi/agent/settings.json`, replacing any earlier Librarian entry, and writes `LIBRARIAN_MCP_URL`, `LIBRARIAN_AGENT_TOKEN`, and `LIBRARIAN_MACHINE` into `~/.config/the-librarian/env.sh` (`0600`).
+The installer registers `npm:@the-librarian/pi-extension@next` (the 2.0 beta) in `~/.pi/agent/settings.json`, replacing any earlier Librarian entry. The extension reads the server and token from the [settings file](/reference/settings/), so there is nothing to add to your shell profile.
 
 ## Backfill existing Pi sessions
 
