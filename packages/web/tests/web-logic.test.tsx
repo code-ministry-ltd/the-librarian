@@ -129,6 +129,7 @@ describe("@the-librarian/web pure formatters, theme state machine & SVG charts (
       <LoginGate api={dummyApi} theme="light" onAuthenticated={() => {}} />,
     );
     expect(loginHtml).toContain("Enter Reading Room");
-    expect(loginHtml).toContain("config.json");
+    expect(loginHtml).toContain("admin-token");
+    expect(loginHtml).not.toContain("config.json");
   });
 });

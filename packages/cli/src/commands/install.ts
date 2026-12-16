@@ -1,5 +1,6 @@
 // `librarian install`: 30-second setup for:
-//   1. Local native Node background service (auto-wired local auth) + Tailscale pairing
+//   1. Local native background service: asks who will connect (Tailscale recommended), gives this
+//      machine's harnesses a device token, and prints the URLs, admin token and a pairing command
 //   2. Remote self-hosted Librarian pairing (`--remote <url> --pair-code <code>` or `--token <t>`)
 //   3. The Librarian Cloud browser device-login (`--cloud` -> the-librarian.codeministry.net)
 // Auto-detects and wires all 8 supported agent harnesses cleanly.
@@ -27,12 +28,22 @@ import {
   wireHarness,
   type HarnessWireOutcome,
 } from "../harnesses.js";
+import {
+  accessFor,
+  accessForHost,
+  accessForSavedHost,
+  askAccess,
+  terminalAsk,
+  urlHost,
+  type AccessChoice,
+  type AccessKind,
+  type AskFn,
+} from "../access.js";
 import { checkNodeVersion } from "../node-version.js";
 import {
   defaultCommandRunner,
   detectTailscale,
   installNativeService,
-  validateBindHost,
   type CommandRunner,
 } from "../service.js";
 import {
@@ -52,6 +63,8 @@ export interface InstallOptions {
   readonly cloudUrl?: string | undefined;
   readonly dataDir?: string | undefined;
   readonly host?: string | undefined;
+  /** Who can reach a local server (`--access`); asked interactively when neither this nor host is set. */
+  readonly access?: Exclude<AccessKind, "custom"> | undefined;
   readonly port?: number | undefined;
   readonly machine?: string | undefined;
   readonly harnessesRaw?: string | undefined;
@@ -64,6 +77,9 @@ export interface InstallOptions {
   readonly sleepMs?: ((ms: number) => Promise<void>) | undefined;
   readonly writeOut?: (line: string) => void;
   readonly writeErr?: (line: string) => void;
+  /** Whether a person is at a terminal (prompts, admin token shown). Default: stdin and stdout are TTYs. */
+  readonly interactive?: boolean | undefined;
+  readonly ask?: AskFn | undefined;
 }
 
 export interface InstallResult {
@@ -118,24 +134,49 @@ async function exchangePairingCode(
   }
 }
 
+interface LivePairingCode {
+  readonly code: string;
+  readonly expiresAt: string | null;
+}
+
+/** Ask the running server for a pairing code, retrying briefly while the service starts. */
 async function requestLivePairingCode(
   localOrigin: string,
   adminToken: string,
   fetchImpl: typeof fetch,
-): Promise<string | null> {
-  try {
-    const res = await fetchImpl(`${localOrigin}/api/pairing/code`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${adminToken}` },
-      redirect: "error",
-      signal: AbortSignal.timeout(3_000),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    return typeof body.code === "string" && body.code ? body.code : null;
-  } catch {
-    return null;
+  sleepMs: (ms: number) => Promise<void>,
+  attempts = 10,
+): Promise<LivePairingCode | null> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetchImpl(`${localOrigin}/api/pairing/code`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${adminToken}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(3_000),
+      });
+      if (res.ok) {
+        const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        if (typeof body.code === "string" && body.code) {
+          return {
+            code: body.code,
+            expiresAt: typeof body.expires_at === "string" ? body.expires_at : null,
+          };
+        }
+      }
+      if (res.status === 401 || res.status === 403) return null;
+    } catch {
+      // Not listening yet: the service is still starting.
+    }
+    if (i < attempts - 1) await sleepMs(500);
   }
+  return null;
+}
+
+function minutesUntil(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso) - Date.now();
+  return Number.isFinite(ms) && ms > 0 ? Math.max(1, Math.round(ms / 60_000)) : null;
 }
 
 async function runCloudDeviceLogin(opts: {
@@ -264,14 +305,6 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   const previous = readClientConfig(env);
   const machine = resolveMachine(opts.machine ?? previous?.machine);
 
-  let host: string;
-  try {
-    host = validateBindHost(opts.host ?? DEFAULT_LOCAL_HOST);
-  } catch (e) {
-    err((e as Error).message);
-    return { exitCode: 1, config: null, wired: [] };
-  }
-
   const port = opts.port ?? DEFAULT_LOCAL_PORT;
   const dataDir = path.resolve(opts.dataDir ?? defaultDataDir(env));
   const dry = Boolean(opts.dryRun);
@@ -281,6 +314,11 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   let mcpUrl: string;
   let token = opts.token?.trim() ?? "";
   let pairingCode: string | undefined;
+  const interactive = opts.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  let host = DEFAULT_LOCAL_HOST;
+  let access: AccessChoice | null = null;
+  let adminToken: string | null = null;
+  let pairing: LivePairingCode | null = null;
 
   if (mode === "local") {
     const nodeCheck = checkNodeVersion();
@@ -288,14 +326,39 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       err(nodeCheck.message);
       return { exitCode: 1, config: null, wired: [] };
     }
-    const localConnectHost = host === "0.0.0.0" ? "127.0.0.1" : host;
-    const localOrigin = `http://${localConnectHost}:${port}`;
+    const ts = detectTailscale(runCmd);
+    try {
+      if (opts.host !== undefined) access = accessForHost(opts.host, ts);
+      else if (opts.access) access = accessFor(opts.access, ts);
+      else if (interactive) access = await askAccess(opts.ask ?? terminalAsk(), out, ts);
+      else if (previous?.mode === "local" && previous.bindHost) {
+        access = accessForSavedHost(previous.bindHost, ts);
+      } else access = accessFor("local", ts);
+    } catch (e) {
+      err((e as Error).message);
+      return { exitCode: 1, config: null, wired: [] };
+    }
+    if (!access) {
+      err("Install cancelled; nothing was changed.");
+      return { exitCode: 1, config: null, wired: [] };
+    }
+    host = access.bindHost;
+    const connectHost = host === "0.0.0.0" ? "127.0.0.1" : host === "::" ? "::1" : host;
+    const localOrigin = `http://${urlHost(connectHost)}:${port}`;
     mcpUrl = `${localOrigin}/mcp`;
     if (!dry) {
       const store = openConfigStore(dataDir, {
         ...(token ? { initialAdminToken: token } : {}),
       });
-      token = store.getConfig().adminToken;
+      adminToken = store.getConfig().adminToken;
+      // This machine's harnesses get a device token, like any other machine: a leaked client.json
+      // can capture and search, but never administer the server. Reinstalls keep the same one.
+      const saved = previous?.mode === "local" ? previous.token : "";
+      const verdict = saved ? store.verifyToken(saved) : { valid: false as const };
+      token =
+        verdict.valid && verdict.kind === "device"
+          ? saved
+          : store.createDevice(`${machine} (server)`).token;
       if (!opts.noService) {
         const cliBinPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin.js");
         const svc = installNativeService(
@@ -303,34 +366,9 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
           { platform: opts.platform, env, run: runCmd, dryRun: false },
         );
         out(svc.note);
-      }
-      const ts = detectTailscale(runCmd);
-      if (ts.available) {
-        const tsHost = ts.dnsName ?? ts.ipv4;
-        if (host === "127.0.0.1" || host === "localhost") {
-          out("");
-          out(`Tailscale detected (${tsHost}), but the server is bound to loopback (${host}).`);
-          out(
-            `To pair remote machines over Tailscale, re-run with \`--host ${ts.ipv4 ?? "0.0.0.0"}\` (or expose port ${port} via \`tailscale serve\`), then generate a pairing code in Settings -> Connect.`,
-          );
-        } else {
-          // Request a live pairing code from the running daemon so it stays in the daemon's RAM.
-          const liveCode = await requestLivePairingCode(localOrigin, token, fetchImpl);
-          out("");
-          if (liveCode) {
-            pairingCode = liveCode;
-            out(`Tailscale detected (${tsHost}). Pair another machine with:`);
-            out(
-              `  npx ${CLI_PACKAGE} install --remote http://${tsHost}:${port} --pair-code ${liveCode}`,
-            );
-          } else {
-            out(
-              `Tailscale detected (${tsHost}). Once the server is running, generate a pairing code in Settings -> Connect and run:`,
-            );
-            out(
-              `  npx ${CLI_PACKAGE} install --remote http://${tsHost}:${port} --pair-code <CODE>`,
-            );
-          }
+        if (access.kind !== "local") {
+          pairing = await requestLivePairingCode(localOrigin, adminToken, fetchImpl, sleepMs);
+          pairingCode = pairing?.code;
         }
       }
     } else {
@@ -424,7 +462,18 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     out(`Saved settings (0600): ${cfgFile}`);
     for (const line of carried.fromShell) out(`Kept your shell's opt-out in that file: ${line}`);
     out("Every 2.x harness plugin reads this file; there is nothing to add to your shell profile.");
-    out(`Dashboard: ${deriveServerOrigin(mcpUrl) ?? mcpUrl}`);
+    printSummary({
+      out,
+      mode,
+      mcpUrl,
+      port,
+      access,
+      adminToken,
+      interactive,
+      pairing,
+      noService: Boolean(opts.noService),
+    });
+    out("");
     out("Tip: run `librarian import` to backfill historical transcripts and token analytics.");
   }
 
@@ -434,4 +483,67 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     wired,
     ...(pairingCode ? { pairingCode } : {}),
   };
+}
+
+/** The addresses, admin token and next steps, said plainly at the end of an install. */
+function printSummary(o: {
+  out: (line: string) => void;
+  mode: InstallMode;
+  mcpUrl: string;
+  port: number;
+  access: AccessChoice | null;
+  adminToken: string | null;
+  interactive: boolean;
+  pairing: LivePairingCode | null;
+  noService: boolean;
+}): void {
+  const { out } = o;
+  const origin =
+    o.mode === "local" && o.access
+      ? `http://${urlHost(o.access.publicHost)}:${o.port}`
+      : (deriveServerOrigin(o.mcpUrl) ?? o.mcpUrl);
+  out("");
+  out(o.mode === "local" ? "Your Librarian server:" : "Connected to:");
+  out(`  Dashboard:       ${origin}`);
+  out(`  MCP server URL:  ${origin}/mcp`);
+
+  if (o.mode === "cloud") return;
+  if (o.mode === "remote") {
+    out("");
+    out(
+      `Sign in to the dashboard with the server's admin token (run \`npx ${CLI_PACKAGE} admin-token\` on the server to see it).`,
+    );
+    return;
+  }
+
+  out("");
+  if (o.adminToken && o.interactive) {
+    out(`  Admin token:     ${o.adminToken}`);
+    out("  Save it in your password manager: you sign in to the dashboard with it.");
+  } else if (o.adminToken) {
+    out("  Admin token:     not shown, because this isn't an interactive terminal.");
+  }
+  if (o.adminToken) {
+    out(`  See it again on this machine with: npx ${CLI_PACKAGE} admin-token`);
+  }
+
+  out("");
+  if (o.access?.kind === "local") {
+    out("Only this machine can connect. To use it from other machines, run install again.");
+    return;
+  }
+  const remoteCmd = `npx ${CLI_PACKAGE} install --remote ${origin}`;
+  if (o.pairing) {
+    const mins = minutesUntil(o.pairing.expiresAt);
+    out(`Connect another machine (this code works once${mins ? `, for ${mins} minutes` : ""}):`);
+    out(`  ${remoteCmd} --pair-code ${o.pairing.code}`);
+    out("Make more codes in the dashboard: Settings & Connect.");
+  } else {
+    out(
+      o.noService
+        ? "Connect another machine: start the server, make a pairing code in the dashboard (Settings & Connect), then run:"
+        : "Connect another machine: make a pairing code in the dashboard (Settings & Connect), then run:",
+    );
+    out(`  ${remoteCmd} --pair-code <CODE>`);
+  }
 }

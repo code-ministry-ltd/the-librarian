@@ -14,6 +14,7 @@ Usage:
 Commands:
   install               Set up a local server, pair a remote self-hosted server, or connect Cloud, and wire detected harnesses
   update                Refresh the local background service and re-wire configured harnesses
+  admin-token           Show this server's admin token (you sign in to the dashboard with it)
   server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor
   import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine
   status                Show connected server, daemon state, and wired harnesses
@@ -29,7 +30,9 @@ Install options:
   --harnesses <list>    Comma-separated harnesses to wire (default: auto-detect all installed)
                         Values: claude,codex,opencode,pi,hermes,antigravity,aeven,deepseek-harness
   --data-dir <path>     Self-hosted server data directory (default ~/.local/share/the-librarian)
-  --host <host>         Bind host for local server (default 127.0.0.1)
+  --access <who>        Who can reach a local server: tailscale (recommended), local or network.
+                        Asked interactively when neither --access nor --host is given
+  --host <address>      Listen on this exact address instead (another VPN, a specific interface; default 127.0.0.1)
   --port <port>         Bind port for local server (default 8787)
   --machine <label>     Override machine label (default: hostname)
   --no-service          Skip systemd/launchd service installation (write config & wire harnesses only)

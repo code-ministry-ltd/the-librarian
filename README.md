@@ -23,13 +23,13 @@
 
 ## Install
 
-You need Node.js 22.16 or newer (any current LTS: 22, 24 or 26). One command starts a local server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
+You need Node.js 22.16 or newer (any current LTS: 22, 24 or 26). On the machine that will hold your sessions, one command asks who will connect (your other machines over Tailscale is recommended), starts the server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
 
 ```sh
 npx @the-librarian/cli@next install
 ```
 
-The dashboard is at `http://127.0.0.1:8787`. Then backfill the conversations already on disk:
+It ends by printing the dashboard and MCP server URLs, your admin token (you sign in to the dashboard with it) and a command for connecting another machine. [Install & Connect](apps/docs/src/content/docs/start-here/install.md) walks through it. Then backfill the conversations already on disk:
 
 ```sh
 npx @the-librarian/cli@next import
@@ -38,7 +38,7 @@ npx @the-librarian/cli@next import
 Other ways to connect:
 
 ```sh
-# Another machine, to a server on your tailnet (pairing code from the dashboard's Settings & Connect)
+# Another machine: the command the server install printed (more codes in the dashboard's Settings & Connect)
 npx @the-librarian/cli@next install --remote http://<host>:8787 --pair-code XXXX-XXXX
 
 # The Librarian Cloud (browser device login)

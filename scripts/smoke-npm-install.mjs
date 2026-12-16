@@ -112,14 +112,29 @@ async function main() {
     throw new Error(`librarian --version printed ${version}, expected ${expected}`);
   }
 
-  run(bin, ["install", "--no-service", "--harnesses", "claude", "--port", PORT], {
-    cwd: app,
-    env,
-  });
+  const installOut = run(
+    bin,
+    ["install", "--no-service", "--harnesses", "claude", "--port", PORT],
+    {
+      cwd: app,
+      env,
+    },
+  );
+  if (!installOut.includes(`MCP server URL:  http://127.0.0.1:${PORT}/mcp`)) {
+    throw new Error(`librarian install did not print the MCP server URL:\n${installOut}`);
+  }
   const { token } = JSON.parse(
     fs.readFileSync(path.join(home, ".config", "the-librarian", "client.json"), "utf8"),
   );
   if (!token) throw new Error("librarian install wrote no agent token");
+  // This machine's harnesses get a device token; the admin token is shown on request only.
+  const adminToken = run(bin, ["admin-token"], { cwd: app, env }).trim();
+  if (!adminToken || adminToken === token) {
+    throw new Error("librarian admin-token printed nothing, or the harnesses got the admin token");
+  }
+  if (installOut.includes(adminToken)) {
+    throw new Error("librarian install printed the admin token without a terminal");
+  }
   if (fs.existsSync(path.join(work, "one-x-data"))) {
     throw new Error("librarian install used 1.x's LIBRARIAN_DATA_DIR");
   }
