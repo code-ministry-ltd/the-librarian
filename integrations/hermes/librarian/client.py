@@ -20,6 +20,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Literal, Protocol
 
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -153,6 +154,49 @@ class LibrarianClient:
             "Accept": "application/json",
             "Authorization": f"Bearer {self._token}",
         }
+        turns = payload.get("turns")
+        usage = payload.get("usage")
+        if (
+            len(body) > 1900000
+            or (
+                isinstance(turns, list)
+                and (
+                    len(turns) > 500
+                    or any(
+                        isinstance(t, dict) and len(str(t.get("text", ""))) > 256000 for t in turns
+                    )
+                )
+            )
+            or (isinstance(usage, list) and len(usage) > 500)
+        ):
+            # json.dumps defaults to ASCII. Every slice fits the UTF-16 wire bound.
+            total = (len(body) + 249999) // 250000
+            if total > 128:
+                return {"ok": False, "accepted": False, "status": 413}
+            upload = str(uuid.uuid4())
+            for index in range(total):
+                part = {
+                    "upload": upload,
+                    "index": index,
+                    "total": total,
+                    "session": payload.get("conv_id"),
+                    "chunk": body[index * 250000 : (index + 1) * 250000].decode("ascii"),
+                }
+                status, raw = self._send(
+                    "transcript", "POST", self.transcript_url(), json.dumps(part).encode(), headers
+                )
+                final = index + 1 == total
+                try:
+                    response = json.loads(raw)
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    response = None
+                if not (
+                    200 <= status < 300
+                    and isinstance(response, dict)
+                    and ("sessionId" in response if final else response.get("pending") is True)
+                ):
+                    return {"ok": False, "accepted": False, "status": status}
+            return {"ok": True, "accepted": True, "status": status}
         status, raw = self._send("transcript", "POST", self.transcript_url(), body, headers)
         ok = 200 <= status < 300
         ack: dict[str, object] = {"ok": ok, "status": status, "accepted": ok}

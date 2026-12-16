@@ -181,3 +181,20 @@ def test_post_transcript_returns_clean_ack_on_2xx_and_non_2xx() -> None:
 
     err_ack = client.post_transcript({"conv_id": "s1", "harness": "hermes", "seq": 2, "turns": []})
     assert err_ack == {"ok": False, "status": 503, "accepted": False}
+
+
+def test_large_reply_requires_final_commit_ack() -> None:
+    parts = []
+
+    def transport(*args: object) -> tuple[int, bytes]:
+        part = json.loads(bytes(args[2]))
+        parts.append(part["chunk"])
+        if part["index"] + 1 < part["total"]:
+            return 200, b'{"pending":true}'
+        return 200, b'{"sessionId":"s"}'
+
+    client = LibrarianClient(ENDPOINT, TOKEN, transport=transport)
+    payload = {"conv_id": "s", "turns": [{"text": "x" * 260000}]}
+    assert client.post_transcript(payload)["ok"]
+    assert len(parts) == 2
+    assert json.loads("".join(parts)) == payload

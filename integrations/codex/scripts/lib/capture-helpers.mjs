@@ -854,7 +854,7 @@ export async function postDelta(url, payload, token, fetchImpl = globalThis.fetc
     const chunk = json.slice(index * 250000, (index + 1) * 250000);
     const ack = await postBody(
       url,
-      JSON.stringify({ upload, index, total, chunk }),
+      JSON.stringify({ upload, index, total, chunk, session: payload.conv_id ?? null }),
       token,
       fetchImpl,
     );

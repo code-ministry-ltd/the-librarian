@@ -354,6 +354,10 @@ function upsertSessionAndTurns(
     [params.sessionId],
   ).rows[0];
 
+  // Neither anonymous nor authenticated callers may claim sessions from the other.
+  if (existing && (existing.member_id === null) !== (params.memberId === null)) {
+    throw new IngestValidationError("SESSION_MEMBER_MISMATCH", "Session owner mismatch.");
+  }
   if (!existing && !params.allowCreate) {
     // Bare `ended: true` pings for private/non-existent sessions must never create phantom rows.
     return { sessionTouched: false, turnsInserted: 0, turnsDeduplicated: 0 };
@@ -675,6 +679,13 @@ export function ingestTranscriptDelta(
   let usageDeduplicated = 0;
 
   db.transaction(() => {
+    const revision =
+      sessionId && (options.snapshot || options.expectedRevision !== undefined)
+        ? sessionRevision(db, sessionId)
+        : null;
+    if (options.expectedRevision !== undefined && options.expectedRevision !== revision) {
+      throw new IngestValidationError("STALE_SNAPSHOT", "Session changed during transfer.");
+    }
     if (options.snapshot) {
       if (
         !sessionId ||
@@ -690,10 +701,7 @@ export function ingestTranscriptDelta(
           "Expected a complete ordered public session.",
         );
       }
-      const revision = sessionRevision(db, sessionId);
-      if (options.expectedRevision !== undefined && options.expectedRevision !== revision) {
-        throw new IngestValidationError("STALE_SNAPSHOT", "Session changed during transfer.");
-      }
+
       const existing = db.exec<SessionRow>("SELECT * FROM sessions WHERE id=?", [sessionId])
         .rows[0];
       if (existing) {
@@ -716,8 +724,13 @@ export function ingestTranscriptDelta(
             "Retry after live capture has settled.",
           );
         }
+        // Receipt times are never evidence that a snapshot is newer. For comparison
+        // only, an omitted source timestamp can match the prior row's clock.
+        const undated =
+          preparedTurns.some((_, i) => !normalizeIsoTimestamp(delta.turns?.[i]?.ts, "")) ||
+          preparedUsage.some((_, i) => !normalizeIsoTimestamp(delta.usage?.[i]?.ts, ""));
         if (
-          matchesSnapshot(db, sessionId, preparedTurns, preparedUsage) &&
+          matchesSnapshot(db, sessionId, preparedTurns, preparedUsage, delta) &&
           existing.project === project &&
           existing.machine === machine
         ) {
@@ -726,6 +739,11 @@ export function ingestTranscriptDelta(
           usageDeduplicated = preparedUsage.length;
           return;
         }
+        if (undated)
+          throw new IngestValidationError(
+            "STALE_SNAPSHOT",
+            "Changed history lacks source timestamps.",
+          );
         deleteSessionInTransaction(db, sessionId);
       }
     }
@@ -894,6 +912,7 @@ function matchesSnapshot(
   id: string,
   turns: PreparedTurn[],
   usage: PreparedUsage[],
+  delta: TranscriptDeltaInput,
 ): boolean {
   const stored = db.exec(
     "SELECT seq,role,ts,text,tool_name,tool_ok FROM turns WHERE session_id=? ORDER BY seq",
@@ -906,6 +925,19 @@ function matchesSnapshot(
     [id],
   ).rows;
   const byId = new Map(prior.map((row) => [row.id, row]));
+  for (const [i, turn] of turns.entries()) {
+    const priorTs = stored[i]?.ts;
+    if (typeof priorTs === "string" && !normalizeIsoTimestamp(delta.turns?.[i]?.ts, ""))
+      turn.ts = priorTs;
+  }
+  for (const [i, item] of usage.entries()) {
+    const row = byId.get(item.id);
+    if (row && !normalizeIsoTimestamp(delta.usage?.[i]?.ts, "")) {
+      item.ts = row.ts;
+      item.day = row.day;
+      item.month = row.month;
+    }
+  }
   const newestStored = stored.reduce(
     (latest, row) => (typeof row.ts === "string" && row.ts > latest ? row.ts : latest),
     "",
