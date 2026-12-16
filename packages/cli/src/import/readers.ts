@@ -3,7 +3,7 @@
 // Aeven, and DeepSeek Harness.
 //
 // Invariants:
-// - Client-side secret redaction via `@the-librarian/core` `redactSecrets`.
+// - Client-side secret redaction via the live capture tracker.
 // - Client-side `.librarianignore` filtering.
 // - Client-side private-mode stripping: prose, tool breadcrumbs, project, and real
 //   session_id are dropped inside `[librarian:private=on]` spans; anonymous SHA-256
@@ -12,16 +12,13 @@
 //   historical imports never collide, while UUID IDs stay canonical for idempotent merge.
 // - Fail-soft: corrupt files or missing databases are recorded in `problems[]` and skipped.
 
-import crypto from "node:crypto";
+import { readRecords, formatToolBreadcrumb, createPrivateTracker } from "./capture-helpers.mjs";
+import { decodeCodexRecord, codexSessionId } from "./codex.mjs";
+
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
-import {
-  formatToolBreadcrumb,
-  redactSecrets,
-  type TranscriptTurnInput,
-  type UsageEventInput,
-} from "@the-librarian/core";
+import { type TranscriptTurnInput, type UsageEventInput } from "@the-librarian/core";
 import {
   ALL_HARNESSES,
   deriveProject,
@@ -49,6 +46,7 @@ interface RawImportEvent {
 }
 
 export interface ImportedConversation {
+  readonly authoritative?: boolean;
   readonly harness: HarnessId;
   readonly convId: string;
   readonly machine: string;
@@ -98,11 +96,6 @@ function namespaceConvId(harness: HarnessId, machine: string, rawId: string): st
   if (UUID_RE.test(cleaned)) return cleaned;
   const safeMachine = machine.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown";
   return `${harness}:${safeMachine}:${cleaned}`.slice(0, 180);
-}
-
-function anonUsageId(rawId: string): string {
-  const hex = crypto.createHash("sha256").update(rawId, "utf8").digest("hex").slice(0, 32);
-  return `priv:${hex}`;
 }
 
 function jsonLines(filePath: string): unknown[] {
@@ -182,56 +175,18 @@ function finishConversation(opts: {
   const convId = namespaceConvId(opts.harness, opts.machine, opts.rawConvId);
   const project = opts.projectOverride ?? deriveProject(opts.cwd) ?? undefined;
 
-  let priv = false;
-  let seq = 0;
+  const tracker = createPrivateTracker({ allowPrivateMode: opts.allowPrivateMode });
   let maxTs = "";
-  const publicTurns: TranscriptTurnInput[] = [];
-  const publicUsage: UsageEventInput[] = [];
-  const privateUsage: UsageEventInput[] = [];
-
   for (const ev of opts.events) {
     if (ev.kind === "turn" && ev.turn) {
-      const t = ev.turn;
-      if (t.ts && t.ts > maxTs) maxTs = t.ts;
-      if (t.truncated && opts.allowPrivateMode) {
-        priv = true;
-        continue;
-      }
-      const hasOn = t.text.includes(PRIVATE_ON);
-      const hasOff = t.text.includes(PRIVATE_OFF);
-      const isMarker = hasOn || hasOff;
-      if (opts.allowPrivateMode && isMarker) {
-        const onAt = hasOn ? t.text.lastIndexOf(PRIVATE_ON) : -1;
-        const offAt = hasOff ? t.text.lastIndexOf(PRIVATE_OFF) : -1;
-        priv = onAt > offAt;
-      }
-      if (opts.allowPrivateMode && (priv || isMarker)) continue;
-
-      const clean = redactSecrets(t.text).redacted.trim();
-      if (!clean) continue;
-      seq += 1;
-      publicTurns.push({
-        seq,
-        role: t.role,
-        text: clean,
-        ts: t.ts,
-        ...(t.tool_name ? { tool_name: t.tool_name } : {}),
-        ...(t.tool_ok !== undefined ? { tool_ok: t.tool_ok } : {}),
-      });
+      if (ev.turn.ts > maxTs) maxTs = ev.turn.ts;
+      tracker.observeTurn(ev.turn);
     } else if (ev.kind === "usage" && ev.usage) {
-      const u = ev.usage;
-      if (u.ts && u.ts > maxTs) maxTs = u.ts;
-      if (opts.allowPrivateMode && priv) {
-        privateUsage.push({
-          ...u,
-          id: anonUsageId(u.id),
-          is_private: true,
-        });
-      } else {
-        publicUsage.push(u);
-      }
+      if (ev.usage.ts && ev.usage.ts > maxTs) maxTs = ev.usage.ts;
+      tracker.observeUsage({ ...ev.usage, provider: ev.usage.provider ?? undefined });
     }
   }
+  const { publicTurns, publicUsage, privateUsage } = tracker.result();
 
   if (publicTurns.length === 0 && publicUsage.length === 0 && privateUsage.length === 0) {
     return null;
@@ -425,166 +380,64 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
 
   for (const file of listFiles(root, (n) => n.startsWith("rollout-") && n.endsWith(".jsonl"))) {
     try {
+      const before = fs.statSync(file);
       let convId: string | undefined;
       let cwd: string | undefined;
-      let model = "unknown";
-      let subagent = false;
-      let usageIdx = 0;
-      let lastTotalUsageKey = "";
-      const pendingCalls = new Map<string, { name: string; args: unknown }>();
+      let end = 0;
+      let complete = false;
+      let skip = false;
       const events: RawImportEvent[] = [];
-
-      for (const e of jsonLines(file)) {
-        if (!isRecord(e)) continue;
-        const ts = toIso(e.timestamp) ?? new Date().toISOString();
-        if (e.type === "compacted") {
-          events.push({
-            kind: "turn",
-            turn: { role: "compaction", text: "Context compacted.", ts },
-          });
-          continue;
-        }
-        if (!isRecord(e.payload)) continue;
-        const p = e.payload;
-
-        if (e.type === "session_meta") {
-          if (typeof p.id === "string") convId ??= p.id;
-          if (typeof p.cwd === "string") cwd ??= p.cwd;
-          if (typeof p.model === "string" && p.model.trim()) model = p.model.trim();
-          if (isRecord(p.source) && "subagent" in p.source) subagent = true;
-          continue;
-        }
-        if (e.type === "turn_context") {
-          if (typeof p.model === "string" && p.model.trim()) model = p.model.trim();
-          if (typeof p.cwd === "string" && !cwd) cwd = p.cwd;
-          continue;
-        }
-        if (e.type === "event_msg" && p.type === "context_compacted") {
-          events.push({
-            kind: "turn",
-            turn: { role: "compaction", text: "Context compacted.", ts },
-          });
-          continue;
-        }
-        if (e.type === "event_msg" && p.type === "user_message" && typeof p.message === "string") {
-          const text = p.message.trim();
-          if (text) events.push({ kind: "turn", turn: { role: "user", text, ts } });
-          continue;
-        }
-        if (
-          e.type === "event_msg" &&
-          (p.type === "mcp_tool_call_end" || p.type === "patch_apply_end")
-        ) {
-          const toolName =
-            typeof p.tool_name === "string"
-              ? p.tool_name
-              : p.type === "patch_apply_end"
-                ? "apply_patch"
-                : "mcp_tool";
-          const isErr = p.success === false || Boolean(p.error);
-          const outText =
-            typeof p.error === "string"
-              ? p.error
-              : typeof p.stderr === "string" && p.stderr
-                ? p.stderr
-                : extractResultText(p.result ?? p.output);
-          const bc = formatToolBreadcrumb({
-            toolName,
-            args: p.arguments ?? p.changes,
-            ok: !isErr,
-            ...(isErr ? { error: outText } : { output: outText }),
-          });
-          events.push({
-            kind: "turn",
-            turn: {
-              role: "tool",
-              text: bc.text,
-              ts,
-              tool_name: bc.toolName,
-              tool_ok: bc.toolOk,
-            },
-          });
-          continue;
-        }
-        if (e.type === "event_msg" && p.type === "token_count" && isRecord(p.info)) {
-          const tot = isRecord(p.info.total_token_usage) ? p.info.total_token_usage : null;
-          if (tot) {
-            const totalKey = `${nonNegInt(tot.input_tokens)}:${nonNegInt(tot.cached_input_tokens)}:${nonNegInt(tot.output_tokens)}:${nonNegInt(tot.reasoning_output_tokens)}`;
-            if (totalKey === lastTotalUsageKey) continue;
-            lastTotalUsageKey = totalKey;
+      const state = {};
+      for (const row of readRecords(file)) {
+        const e = row.entry;
+        if (!isRecord(e) || typeof e.type !== "string") throw new Error("Invalid Codex record");
+        end = row.end;
+        const p = isRecord(e.payload) ? e.payload : {};
+        if (e.type === "session_meta" || e.type === "turn_context") {
+          if (e.type === "session_meta") {
+            if (isRecord(p.source) && "subagent" in p.source) {
+              skip = true;
+              break;
+            }
+            if (typeof p.id === "string") convId ??= p.id.trim();
           }
-          const last = isRecord(p.info.last_token_usage) ? p.info.last_token_usage : null;
-          if (last) {
-            const totalIn = nonNegInt(last.input_tokens);
-            const cached = nonNegInt(last.cached_input_tokens);
-            const inputUncached = Math.max(0, totalIn - cached);
-            const output = nonNegInt(last.output_tokens);
-            const reasoning = nonNegInt(last.reasoning_output_tokens);
-            if (inputUncached + cached + output + reasoning > 0) {
-              usageIdx += 1;
-              events.push({
-                kind: "usage",
-                usage: {
-                  id: `${convId ?? path.basename(file)}:tc-${usageIdx}`,
-                  model,
-                  provider: "openai",
-                  ts,
-                  input_uncached: inputUncached,
-                  cache_read: cached,
-                  cache_write: 0,
-                  output,
-                  reasoning,
-                },
-              });
+          if (typeof p.cwd === "string") {
+            cwd ??= p.cwd;
+            if (isProjectIgnored(p.cwd, env)) {
+              skippedIgnored++;
+              skip = true;
+              break;
             }
           }
-          continue;
         }
-        if (e.type === "response_item") {
-          if (p.type === "message" && p.role === "assistant") {
-            const text = textBlocks(p.content, "output_text");
-            if (text) events.push({ kind: "turn", turn: { role: "assistant", text, ts } });
-          } else if (
-            (p.type === "function_call" || p.type === "custom_tool_call") &&
-            typeof p.call_id === "string"
-          ) {
-            pendingCalls.set(p.call_id, {
-              name: typeof p.name === "string" ? p.name : "tool",
-              args: p.arguments ?? p.input,
-            });
-          } else if (
-            (p.type === "function_call_output" || p.type === "custom_tool_call_output") &&
-            typeof p.call_id === "string"
-          ) {
-            const call = pendingCalls.get(p.call_id);
-            pendingCalls.delete(p.call_id);
-            const outText = typeof p.output === "string" ? p.output : extractResultText(p.output);
-            const isErr = /\b(?:exit code [1-9]|error:|traceback|failed)\b/i.test(outText);
-            const bc = formatToolBreadcrumb({
-              toolName: call?.name ?? "tool",
-              args: call?.args,
-              ok: !isErr,
-              ...(isErr ? { error: outText } : { output: outText }),
-            });
+        if (!convId) throw new Error("Missing Codex identity");
+        if (e.type === "event_msg" && (p.type === "task_complete" || p.type === "turn_aborted"))
+          complete = true;
+        else if (
+          (e.type === "event_msg" && p.type === "task_started") ||
+          e.type === "turn_context" ||
+          e.type === "response_item"
+        )
+          complete = false;
+        for (const ev of decodeCodexRecord(e, end, codexSessionId(convId, machine), state)) {
+          if (ev.kind === "turn") {
+            complete = false;
             events.push({
               kind: "turn",
-              turn: {
-                role: "tool",
-                text: bc.text,
-                ts,
-                tool_name: bc.toolName,
-                tool_ok: bc.toolOk,
-              },
+              turn: { ...ev.turn, ts: toIso(ev.turn.ts) ?? before.mtime.toISOString() },
             });
-          }
+          } else events.push(ev);
         }
       }
-
-      if (subagent || !convId) continue;
-      if (isProjectIgnored(cwd, env)) {
-        skippedIgnored += 1;
-        continue;
-      }
+      if (skip || !convId) continue;
+      const after = fs.statSync(file);
+      if (
+        before.size !== end ||
+        before.mtimeMs !== after.mtimeMs ||
+        after.size !== end ||
+        before.ino !== after.ino
+      )
+        throw new Error("Incomplete Codex snapshot");
       const conv = finishConversation({
         harness: "codex",
         rawConvId: convId,
@@ -594,12 +447,11 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
         allowPrivateMode: allowPrivate,
         sinceIso: opts.since,
       });
-      if (conv) conversations.push(conv);
-    } catch (err) {
-      problems.push(`${file}: ${(err as Error).message}`);
+      if (conv) conversations.push({ ...conv, authoritative: complete });
+    } catch {
+      problems.push("Codex rollout incomplete, malformed or unreadable");
     }
   }
-
   return { harness: "codex", conversations, skippedIgnored, problems, source: root };
 }
 

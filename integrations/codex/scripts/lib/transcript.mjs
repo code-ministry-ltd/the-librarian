@@ -10,9 +10,12 @@
 //     with `model` tracked from `turn_context` / `session_meta`.
 
 import { createHash } from "node:crypto";
-import { formatToolBreadcrumb, sanitizeArgs } from "./capture-helpers.mjs";
+import { formatToolBreadcrumb } from "./capture-helpers.mjs";
 
-const LF = 0x0a;
+export function codexSessionId(raw, machine = "unknown") {
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return raw;
+  return `codex:${machine.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown"}:${raw}`.slice(0, 180);
+}
 
 export function deriveConvId(hook) {
   const sid = hook && typeof hook.session_id === "string" ? hook.session_id.trim() : "";
@@ -29,27 +32,6 @@ export function deriveConvId(hook) {
   return null;
 }
 
-export function completeLineBytes(buf) {
-  if (!buf || buf.length === 0) return 0;
-  const lastLf = buf.lastIndexOf(LF);
-  return lastLf === -1 ? 0 : lastLf + 1;
-}
-
-export function parseCompleteEntries(chunk) {
-  const entries = [];
-  let invalidLines = 0;
-  for (const line of chunk.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try {
-      entries.push(JSON.parse(trimmed));
-    } catch {
-      invalidLines += 1;
-    }
-  }
-  return { entries, invalidLines };
-}
-
 function assistantText(content) {
   if (!Array.isArray(content)) return "";
   return content
@@ -59,20 +41,6 @@ function assistantText(content) {
     .map((b) => b.text)
     .join("\n")
     .trim();
-}
-
-function parseMaybeJson(raw) {
-  if (typeof raw !== "string") return raw;
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      return JSON.parse(trimmed);
-    } catch {
-      return trimmed;
-    }
-  }
-  return trimmed;
 }
 
 function detectExitCode(outputText) {
@@ -134,19 +102,20 @@ function normalizeUsageBlock(u) {
 /**
  * Extract chronological turns + OpenAI token usage events from Codex rollout JSONL.
  */
-export function extractCodexEvents(
-  entries,
-  { convId, lastModel = null, lastTotalUsage = null, pendingCalls = {} },
-) {
+export function decodeCodexRecord(entry, end, convId, state) {
+  const { lastModel = null, lastTotalUsage = null, pendingCalls = {}, mirror = null } = state;
+
   let currentModel = lastModel;
   let prevTotals = lastTotalUsage;
-  const pending = { ...pendingCalls };
+  const pending = Object.assign(Object.create(null), pendingCalls);
   const events = [];
 
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
-    if (!e || typeof e !== "object") continue;
-    const ts = typeof e.timestamp === "string" ? e.timestamp : undefined;
+  function decode(e) {
+    if (!e || typeof e !== "object") return;
+    const ts =
+      typeof e.timestamp === "string" && Number.isFinite(Date.parse(e.timestamp))
+        ? new Date(e.timestamp).toISOString()
+        : undefined;
     const payload = e.payload && typeof e.payload === "object" ? e.payload : {};
 
     // Track model from `session_meta` / `turn_context`.
@@ -155,7 +124,7 @@ export function extractCodexEvents(
         (typeof payload.model === "string" && payload.model.trim()) ||
         (typeof e.model === "string" && e.model.trim());
       if (m) currentModel = m;
-      continue;
+      return;
     }
 
     // Compaction boundaries -> `role: "compaction"`.
@@ -163,27 +132,41 @@ export function extractCodexEvents(
       e.type === "compacted" ||
       (e.type === "event_msg" && payload.type === "context_compacted")
     ) {
-      const text =
-        (typeof payload.summary === "string" && payload.summary.trim()) ||
-        (typeof payload.message === "string" && payload.message.trim()) ||
-        "Context compacted";
+      const text = "Context compacted";
       events.push({
         kind: "turn",
         turn: ts ? { role: "compaction", text, ts } : { role: "compaction", text },
       });
-      continue;
+      return;
     }
 
     if (e.type === "event_msg") {
-      if (payload.type === "user_message" && typeof payload.message === "string") {
-        const text = payload.message.trim();
+      const modern = payload.type === "item_completed" && payload.item?.type === "UserMessage";
+      if (modern || payload.type === "user_message") {
+        const content = payload.item?.content;
+        if (
+          modern &&
+          (!Array.isArray(content) ||
+            content.some((b) => b?.type === "text" && typeof b.text !== "string"))
+        )
+          throw new Error("Unknown Codex prompt format");
+        const raw = modern
+          ? content
+              .filter((b) => b?.type === "text" && typeof b.text === "string")
+              .map((b) => b.text)
+              .join("\n")
+          : payload.message;
+        if (typeof raw !== "string") throw new Error("Unknown Codex prompt format");
+        const text = raw.trim();
         if (text) {
-          events.push({
-            kind: "turn",
-            turn: ts ? { role: "user", text, ts } : { role: "user", text },
-          });
+          const digest = createHash("sha256").update(text).digest("hex");
+          if (mirror && mirror.modern !== modern && mirror.digest === digest) state.mirror = null;
+          else {
+            state.mirror = { modern, digest };
+            events.push({ kind: "turn", turn: { role: "user", text, ...(ts ? { ts } : {}) } });
+          }
         }
-        continue;
+        return;
       }
 
       if (payload.type === "token_count" && payload.info && typeof payload.info === "object") {
@@ -191,7 +174,7 @@ export function extractCodexEvents(
         const lastStep = normalizeUsageBlock(payload.info.last_token_usage);
         // Codex occasionally re-emits the identical total_token_usage snapshot twice.
         if (totals && sameTotals(totals, prevTotals)) {
-          continue;
+          return;
         }
 
         let step = lastStep;
@@ -217,7 +200,7 @@ export function extractCodexEvents(
           const inputUncached = Math.max(0, step.input_tokens - cacheRead);
           const dedupeKey = totals
             ? `${totals.input_tokens}:${totals.cached_input_tokens}:${totals.output_tokens}:${totals.reasoning_output_tokens}`
-            : `${ts ?? "t"}:${i}`;
+            : `${ts ?? "t"}:${end}`;
           const model =
             (typeof payload.info.model === "string" && payload.info.model.trim()) ||
             currentModel ||
@@ -229,13 +212,19 @@ export function extractCodexEvents(
             input_uncached: inputUncached,
             cache_read: cacheRead,
             cache_write: 0,
-            output: step.output_tokens,
+            output: Math.max(
+              0,
+              step.output_tokens -
+                (payload.info.last_usage_includes_reasoning === true
+                  ? step.reasoning_output_tokens
+                  : 0),
+            ),
             reasoning: step.reasoning_output_tokens,
           };
           if (ts) usage.ts = ts;
           events.push({ kind: "usage", usage });
         }
-        continue;
+        return;
       }
 
       if (payload.type === "mcp_tool_call_end" || payload.type === "patch_apply_end") {
@@ -246,7 +235,7 @@ export function extractCodexEvents(
         const ok = payload.success !== false && !payload.error;
         const crumb = formatToolBreadcrumb({
           toolName,
-          args: payload.arguments ?? payload.changes,
+
           ok,
           stdout: typeof payload.stdout === "string" ? payload.stdout : undefined,
           stderr: typeof payload.stderr === "string" ? payload.stderr : undefined,
@@ -264,7 +253,7 @@ export function extractCodexEvents(
           },
         });
       }
-      continue;
+      return;
     }
 
     if (e.type === "response_item") {
@@ -276,7 +265,7 @@ export function extractCodexEvents(
             turn: ts ? { role: "assistant", text, ts } : { role: "assistant", text },
           });
         }
-        continue;
+        return;
       }
 
       if (
@@ -284,13 +273,9 @@ export function extractCodexEvents(
         typeof payload.call_id === "string" &&
         typeof payload.name === "string"
       ) {
-        const rawArgs = payload.arguments ?? payload.input;
-        const parsedArgs = parseMaybeJson(rawArgs);
-        pending[payload.call_id] = {
-          name: payload.name,
-          args: sanitizeArgs(parsedArgs),
-        };
-        continue;
+        pending[payload.call_id] = { name: payload.name };
+        state.mirror = null;
+        return;
       }
 
       if (
@@ -299,6 +284,7 @@ export function extractCodexEvents(
       ) {
         const matched = pending[payload.call_id];
         delete pending[payload.call_id];
+        if (!matched) return;
         const outputText = extractOutputText(payload.output);
         const exitCode = detectExitCode(outputText);
         let parsedOut = null;
@@ -318,8 +304,7 @@ export function extractCodexEvents(
           (metaExit === null || metaExit === 0) &&
           !(parsedOut && typeof parsedOut.error === "string" && parsedOut.error.length > 0);
         const crumb = formatToolBreadcrumb({
-          toolName: matched?.name || "tool",
-          args: matched?.args,
+          toolName: matched.name,
           ok,
           exitCode: metaExit,
           output: parsedOut && typeof parsedOut.output === "string" ? parsedOut.output : outputText,
@@ -343,11 +328,18 @@ export function extractCodexEvents(
       }
     }
   }
+  decode(entry);
 
-  return {
-    events,
-    lastModel: currentModel,
-    lastTotalUsage: prevTotals,
-    pendingCalls: pending,
-  };
+  if (
+    events.some((ev) => ev.kind !== "turn" || ev.turn.role !== "user") ||
+    entry.type === "turn_context" ||
+    entry.payload?.type === "task_started"
+  )
+    state.mirror = null;
+  state.lastModel = currentModel;
+  state.lastTotalUsage = prevTotals;
+  state.pendingCalls = events.some((ev) => ev.turn?.text.includes("[librarian:private="))
+    ? {}
+    : Object.fromEntries(Object.entries(pending).slice(-32));
+  return events;
 }

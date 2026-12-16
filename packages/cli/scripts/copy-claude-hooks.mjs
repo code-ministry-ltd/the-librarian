@@ -13,3 +13,14 @@ fs.cpSync(src, dest, {
   recursive: true,
   filter: (p) => fs.statSync(p).isDirectory() || p.endsWith(".mjs"),
 });
+
+// Historical and live capture execute the same decoder and policy.
+const imports = path.resolve(here, "../dist/import");
+fs.copyFileSync(
+  path.resolve(here, "../../../integrations/codex/scripts/lib/transcript.mjs"),
+  path.join(imports, "codex.mjs"),
+);
+fs.copyFileSync(
+  path.resolve(here, "../../../integrations/_shared/capture-helpers.mjs"),
+  path.join(imports, "capture-helpers.mjs"),
+);
