@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-please:
     name: Maintain rolling Release PR & cut tag/release
@@ -24,6 +28,22 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
     steps:
+      - uses: actions/checkout@v4
+
+      # Runs before release-please can create a tag or GitHub release. When the
+      # Release PR is merged, the manifest at HEAD already holds the version about to
+      # be released, so a stable version (which GitHub would make "latest", where
+      # 1.x installs update from) is refused before it exists.
+      - name: Refuse anything but a beta pre-release
+        run: |
+          set -euo pipefail
+          VERSION="$(jq -r '."."' .release-please-manifest.json)"
+          PRERELEASE="$(jq -r '.packages["."].prerelease // false' release-please-config.json)"
+          if [[ "${VERSION}" != *-* || "${PRERELEASE}" != "true" ]]; then
+            echo "::error::v2 only ships pre-releases: manifest version is ${VERSION}, config prerelease is ${PRERELEASE}."
+            exit 1
+          fi
+
       - uses: googleapis/release-please-action@v4
         id: release
         with:
@@ -31,7 +51,7 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - name: Keep the release off 1.x's update channel
+      - name: Check the release stayed off 1.x's update channel
         if: steps.release.outputs.release_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,8 +59,8 @@ jobs:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          # A beta must be a pre-release, so GitHub never reports it as the latest
-          # release that 1.x installs update to.
+          # Second line of defence after the check above: the new release must be a
+          # pre-release and GitHub's latest release must still be 1.x.
           if [[ "${VERSION}" != *-* ]]; then
             echo "::error::${VERSION} is not a pre-release version; v2 only ships betas. Marking ${TAG} as a pre-release and stopping."
             gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease --latest=false
