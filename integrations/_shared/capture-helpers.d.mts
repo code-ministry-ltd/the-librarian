@@ -225,3 +225,11 @@ export declare function withPolicyBanner(
   text: string | null | undefined,
   policy: ServerPolicy | null | undefined,
 ): string;
+
+export type CaptureEvent =
+  { kind: "turn"; turn: CapturedTurnInput } | { kind: "usage"; usage: CapturedUsageInput };
+
+export declare function readRecords(
+  file: string,
+  offset?: number,
+): Generator<{ entry: unknown; end: number }>;
