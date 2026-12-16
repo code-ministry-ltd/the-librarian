@@ -59,7 +59,14 @@ describe("@the-librarian/server-node (real HTTP + real Node 24 node:sqlite)", ()
     // Reports the released package version (kept in step by release-please), not a constant.
     const { version } = (await import("../package.json", { with: { type: "json" } })).default;
     expect(((await healthz.json()) as { version: string }).version).toBe(version);
-    for (const p of ["/primer.md", "/mcp", "/transcript", "/api/sessions", "/api/auth/me"]) {
+    for (const p of [
+      "/primer.md",
+      "/shelf/policy",
+      "/mcp",
+      "/transcript",
+      "/api/sessions",
+      "/api/auth/me",
+    ]) {
       const res = await fetch(`${srv.url}${p}`, {
         method: p === "/mcp" || p === "/transcript" ? "POST" : "GET",
       });
@@ -184,6 +191,13 @@ describe("@the-librarian/server-node (real HTTP + real Node 24 node:sqlite)", ()
       "x-librarian-harness": "claude",
       "x-librarian-model": "opus-4.6",
     };
+
+    // Harnesses read the shelf's private-mode policy with the device token (self-hosted: allowed).
+    const policyRes = await fetch(`${srv.url}/shelf/policy`, { headers: deviceHeaders });
+    expect(policyRes.status).toBe(200);
+    expect(((await policyRes.json()) as { allow_private_mode: boolean }).allow_private_mode).toBe(
+      true,
+    );
 
     // Device token CAN ingest transcripts and call read-only MCP search tools.
     const ingestRes = await fetch(`${srv.url}/transcript`, {

@@ -30,6 +30,6 @@ Flip private mode for the rest of the conversation. Pure in-context: no tool cal
 - **Default:** off. The most recent marker in the conversation wins, so the agent re-emits it if compaction drops it.
 - **Refusal:** when private mode is disabled, the command emits no marker and replies with the refusal, word for word:
   - on an organisation shelf whose policy disallows it (read from `GET /shelf/policy`): *"Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged."*
-  - on a machine with `LIBRARIAN_ALLOW_PRIVATE_MODE=false`: *"Private mode is disabled on this machine (LIBRARIAN_ALLOW_PRIVATE_MODE=false). This session will continue to be logged."*
+  - on a machine whose settings file has `allowPrivateMode: false`: *"Private mode is disabled on this machine (`allowPrivateMode: false` in The Librarian's client.json). This session will continue to be logged."*
 
 The shared refusal strings and policy helpers live in `integrations/_shared/capture-helpers.mjs` (copied byte-identical into each JavaScript integration) and `integrations/hermes/librarian/privacy.py`. User documentation: [Private mode](../apps/docs/src/content/docs/guides/private-mode.md).

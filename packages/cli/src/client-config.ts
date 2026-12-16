@@ -159,6 +159,38 @@ export function readClientConfig(
   }
 }
 
+/** The opt-outs a machine has turned on, in client.json or (once, at install) in the shell. */
+interface OptOuts {
+  autoSave?: false;
+  allowPrivateMode?: false;
+}
+
+/**
+ * Carry the privacy opt-outs forward. A `false` already in client.json is kept, and so is
+ * `LIBRARIAN_AUTO_SAVE=false` / `LIBRARIAN_ALLOW_PRIVATE_MODE=false` exported in the shell that
+ * runs install or update (1.x honoured them, and the 2.x beta once did): they are copied into
+ * client.json, because no 2.x plugin reads environment variables. Only ever turns things off.
+ */
+export function carryOptOuts(
+  previous: Pick<ClientConfig, "autoSave" | "allowPrivateMode"> | null | undefined,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { optOuts: OptOuts; fromShell: string[] } {
+  const isFalse = (v: string | undefined) => v?.trim().toLowerCase() === "false";
+  const optOuts: OptOuts = {};
+  const fromShell: string[] = [];
+  if (previous?.autoSave === false) optOuts.autoSave = false;
+  else if (isFalse(env.LIBRARIAN_AUTO_SAVE)) {
+    optOuts.autoSave = false;
+    fromShell.push("LIBRARIAN_AUTO_SAVE=false → autoSave: false");
+  }
+  if (previous?.allowPrivateMode === false) optOuts.allowPrivateMode = false;
+  else if (isFalse(env.LIBRARIAN_ALLOW_PRIVATE_MODE)) {
+    optOuts.allowPrivateMode = false;
+    fromShell.push("LIBRARIAN_ALLOW_PRIVATE_MODE=false → allowPrivateMode: false");
+  }
+  return { optOuts, fromShell };
+}
+
 export function writeClientConfig(
   config: ClientConfig,
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -166,10 +198,13 @@ export function writeClientConfig(
   const file = clientConfigPath(env);
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  try {
-    fs.chmodSync(dir, 0o700);
-  } catch {
-    // Best effort on platforms that ignore chmod.
+  // Tighten our own folder only: LIBRARIAN_CONFIG may point into a shared one such as $HOME.
+  if (!env.LIBRARIAN_CONFIG?.trim()) {
+    try {
+      fs.chmodSync(dir, 0o700);
+    } catch {
+      // Best effort on platforms that ignore chmod.
+    }
   }
   const tmp = `${file}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });

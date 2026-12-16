@@ -30,6 +30,13 @@ The file is private to you (permissions `0600`) because it holds your agent toke
 
 The one exception is `LIBRARIAN_CONFIG`, which names a different settings file. It is for tests and for running a second profile; you don't need it normally.
 
+If your shell exports `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MODE=false` when you run `librarian install` or `librarian update`, the installer copies that opt-out into the file as `autoSave: false` or `allowPrivateMode: false` and says so. After that the variable no longer matters.
+
+Some places still use variables of their own:
+
+- **Hermes:** if `client.json` is missing, the provider falls back to what `hermes memory setup` saved. That path keeps the token in Hermes's own secret store under `LIBRARIAN_AGENT_TOKEN`. When `client.json` exists, Hermes's *Auto-Capture Turns* switch still applies (either one off stops capture), and a machine label set in Hermes wins.
+- **Plugin manifests:** the Claude Code plugin's `.mcp.json` and the Antigravity plugin's `mcp_config.json` can only fill in values from environment variables. Use `librarian install` instead, which writes the address and token directly.
+
 ## What else is where
 
 | What | Where |

@@ -157,6 +157,10 @@ function expectMcpRowReadsClientJson(mcpRow: Record<string, unknown> | undefined
   const noFile = { LIBRARIAN_CONFIG: path.join(os.tmpdir(), "no-such-librarian.json"), ...oneX };
   expect(evaluate(mcpRow?.disabled, noFile)).toBe(true);
   expect(evaluate(config.headers.Authorization, noFile)).toBe("");
+
+  // A file with a URL but no token mounts nothing (no unauthenticated MCP client).
+  const noToken = configEnv({ mcpUrl: "https://two-x.example/mcp", token: "  " });
+  expect(evaluate(mcpRow?.disabled, noToken)).toBe(true);
 }
 
 describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", () => {

@@ -13,6 +13,7 @@ import {
   deriveServerOrigin,
   normalizeMcpUrl,
   readClientConfig,
+  carryOptOuts,
   removeLegacyEnvSnippet,
   resolveMachine,
   writeClientConfig,
@@ -402,6 +403,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     out(`  [${outcome.harness}] ${outcome.note}`);
   }
 
+  const carried = carryOptOuts(previous, env);
   const config: ClientConfig = {
     version: 2,
     mode,
@@ -409,9 +411,8 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     token,
     machine,
     ...(mode === "local" ? { dataDir, bindHost: host, bindPort: port } : {}),
-    // Keep the machine-wide switches a user set in client.json across reinstalls.
-    ...(previous?.autoSave === false ? { autoSave: false } : {}),
-    ...(previous?.allowPrivateMode === false ? { allowPrivateMode: false } : {}),
+    // Keep the machine's privacy opt-outs (from client.json, or once from the shell).
+    ...carried.optOuts,
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
     updatedAt: new Date().toISOString(),
   };
@@ -421,6 +422,7 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     removeLegacyEnvSnippet(env);
     out("");
     out(`Saved settings (0600): ${cfgFile}`);
+    for (const line of carried.fromShell) out(`Kept your shell's opt-out in that file: ${line}`);
     out("Every 2.x harness plugin reads this file; there is nothing to add to your shell profile.");
     out(`Dashboard: ${deriveServerOrigin(mcpUrl) ?? mcpUrl}`);
     out("Tip: run `librarian import` to backfill historical transcripts and token analytics.");
