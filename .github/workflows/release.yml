@@ -1,8 +1,13 @@
 name: Release
 
+# 2.x is in beta: it releases from `v2` as 2.0.0-beta.N, marked as a GitHub
+# pre-release and published to npm `next` only. `main`, npm `latest`, the Claude
+# marketplace and the docs site stay 1.x. 1.x installs look for updates at GitHub's
+# "latest release", which never includes a pre-release; the checks below enforce
+# that before anything is published.
 on:
   push:
-    branches: [main]
+    branches: [v2]
 
 permissions:
   contents: read
@@ -22,8 +27,34 @@ jobs:
       - uses: googleapis/release-please-action@v4
         id: release
         with:
+          target-branch: v2
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      - name: Keep the release off 1.x's update channel
+        if: steps.release.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A beta must be a pre-release, so GitHub never reports it as the latest
+          # release that 1.x installs update to.
+          if [[ "${VERSION}" != *-* ]]; then
+            echo "::error::${VERSION} is not a pre-release version; v2 only ships betas. Marking ${TAG} as a pre-release and stopping."
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease --latest=false
+            exit 1
+          fi
+          if [[ "$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isPrerelease --jq .isPrerelease)" != "true" ]]; then
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease --latest=false
+          fi
+          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [[ "${LATEST}" == "${TAG}" || "${LATEST}" != v1.* ]]; then
+            echo "::error::GitHub's latest release is ${LATEST}, not a 1.x release. 1.x installs would update to it."
+            exit 1
+          fi
+          echo "${TAG} is a pre-release; latest release stays ${LATEST}."
 
   publish-npm:
     name: Publish public v2 packages to npm
@@ -73,10 +104,12 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          DIST_TAG="latest"
-          if [[ "${VERSION}" == *-* ]]; then
-            DIST_TAG="next"
+          # Betas only: never move npm `latest`, which 1.x users install.
+          if [[ "${VERSION}" != *-* ]]; then
+            echo "::error::${VERSION} is not a pre-release version; refusing to publish from v2."
+            exit 1
           fi
+          DIST_TAG="next"
           OUT="${RUNNER_TEMP}/tarballs"
           mkdir -p "${OUT}"
           # Dependencies first: cli -> server-node -> web -> core.

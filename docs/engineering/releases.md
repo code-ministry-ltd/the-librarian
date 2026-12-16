@@ -6,7 +6,55 @@
 - Use clear, user-facing **Conventional Commit** PR titles (`feat(cli): ...`, `fix(core): ...`, `docs: ...`, `refactor: ...`).
 - Do **not** manually edit root `package.json` versions or `CHANGELOG.md` on normal PRs.
 
+## During the 2.0 beta
+
+2.x ships as `2.0.0-beta.N` from the `v2` branch, and 1.x users must not notice. Until the full cutover:
+
+- **Releases come from `v2`, not `main`.** `release.yml` runs on pushes to `v2`, and release-please keeps its Release PR there (`chore(v2): release 2.0.0-beta.N`, branch `release-please--branches--v2`). `main` keeps 1.x's own release workflow.
+- **What a beta touches:**
+  - a Git tag and a GitHub Release, marked as a pre-release;
+  - npm packages under the `next` tag only.
+
+  Nothing else changes:
+  - npm `latest` stays 1.x;
+  - GitHub's "latest release", which 1.x installs update to, stays 1.x;
+  - there is no Docker image;
+  - the Claude marketplace and the docs site follow `main`, so they stay 1.x.
+
+  `@the-librarian/core`, `web` and `server-node` are new packages, so npm also points their `latest` at the first beta. No 1.x install uses them.
+- **Enforced in the workflow.** If a release from `v2` is not a pre-release version (`X.Y.Z-…`), the workflow marks it as a pre-release and stops before npm. It also stops if GitHub's latest release isn't a `v1.*` release afterwards.
+- **Version numbers.**
+  - `release-please-config.json` uses `"versioning": "prerelease"` with `"prerelease-type": "beta"`, plus `"release-as": "2.0.0-beta.1"` to start the line.
+  - **After beta.1 is published, delete `release-as`** in the next PR. Otherwise release-please keeps proposing `2.0.0-beta.1`.
+  - From then on, each release counts up: `2.0.0-beta.2`, `2.0.0-beta.3`, …
+- **No CI on the Release PR.** release-please pushes with `GITHUB_TOKEN`, which starts no workflows, and a hand-started run isn't offered because `main`'s `ci.yml` has no `workflow_dispatch`. `v2` has no branch protection, so the PR can still be merged.
+  - Merge it only when the latest CI run on `v2` is green.
+  - The release job repeats the fresh-machine npm smoke against the tag before it publishes.
+- **To publish a beta:** merge the Release PR, then check:
+  - `npm view @the-librarian/cli dist-tags` shows `latest` still on 1.x and `next` on the beta;
+  - `gh release list` shows `Latest` still on a `v1.*` release.
+- **Install the beta:** `npx @the-librarian/cli@next install`.
+
+### Counting installs without telemetry
+
+2.x has no telemetry. Estimate real installs from npm's public download counts instead, compared over the same period:
+
+```sh
+curl -s https://api.npmjs.org/downloads/point/last-week/@the-librarian/cli
+curl -s https://api.npmjs.org/downloads/point/last-week/@the-librarian/cordis-plugin
+# Per version (last 7 days):
+curl -s https://api.npmjs.org/versions/@the-librarian%2Fcli/last-week
+```
+
+- Every published version gets a flat ~150–200 downloads from mirrors and security scanners, whether anyone uses it or not. `@the-librarian/cordis-plugin`, which hardly anyone installs, shows that background level.
+- Real use is roughly the CLI's count minus that background. Each `npx` run fetches the package only when npm's cache doesn't already have it, so the figure is a rough count of machines, not of runs.
+- For the beta, read the per-version counts for `2.0.0-beta.N` against the `next` tag.
+- Cloud sign-ups are counted separately, by the Cloud itself.
+
 ## Cutting a Release (`release-please`)
+
+*This section describes releases from `main` after the full cutover. During the beta, read it together with the section above.*
+
 
 - On `main`, `release-please` automatically maintains a single rolling Release PR (`chore(main): release X.Y.Z`) that batches `feat:` and `fix:` commits since the last release, bumps workspace package versions in lockstep, and updates `CHANGELOG.md`.
 - Internal `docs:`, `refactor:`, `test:`, and `chore:` PRs do not trigger noisy standalone releases.
@@ -19,4 +67,4 @@
 - **Before releasing**, CI's *Fresh-machine npm install smoke* (Linux + macOS) must be green: it packs the packages, installs only the CLI into an empty `HOME`, runs `librarian install` (checking the Claude Code hooks it installs), starts the server and checks `/healthz`, the dashboard and the 4 MCP tools. Run it locally with `pnpm build && pnpm smoke:npm`.
 - **Hermes Plugin Catalog:** Only when `integrations/hermes/librarian/` changes in a release, open the follow-up PR to `NousResearch/hermes-agent` updating `sha` and `version` in `plugin-catalog/librarian.yaml`.
 
-*(`2.0.0` is forced by the `Release-As: 2.0.0` footer on the commit that made v2 releasable; without it release-please would continue the `2.0.0-alpha` pre-release line. Keep rebase merges for `v2` → `main` so the footer survives. `2.0.0` is the first release cut from `main` by release-please; its changelog starts at `bootstrap-sha`, where `v2` branched from the frozen 1.x line. 1.x lives on the `v1` branch and the `ghcr.io/code-ministry-ltd/the-librarian:v1` image.)*
+*(At the full cutover, `2.0.0` is set the same way the beta line was: put `"release-as": "2.0.0"` in the config, drop `"prerelease"`, `"versioning"` and `"prerelease-type"`, point `release.yml` back at `main`, and remove the beta guards. The `Release-As: 2.0.0` footer on an earlier commit no longer applies once beta releases exist. `2.0.0` is then the first release cut from `main` by release-please; its changelog starts at `bootstrap-sha`, where `v2` branched from the frozen 1.x line. 1.x lives on the `v1` branch and the `ghcr.io/code-ministry-ltd/the-librarian:v1` image.)*
