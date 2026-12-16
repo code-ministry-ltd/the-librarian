@@ -22,12 +22,15 @@
   - the Claude marketplace and the docs site follow `main`, so they stay 1.x.
 
   `@the-librarian/core`, `web` and `server-node` are new packages, so npm also points their `latest` at the first beta. No 1.x install uses them.
-- **Enforced in the workflow.** If a release from `v2` is not a pre-release version (`X.Y.Z-…`), the workflow marks it as a pre-release and stops before npm. It also stops if GitHub's latest release isn't a `v1.*` release afterwards.
+- **Enforced in the workflow.**
+  - Before release-please runs, the workflow fails if the version in `.release-please-manifest.json` isn't a pre-release (`X.Y.Z-…`) or the config no longer sets `"prerelease": true`. So no stable tag or GitHub release can be created from `v2`. On a Release PR merge, the manifest already holds the new version.
+  - After a release is created, the workflow checks that it is a pre-release and that GitHub's latest release is still `v1.*`. If either fails, it stops before npm.
+  - npm only ever gets the `next` tag.
 - **Version numbers.**
   - `release-please-config.json` uses `"versioning": "prerelease"` with `"prerelease-type": "beta"`, plus `"release-as": "2.0.0-beta.1"` to start the line.
   - **After beta.1 is published, delete `release-as`** in the next PR. Otherwise release-please keeps proposing `2.0.0-beta.1`.
   - From then on, each release counts up: `2.0.0-beta.2`, `2.0.0-beta.3`, …
-- **No CI on the Release PR.** release-please pushes with `GITHUB_TOKEN`, which starts no workflows, and a hand-started run isn't offered because `main`'s `ci.yml` has no `workflow_dispatch`. `v2` has no branch protection, so the PR can still be merged.
+- **No CI on the Release PR.** release-please pushes with `GITHUB_TOKEN`, which starts no workflows, and the Actions UI doesn't offer a hand-started run because `main`'s `ci.yml` has no `workflow_dispatch`. `v2` has no required status checks (only the repository's Copilot-review and code-quality rulesets apply), so the PR can still be merged.
   - Merge it only when the latest CI run on `v2` is green.
   - The release job repeats the fresh-machine npm smoke against the tag before it publishes.
 - **To publish a beta:** merge the Release PR, then check:
