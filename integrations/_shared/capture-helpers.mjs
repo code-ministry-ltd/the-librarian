@@ -341,7 +341,7 @@ export function formatToolBreadcrumb(input) {
     for (const field of [input.error, input.stderr, input.output, input.stdout]) {
       if (typeof field !== "string") continue;
       const match =
-        /\b(?:TypeError|AssertionError|SyntaxError|ReferenceError|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|HTTP [45]\d\d|permission denied|timed out)\b/i.exec(
+        /\b(?:SQLITE_BUSY|TypeError|AssertionError|SyntaxError|ReferenceError|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|HTTP [45]\d\d|permission denied|timed out)\b/i.exec(
           field.slice(0, 4096),
         );
       if (match) {
