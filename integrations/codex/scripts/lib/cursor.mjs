@@ -61,6 +61,7 @@ export function readCursor(dataDir, convId) {
     if (offset > 0 && typeof parsed.private !== "boolean") return freshCursor();
     return {
       offset,
+      legacy: offset > 0 && parsed.version !== 2,
       seq: Number.isInteger(parsed.seq) && parsed.seq >= 0 ? parsed.seq : 0,
       turnSeq: Number.isInteger(parsed.turnSeq) && parsed.turnSeq >= 0 ? parsed.turnSeq : 0,
       private: parsed.private === true,
@@ -83,6 +84,7 @@ export function writeCursor(dataDir, convId, state) {
     fs.writeFileSync(
       tmp,
       JSON.stringify({
+        version: 2,
         offset: state.offset,
         seq: state.seq,
         turnSeq: state.turnSeq ?? 0,

@@ -94,6 +94,30 @@ export async function runCapture(hook, env, deps = {}) {
     const extracted = { ...cursor };
     let nextOffset = cursor.offset;
     const sessionId = codexSessionId(convId, machine);
+    // Beta.1 could advance over an unrecognised UserMessage. Replay the prefix
+    // locally to recover control state without resending acknowledged content.
+    if (cursor.legacy) {
+      const prefix = createPrivateTracker({ allowPrivateMode });
+      const state = freshCursor();
+      let boundary = 0;
+      for (const { entry, end } of readRecords(transcriptPath)) {
+        if (end > cursor.offset) break;
+        if (!entry || typeof entry.type !== "string") throw new Error("invalid prefix");
+        for (const ev of decodeCodexRecord(entry, end, sessionId, state)) {
+          if (ev.kind === "turn") prefix.observeTurn(ev.turn);
+        }
+        boundary = end;
+        if (end === cursor.offset) break;
+      }
+      if (boundary !== cursor.offset) throw new Error("invalid cursor");
+      cursor.private = cursor.private || prefix.isPrivate();
+      Object.assign(extracted, {
+        pendingCalls: cursor.private ? {} : state.pendingCalls,
+        mirror: state.mirror,
+        lastModel: state.lastModel,
+        lastTotalUsage: state.lastTotalUsage,
+      });
+    }
     const tracker = createPrivateTracker({
       startPrivate: cursor.private,
       startTurnSeq: cursor.turnSeq,
