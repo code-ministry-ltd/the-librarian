@@ -1,8 +1,10 @@
 // Runtime version check for commands that need Node's built-in `node:sqlite` (local server,
 // direct import). Written to run on any Node, so old versions get a readable message.
 //
-// 22.16 is the floor: `node:sqlite` works without a flag from 22.13, and 22.16 adds
-// `StatementSync.columns()`, which the read-only SQL tool uses.
+// The floor is 22.16 (or 23.11 on the odd-numbered line). `node:sqlite` works without a flag
+// from 22.13, but only 22.16 / 23.11 bring both things the server needs on every query:
+// `StatementSync.columns()` (used by every statement in server-node's `exec`) and SQLite's
+// FTS5 full-text search (search_sessions). 22.15 fails the core suite on both.
 
 /** Oldest Node release the local server and SQLite commands run on. */
 export const MIN_NODE_VERSION = "22.16.0";
@@ -28,10 +30,15 @@ function atLeast(version: string, min: string): boolean {
   return true;
 }
 
+/** Node 23 (not LTS) gained the same features in 23.11. */
+const MIN_NODE_23_VERSION = "23.11.0";
+
 export function checkNodeVersion(versionString: string = process.versions.node): NodeVersionCheck {
   const cleaned = versionString.trim().replace(/^v/i, "");
   const major = parts(cleaned)[0];
-  if (atLeast(cleaned, MIN_NODE_VERSION)) {
+  const supported =
+    major === 23 ? atLeast(cleaned, MIN_NODE_23_VERSION) : atLeast(cleaned, MIN_NODE_VERSION);
+  if (supported) {
     return { ok: true, major, version: cleaned, message: "" };
   }
   const message = [

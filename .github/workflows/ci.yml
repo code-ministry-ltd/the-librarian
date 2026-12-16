@@ -58,15 +58,11 @@ jobs:
         run: pnpm check:docs
 
   npm-install-smoke:
-    name: Fresh-machine npm install smoke (${{ matrix.os }}${{ matrix.run-on-node && format(', Node {0}', matrix.run-on-node) || '' }})
+    name: Fresh-machine npm install smoke (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        # The oldest Node 2.x supports (node:sqlite with StatementSync.columns()).
-        include:
-          - os: ubuntu-latest
-            run-on-node: "22.16.0"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
@@ -90,14 +86,42 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Switch to the oldest supported Node
-        if: matrix.run-on-node
+      - name: Pack, install the CLI into an empty HOME, start the server, probe it
+        run: pnpm smoke:npm
+
+  oldest-node:
+    # 2.x runs on Node 22.16+ (see packages/cli/src/node-version.ts). Build with the dev Node,
+    # then run the node:sqlite suites and the install smoke on the oldest supported release.
+    name: Oldest supported Node (22.16.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24 LTS (build)
         uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.run-on-node }}
+          node-version: "24"
 
-      - name: Tests that use node:sqlite, on the oldest supported Node
-        if: matrix.run-on-node
+      - name: Enable corepack (pnpm)
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Switch to Node 22.16.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.16.0"
+
+      - name: Tests that use node:sqlite
         run: |
           node --version
           for pkg in packages/core packages/server-node packages/cli; do
@@ -105,7 +129,7 @@ jobs:
           done
 
       - name: Pack, install the CLI into an empty HOME, start the server, probe it
-        run: pnpm smoke:npm
+        run: node --no-warnings scripts/smoke-npm-install.mjs
 
   docs:
     name: Docs site & Web UI smoke (Playwright)

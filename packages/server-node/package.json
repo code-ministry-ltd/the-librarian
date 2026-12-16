@@ -10,7 +10,7 @@
     "directory": "packages/server-node"
   },
   "engines": {
-    "node": ">=22.16.0"
+    "node": "^22.16.0 || >=23.11.0"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -37,6 +37,9 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     expect(checkNodeVersion("20.19.0").ok).toBe(false);
     expect(checkNodeVersion("v22.16.0")).toMatchObject({ ok: true, major: 22 });
     expect(checkNodeVersion("26.15.0")).toMatchObject({ ok: true, major: 26 });
+    // Node 23 got node:sqlite's columns() and FTS5 only in 23.11.
+    expect(checkNodeVersion("23.10.0").ok).toBe(false);
+    expect(checkNodeVersion("23.11.0").ok).toBe(true);
     expect(old.message).toContain("--cloud");
     expect(old.message).not.toContain("--docker");
 
