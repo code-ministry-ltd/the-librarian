@@ -34,7 +34,7 @@ If your shell exports `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MO
 
 Some places still use variables of their own:
 
-- **Hermes:** a URL and token saved with `hermes memory setup` win over this file; Hermes keeps that token in its own secret store under `LIBRARIAN_AGENT_TOKEN`. The provider uses this file only when Hermes has no URL and token of its own. Either source's capture switch being off stops capture, this file's `allowPrivateMode: false` still applies, and a machine label set in Hermes wins.
+- **Hermes:** a URL and token saved with `hermes memory setup` win over this file; Hermes keeps that token in its own secret store under `LIBRARIAN_AGENT_TOKEN`. The provider uses this file only when Hermes has no URL and token of its own. Any opt-out wins, from this file, Hermes's *Auto-Capture Turns*, or `LIBRARIAN_AUTO_SAVE=false` / `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in Hermes's `.env`; those can only turn things off. A machine label set in Hermes wins.
 - **Plugin manifests:** the Claude Code plugin's `.mcp.json` and the Antigravity plugin's `mcp_config.json` can only fill in values from environment variables. Use `librarian install` instead, which writes the address and token directly.
 
 ## What else is where

@@ -131,3 +131,18 @@ def test_initialize_is_available_and_shutdown(tmp_path: Path) -> None:
     provider.on_session_switch("hermes-s2")
     provider.shutdown()
     assert provider.system_prompt_block() == ""
+
+
+def test_is_available_from_client_json_alone(tmp_path: Path) -> None:
+    """Configured by `librarian install` only (no Hermes settings, no Hermes home)."""
+    client = tmp_path / "client.json"
+    client.write_text(json.dumps({"mcpUrl": ENDPOINT, "token": TOKEN}), encoding="utf-8")
+    provider = LibrarianProvider(env={"LIBRARIAN_CONFIG": str(client)})
+    assert provider.is_available() is True
+    assert provider.unavailable_reason() == ""
+
+    missing = LibrarianProvider(
+        env={"HERMES_HOME": str(tmp_path / "h"), "LIBRARIAN_CONFIG": str(tmp_path / "none")}
+    )
+    assert missing.is_available() is False
+    assert "hermes memory setup" in missing.unavailable_reason()

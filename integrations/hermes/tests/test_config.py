@@ -173,3 +173,55 @@ def test_any_opt_out_wins_whichever_source_supplies_the_server(tmp_path: Path) -
     from_client = load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(on)})
     assert from_client is not None
     assert from_client.auto_save is False
+
+
+def test_hermes_store_opt_outs_still_apply(tmp_path: Path) -> None:
+    """LIBRARIAN_AUTO_SAVE=false / LIBRARIAN_ALLOW_PRIVATE_MODE=false in Hermes's secret store
+    (its .env, as the 1.x docs advised) still turn capture and private mode off; they never
+    turn anything on."""
+    hermes_home = tmp_path / "hermes"
+    save_config({"endpoint": "https://hermes-setup.example/mcp"}, str(hermes_home))
+    off = load_config(
+        str(hermes_home),
+        env={
+            "LIBRARIAN_AGENT_TOKEN": TOKEN,
+            "LIBRARIAN_AUTO_SAVE": " False ",
+            "LIBRARIAN_ALLOW_PRIVATE_MODE": "false",
+        },
+    )
+    assert off is not None
+    assert off.auto_save is False
+    assert off.allow_private_mode is False
+
+    client = _client_json(tmp_path, mcpUrl="https://two-x.example/mcp", token=TOKEN, autoSave=False)
+    still_off = load_config(
+        str(hermes_home),
+        env={
+            "LIBRARIAN_CONFIG": str(client),
+            "LIBRARIAN_AGENT_TOKEN": TOKEN,
+            "LIBRARIAN_AUTO_SAVE": "true",
+        },
+    )
+    assert still_off is not None
+    assert still_off.auto_save is False
+
+
+def test_sources_are_never_mixed(tmp_path: Path) -> None:
+    """A Hermes token without a Hermes endpoint uses client.json's URL *and* token; Hermes
+    settings alone work without client.json."""
+    hermes_home = tmp_path / "hermes"
+    hermes_home.mkdir()
+    client = _client_json(tmp_path, mcpUrl="https://two-x.example/mcp", token="from-client-json")
+    loaded = load_config(
+        str(hermes_home), env={"LIBRARIAN_CONFIG": str(client), "LIBRARIAN_AGENT_TOKEN": TOKEN}
+    )
+    assert loaded is not None
+    assert (loaded.endpoint, loaded.token) == ("https://two-x.example/mcp", "from-client-json")
+
+    save_config({"endpoint": "https://hermes-setup.example/mcp"}, str(hermes_home))
+    alone = load_config(
+        str(hermes_home),
+        env={"LIBRARIAN_CONFIG": str(tmp_path / "none"), "LIBRARIAN_AGENT_TOKEN": TOKEN},
+    )
+    assert alone is not None
+    assert (alone.endpoint, alone.token) == ("https://hermes-setup.example/mcp", TOKEN)

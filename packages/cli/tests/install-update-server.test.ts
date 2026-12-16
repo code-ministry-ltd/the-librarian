@@ -74,7 +74,12 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
     fs.mkdirSync(path.join(home, ".config", "opencode"), { recursive: true });
     fs.mkdirSync(path.join(home, ".pi", "agent"), { recursive: true });
-    fs.mkdirSync(path.join(home, ".hermes"), { recursive: true });
+    // Hermes already set up for another (1.x) server with `hermes memory setup`.
+    fs.mkdirSync(path.join(home, ".hermes", "librarian"), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, ".hermes", "librarian", "config.json"),
+      JSON.stringify({ endpoint: "http://127.0.0.1:3838/mcp" }),
+    );
     fs.mkdirSync(path.join(home, ".gemini", "antigravity-cli"), { recursive: true });
     fs.mkdirSync(path.join(home, ".aeven"), { recursive: true });
     fs.mkdirSync(path.join(home, ".dsh"), { recursive: true });
@@ -167,6 +172,8 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     ).toBe(true);
     // Hermes reads client.json itself: nothing (no token) is written into Hermes's files.
     expect(fs.existsSync(path.join(home, ".hermes", ".env"))).toBe(false);
+    // ...but the installer says when Hermes's own settings name another server (those win).
+    expect(output.join("\n")).toContain("Hermes already has http://127.0.0.1:3838/mcp saved");
     // No shell snippet: nothing reads environment variables any more.
     expect(fs.existsSync(path.join(home, ".config", "the-librarian", "env.sh"))).toBe(false);
     expect(
