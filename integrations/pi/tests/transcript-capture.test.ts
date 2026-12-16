@@ -72,7 +72,8 @@ describe("Pi v2 extractPiEvents (prose, tool breadcrumbs, compaction, usage)", (
       },
     });
     const toolText = toolEv?.kind === "turn" ? toolEv.turn.text : "";
-    expect(toolText).toContain("AssertionError: expected 200 to be 429");
+    expect(toolText).toContain("AssertionError");
+    expect(toolText).not.toContain("expected 200 to be 429");
     expect(toolText).not.toContain(fakeKey);
 
     expect(events[3]).toMatchObject({
