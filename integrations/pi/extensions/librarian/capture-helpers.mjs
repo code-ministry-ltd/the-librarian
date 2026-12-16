@@ -690,7 +690,9 @@ export function createPrivateTracker({
     const hasOff =
       prose &&
       (rawText.trim() === PRIVATE_OFF ||
-        /^Private mode → OFF\s*\[librarian:private=off\]/i.test(rawText.trim()));
+        /^(?:Private mode (?:→|is) OFF[.!]?|Back on the record)\s*\[librarian:private=off\]/i.test(
+          rawText.trim(),
+        ));
     const isMarkerTurn = hasOn || hasOff;
 
     if (allowPrivateMode && (hasOn || hasOff)) {
