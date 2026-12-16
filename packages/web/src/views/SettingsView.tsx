@@ -10,6 +10,7 @@ import { useState } from "react";
 import { composePrimer, validatePrimerAddendum } from "@the-librarian/core";
 import type { LibrarianApiClient } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
+import { CLI_INSTALL_COMMAND } from "../version.js";
 
 interface SettingsViewProps {
   api: LibrarianApiClient;
@@ -421,8 +422,8 @@ export function SettingsView({ api, mode }: SettingsViewProps) {
             {(devicesQuery.data?.devices.length ?? 0) === 0 ? (
               <p className="rr-muted" style={{ margin: 0 }}>
                 No remote machines paired yet. Run{" "}
-                <span className="rr-mono">npx @the-librarian/cli install</span> on another machine
-                and paste a pairing code.
+                <span className="rr-mono">{CLI_INSTALL_COMMAND}</span> on another machine and paste
+                a pairing code.
               </p>
             ) : (
               <div className="rr-table-wrap">

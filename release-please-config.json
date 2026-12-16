@@ -47,6 +47,10 @@
     },
     {
       "type": "generic",
+      "path": "packages/web/src/version.ts"
+    },
+    {
+      "type": "generic",
       "path": "integrations/hermes/librarian/__init__.py"
     },
     {

@@ -1,9 +1,9 @@
 ---
-title: Upgrading from 1.x (or staying on v1)
-description: What changes in The Librarian 2.0, how to move a 1.x install to v2, and how to pin every part of a 1.x install so it keeps working unchanged.
+title: 1.x and the 2.0 beta
+description: What The Librarian 2.0 beta is, why 1.x installs are unaffected, and how to try 2.0 without disturbing 1.x.
 ---
 
-The Librarian 2.0 is a different product from 1.x, not an update to it:
+The Librarian 2.0 is a different product from 1.x, not an update to it. It is in **beta**: it may change a lot, and if it doesn't prove better than 1.x it may be dropped.
 
 | | 1.x | 2.0 |
 |---|---|---|
@@ -13,64 +13,63 @@ The Librarian 2.0 is a different product from 1.x, not an update to it:
 | Slash commands | `/handoff`, `/takeover`, `/toggle-private` | `/continue`, `/toggle-private` |
 | Server | Docker container (MCP on one port, dashboard on `:3042`) | Node 24 service, no Docker (MCP and dashboard on `:8787`) |
 
-There is no automatic migration, and none is needed to keep 1.x running. **From 1.54.9, a 1.x server never updates itself to 2.x:** `librarian server update` and the automatic update timer skip any 2.x release and print a notice pointing to these docs.
+## Nothing changes for 1.x
 
-:::caution[Older than 1.54.9?]
-Earlier 1.x servers have no such cap: their `server update` and automatic update would try to install 2.x. Check with `npx @the-librarian/cli@1 server status`, and if you're below 1.54.9, run `npx @the-librarian/cli@1 server update` now to move to 1.54.9, or turn automatic updates off.
-:::
+The beta is published so that nothing a 1.x install uses moves:
 
-## Staying on v1
-
-1.x is frozen at `1.54.9` and stays available. What needs care is anything that fetches "the latest" version, because the latest is now 2.x. Pin each part you use:
-
-| Part | Pin it to v1 |
+| 1.x uses | During the beta |
 |---|---|
-| The `librarian` CLI | Run `npx @the-librarian/cli@1 …` (for example `npx @the-librarian/cli@1 server update`), or `npm i -g @the-librarian/cli@1`. Plain `npx @the-librarian/cli` now runs v2. |
-| Docker image (if you run it yourself) | Nothing to do: 2.x has no Docker image, so `ghcr.io/code-ministry-ltd/the-librarian` (including `:latest`) stays 1.x. You can still pin `:v1` or `:v1.54.9`. |
-| Claude Code plugin | The marketplace follows the repository's default branch, which is now v2. Re-add it pinned to the `v1` branch: `/plugin marketplace remove the-librarian`, then `/plugin marketplace add code-ministry-ltd/the-librarian#v1`, then reinstall the plugin. Removing a marketplace uninstalls its plugins, so the reinstall is required. |
-| Pi extension | `pi install npm:@the-librarian/pi-extension@1` |
-| Aeven / DeepSeek Harness | Mount `@the-librarian/cordis-plugin@1`. |
-| Codex, OpenCode, Antigravity, Hermes | These files were copied by the CLI and don't update on their own. Refresh them only with `npx @the-librarian/cli@1 update`. |
+| Server self-update (`librarian server update` and the update timer) | Betas are GitHub pre-releases, which 1.x never updates to, whatever its version. |
+| `npx @the-librarian/cli`, `@the-librarian/pi-extension`, `@the-librarian/cordis-plugin` | npm's `latest` tag stays 1.x. Betas are only on `next`. |
+| The Docker image `ghcr.io/code-ministry-ltd/the-librarian` | 2.0 has no Docker image, so every tag stays 1.x. |
+| The Claude Code plugin marketplace | Follows the `main` branch, which stays 1.x. |
+| Codex, OpenCode, Antigravity, Hermes and Pi settings | Only change if you run the 2.0 installer on that machine (see below). |
 
-The 1.x documentation is archived in full at [/v1/](/v1/).
+## Trying the beta
 
-## Moving to v2
+Use a machine that doesn't run 1.x if you can: a spare computer, a VM or a fresh user account.
 
-v2 starts with an empty shelf, then fills it from the transcripts your harnesses already keep on disk. Your 1.x server and data are untouched, so you can run both while you try v2 and go back at any time.
+```sh
+npx @the-librarian/cli@next install
+npx @the-librarian/cli@next import   # backfill past conversations from your harnesses' own files
+```
 
-1. **Install v2** on the machine that will host it (or [connect to the Cloud](/guides/cloud-and-teams/)):
+v2 starts with an empty shelf and fills it from the transcripts your harnesses already keep on disk. `import` redacts secrets, honours `.librarianignore` and skips private-mode stretches.
 
-   ```sh
-   npx @the-librarian/cli install
-   ```
+### On a machine that also runs 1.x
 
-   This starts the v2 server as a background service on port `8787` and rewires every harness it finds to v2: MCP config, `/continue` and `/toggle-private`. For Claude Code it also adds v2's capture and primer hooks to `~/.claude/settings.json`; the 1.x plugin is left alone, so while both are installed each version captures to its own server.
+Your 1.x server and data are never touched. v2 keeps its data in its own folder, and if `LIBRARIAN_DATA_DIR` (or `--data-dir`) points at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there.
 
-   v2 keeps its data in its own folder. If `LIBRARIAN_DATA_DIR` (or `--data-dir`) points at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there. Unset it, or point it somewhere else.
+Your agents are a different matter: `install` rewires every harness it finds to v2. Limit it with `--harnesses`.
 
-2. **Backfill your history.** v2 reads past conversations straight from each harness's own files:
+- **Claude Code** works side by side. The installer adds v2's own capture and primer hooks to `~/.claude/settings.json` and leaves the 1.x plugin alone, so each version captures to its own server. Install with `--harnesses claude`.
+- **Pi, Codex, OpenCode, Antigravity and Hermes** switch to v2, and Pi's 1.x extension is replaced with the beta. Some of these read `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN`, which 1.x also sets in your shell, so on a 1.x machine they can end up talking to the wrong server.
 
-   ```sh
-   npx @the-librarian/cli import
-   ```
+To put harnesses back on 1.x, run `npx @the-librarian/cli@1 update`. For Pi, also remove the `npm:@the-librarian/pi-extension@next` entry from `~/.pi/agent/settings.json`.
 
-   It redacts secrets, honours `.librarianignore` and skips private-mode stretches. Run it on every machine you used.
+## Your 1.x memories
 
-3. **Keep what your memories taught your agents (optional).** v2 has no memory store; standing instructions belong in the [primer](/reference/primer/) addendum (Settings → Primer); the default primer and your addendum together are capped at 2 KB. Export your active 1.x memories to a markdown file to choose from:
-
-   ```sh
-   # Copy the 1.x data volume out of Docker (read-only mount), then export.
-   docker run --rm -v librarian_data:/data:ro -v "$PWD/librarian-v1":/out alpine cp -a /data/. /out/
-   npx @the-librarian/cli import-v1 ./librarian-v1 --out v1-memories.md
-   ```
-
-   `import-v1` redacts secrets and writes nothing to your v2 shelf. Pass `--include-archived` to include archived memories.
-
-4. **Retire 1.x when you're ready.** Stop it with `npx @the-librarian/cli@1 server down`. Its data volume stays until you remove it yourself.
+v2 has no memory store; standing instructions belong in the [primer](/reference/primer/) addendum (Settings → Primer). A way to bring a 1.x vault into v2 as searchable documents is planned for a later beta.
 
 ### What has no v2 equivalent
 
 - **Handoffs.** Use `/continue` instead: it lists recent sessions from any harness and loads the chosen one with `read_session(mode: "resume")`, so the next agent picks up from the actual conversation.
 - **`remember` / `recall`.** Agents search what actually happened with `search_sessions`, and read it with `read_session`.
-- **References and the journal.** `search_sessions` and `list_sessions` cover past conversations; v2 doesn't index long-form documents.
+- **References and the journal.** `search_sessions` and `list_sessions` cover past conversations.
 - **The curator.** There is nothing to curate: v2 stores transcripts verbatim.
+
+## Staying on 1.x
+
+1.x stays available, at `1.54.9`. Nothing needs pinning while 2.0 is in beta. If 2.0 is ever released as stable, anything that fetches "the latest" version would move to it, so pin now if you want to be sure:
+
+| Part | Pin it to 1.x |
+|---|---|
+| The `librarian` CLI | `npx @the-librarian/cli@1 …`, or `npm i -g @the-librarian/cli@1` |
+| Docker image | `ghcr.io/code-ministry-ltd/the-librarian:v1` or `:v1.54.9` |
+| Claude Code plugin | `/plugin marketplace remove the-librarian`, then `/plugin marketplace add code-ministry-ltd/the-librarian#v1`, then reinstall the plugin. Removing a marketplace uninstalls its plugins, so the reinstall is required. |
+| Pi extension | `pi install npm:@the-librarian/pi-extension@1` |
+| Aeven / DeepSeek Harness | Mount `@the-librarian/cordis-plugin@1`. |
+
+1.x servers older than 1.54.9 would also update themselves to a stable 2.0. Check with `npx @the-librarian/cli@1 server status`, and update with `npx @the-librarian/cli@1 server update`.
+
+The 1.x documentation is archived in full at [/v1/](/v1/).

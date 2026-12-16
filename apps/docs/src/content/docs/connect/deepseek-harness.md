@@ -10,7 +10,7 @@ DeepSeek Harness (`dsh`) shares the `@the-librarian/cordis-plugin` bundle (`cord
 1. Run the CLI installer and source the generated environment file:
 
 ```sh
-npx @the-librarian/cli install --harnesses deepseek-harness
+npx @the-librarian/cli@next install --harnesses deepseek-harness
 source ~/.config/the-librarian/env.sh
 ```
 

@@ -19,6 +19,7 @@ import { McpAnalyticsView } from "./views/McpAnalyticsView.js";
 import { SessionsView } from "./views/SessionsView.js";
 import { SettingsView } from "./views/SettingsView.js";
 import { UsageView } from "./views/UsageView.js";
+import { IS_PRERELEASE } from "./version.js";
 
 export interface WebExtensionTab {
   id: string;
@@ -227,7 +228,9 @@ function LibrarianAppInner({
         >
           <img src={markSrc} alt="" aria-hidden="true" className="rr-brand-mark" />
           <span className="rr-brand-title">The Librarian</span>
-          <span className="rr-brand-badge">{brandBadge}</span>
+          <span className="rr-brand-badge">
+            {IS_PRERELEASE ? `${brandBadge} · Beta` : brandBadge}
+          </span>
         </a>
 
         <nav className="rr-nav" aria-label="Primary">

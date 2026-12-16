@@ -1,13 +1,17 @@
 // Canonical CLI usage text (consumed by `scripts/docs-gen.mjs`) and zero-dep arg parser.
 
 export const CLI_VERSION = "2.0.0-alpha.0"; // x-release-please-version
+/** Betas live on npm `next`; plain `@the-librarian/cli` (npm `latest`) is 1.x until the cutover. */
+export const CLI_PACKAGE = CLI_VERSION.includes("-")
+  ? "@the-librarian/cli@next"
+  : "@the-librarian/cli";
 export const DEFAULT_CLOUD_URL = "https://the-librarian.codeministry.net";
 export const DEFAULT_LOCAL_PORT = 8787;
 export const DEFAULT_LOCAL_HOST = "127.0.0.1";
 
 export function cliUsage(): string {
   return [
-    `The Librarian CLI — Lossless transcript memory & token analytics for AI agents`,
+    `The Librarian CLI${CLI_VERSION.includes("-") ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
     "",
     "Usage:",
     "  librarian <command> [options]",

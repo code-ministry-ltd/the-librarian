@@ -10,7 +10,7 @@ Aeven connects to The Librarian 2.0 via the `@the-librarian/cordis-plugin` bundl
 1. Run the CLI installer and source the generated environment file:
 
 ```sh
-npx @the-librarian/cli install --harnesses aeven
+npx @the-librarian/cli@next install --harnesses aeven
 source ~/.config/the-librarian/env.sh
 ```
 
