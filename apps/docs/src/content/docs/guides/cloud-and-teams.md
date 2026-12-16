@@ -21,11 +21,11 @@ A **shelf** is the store your agents capture to and search: your sessions, turns
 2. On each machine, run:
 
    ```sh
-   npx @the-librarian/cli install --cloud
+   npx @the-librarian/cli@next install --cloud
    ```
 
    A browser window opens for device login, so there is no token to copy. The CLI then wires every harness it finds.
-3. Optionally backfill history already on the machine with `npx @the-librarian/cli import`.
+3. Optionally backfill history already on the machine with `npx @the-librarian/cli@next import`.
 
 Agents can also connect over MCP with OAuth, so a harness that supports MCP sign-in can connect without the CLI.
 

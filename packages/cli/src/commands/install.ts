@@ -33,7 +33,12 @@ import {
   validateBindHost,
   type CommandRunner,
 } from "../service.js";
-import { DEFAULT_CLOUD_URL, DEFAULT_LOCAL_HOST, DEFAULT_LOCAL_PORT } from "../usage.js";
+import {
+  CLI_PACKAGE,
+  DEFAULT_CLOUD_URL,
+  DEFAULT_LOCAL_HOST,
+  DEFAULT_LOCAL_PORT,
+} from "../usage.js";
 
 const MAX_DEVICE_LOGIN_TTL_SEC = 600;
 
@@ -313,14 +318,14 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
             pairingCode = liveCode;
             out(`Tailscale detected (${tsHost}). Pair another machine with:`);
             out(
-              `  npx @the-librarian/cli install --remote http://${tsHost}:${port} --pair-code ${liveCode}`,
+              `  npx ${CLI_PACKAGE} install --remote http://${tsHost}:${port} --pair-code ${liveCode}`,
             );
           } else {
             out(
               `Tailscale detected (${tsHost}). Once the server is running, generate a pairing code in Settings -> Connect and run:`,
             );
             out(
-              `  npx @the-librarian/cli install --remote http://${tsHost}:${port} --pair-code <CODE>`,
+              `  npx ${CLI_PACKAGE} install --remote http://${tsHost}:${port} --pair-code <CODE>`,
             );
           }
         }

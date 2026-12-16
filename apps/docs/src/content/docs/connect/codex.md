@@ -8,7 +8,7 @@ Codex connects to The Librarian 2.0 via `[mcp_servers.librarian]` in `~/.codex/c
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install --harnesses codex
+npx @the-librarian/cli@next install --harnesses codex
 ```
 
 The installer enables `[features] codex_hooks = true` and upserts `[mcp_servers.librarian]` + `[mcp_servers.librarian.http_headers]` (`Authorization` and `X-Librarian-Harness: codex`) in `~/.codex/config.toml` without disturbing other MCP entries.

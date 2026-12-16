@@ -8,7 +8,7 @@ The Hermes plugin (`integrations/hermes/librarian/`) is a pure Python stdlib mem
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install --harnesses hermes
+npx @the-librarian/cli@next install --harnesses hermes
 ```
 
 This writes `$HERMES_HOME/librarian/config.json` (`0600`, non-secret settings) and persists `LIBRARIAN_AGENT_TOKEN` in `$HERMES_HOME/.env` (`0600`).

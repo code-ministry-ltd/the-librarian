@@ -7,4 +7,4 @@ Connects Google Antigravity to your Librarian 2.0 server (self-hosted or Cloud):
 - **Automatic client-redacted capture** on `Stop`: prefers untruncated `transcript_full.jsonl`, unwraps `<USER_REQUEST>`, captures failure-aware tool breadcrumbs, fails closed on `truncated_fields: ["content"]`, and extracts optional Gemini/OpenAI token usage with cache-miss math.
 - **Skills**: `/toggle-private` (client-side private-mode stripping) and `/continue` (`list_sessions` → `read_session(mode: "resume")`).
 
-Install via `npx @the-librarian/cli install`.
+Install via `npx @the-librarian/cli@next install`.

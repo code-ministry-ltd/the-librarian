@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_HARNESSES, clientConfigPath, resolveHome, type HarnessId } from "./client-config.js";
+import { CLI_VERSION } from "./usage.js";
 
 const CONTINUE_MD = [
   "---",
@@ -321,6 +322,10 @@ function wireClaudeHooks(
   return null;
 }
 
+// Betas are on npm `next`; npm `latest` is the 1.x extension until the full cutover.
+const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension${CLI_VERSION.includes("-") ? "@next" : ""}`;
+const PI_EXTENSION_SOURCE_RE = /^npm:@the-librarian\/pi-extension(@.*)?$/;
+
 export function wireHarness(
   harness: HarnessId,
   target: HarnessWireTarget,
@@ -536,10 +541,19 @@ export function wireHarness(
       const existing = readExistingJsonObject(piSettings);
       if (!existing.ok) return { harness, wired: false, files: [], note: existing.reason };
       const cfg = existing.data;
-      const packages = Array.isArray(cfg.packages) ? [...(cfg.packages as unknown[])] : [];
-      if (!packages.includes("npm:@the-librarian/pi-extension")) {
-        packages.push("npm:@the-librarian/pi-extension");
-      }
+      // Pi entries are a source string or `{ source, ... }`; replace any of ours (including a
+      // 1.x one, which would load alongside and clash) with the spec for this CLI's release line.
+      const isOurs = (entry: unknown): boolean => {
+        const source =
+          typeof entry === "string"
+            ? entry
+            : entry && typeof entry === "object" && "source" in entry
+              ? (entry as { source: unknown }).source
+              : undefined;
+        return typeof source === "string" && PI_EXTENSION_SOURCE_RE.test(source);
+      };
+      const current = Array.isArray(cfg.packages) ? (cfg.packages as unknown[]) : [];
+      const packages = [...current.filter((entry) => !isOurs(entry)), PI_EXTENSION_SOURCE];
       writeJsonAtomic(piSettings, { ...cfg, packages }, 0o600);
     }
     return {
@@ -547,8 +561,8 @@ export function wireHarness(
       wired: true,
       files: [piSettings],
       note: dry
-        ? "[dry-run] Would register @the-librarian/pi-extension in ~/.pi/agent/settings.json."
-        : "Registered @the-librarian/pi-extension in ~/.pi/agent/settings.json (source ~/.config/the-librarian/env.sh).",
+        ? `[dry-run] Would register ${PI_EXTENSION_SOURCE} in ~/.pi/agent/settings.json.`
+        : `Registered ${PI_EXTENSION_SOURCE} in ~/.pi/agent/settings.json (source ~/.config/the-librarian/env.sh).`,
     };
   }
 

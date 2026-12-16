@@ -10,7 +10,7 @@
 
 2.x ships as `2.0.0-beta.N` from the `v2` branch, and 1.x users must not notice. Until the full cutover:
 
-- **Releases come from `v2`, not `main`.** `release.yml` runs on pushes to `v2`, and release-please keeps its Release PR there (`chore(v2): release 2.0.0-beta.N`, branch `release-please--branches--v2`). `main` keeps 1.x's own release workflow.
+- **Releases come from `v2`, not `main`.** `release.yml` runs on pushes to `v2`, and release-please keeps its Release PR there (`chore(v2): release 2.0.0-beta.N`, branch `release-please--branches--v2--components--the-librarian`). `main` keeps 1.x's own release workflow.
 - **What a beta touches:**
   - a Git tag and a GitHub Release, marked as a pre-release;
   - npm packages under the `next` tag only.
@@ -36,7 +36,7 @@
 - **To publish a beta:** merge the Release PR, then check:
   - `npm view @the-librarian/cli dist-tags` shows `latest` still on 1.x and `next` on the beta;
   - `gh release list` shows `Latest` still on a `v1.*` release.
-- **Install the beta:** `npx @the-librarian/cli@next install`.
+- **Install the beta:** `npx @the-librarian/cli@next install`. The docs, READMEs and connect guides say `@next` during the beta. The CLI and the dashboard choose `@next` for themselves whenever their version is a pre-release, and so does the Pi extension the CLI registers.
 
 ### Counting installs without telemetry
 
@@ -70,4 +70,4 @@ curl -s https://api.npmjs.org/versions/@the-librarian%2Fcli/last-week
 - **Before releasing**, CI's *Fresh-machine npm install smoke* (Linux + macOS) must be green: it packs the packages, installs only the CLI into an empty `HOME`, runs `librarian install` (checking the Claude Code hooks it installs), starts the server and checks `/healthz`, the dashboard and the 4 MCP tools. Run it locally with `pnpm build && pnpm smoke:npm`.
 - **Hermes Plugin Catalog:** Only when `integrations/hermes/librarian/` changes in a release, open the follow-up PR to `NousResearch/hermes-agent` updating `sha` and `version` in `plugin-catalog/librarian.yaml`.
 
-*(At the full cutover, `2.0.0` is set the same way the beta line was: put `"release-as": "2.0.0"` in the config, drop `"prerelease"`, `"versioning"` and `"prerelease-type"`, point `release.yml` back at `main`, and remove the beta guards. The `Release-As: 2.0.0` footer on an earlier commit no longer applies once beta releases exist. `2.0.0` is then the first release cut from `main` by release-please; its changelog starts at `bootstrap-sha`, where `v2` branched from the frozen 1.x line. 1.x lives on the `v1` branch and the `ghcr.io/code-ministry-ltd/the-librarian:v1` image.)*
+*(At the full cutover, `2.0.0` is set the same way the beta line was: put `"release-as": "2.0.0"` in the config, drop `"prerelease"`, `"versioning"` and `"prerelease-type"`, point `release.yml` back at `main`, and remove the beta guards, and drop `@next` from the docs and READMEs. The `Release-As: 2.0.0` footer on an earlier commit no longer applies once beta releases exist. `2.0.0` is then the first release cut from `main` by release-please; its changelog starts at `bootstrap-sha`, where `v2` branched from the frozen 1.x line. 1.x lives on the `v1` branch and the `ghcr.io/code-ministry-ltd/the-librarian:v1` image.)*

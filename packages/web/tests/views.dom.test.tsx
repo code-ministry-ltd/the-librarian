@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { createLibrarianApiClient, LibrarianApp } from "../src/index.js";
+import { WEB_VERSION } from "../src/version.js";
 
 /**
  * Native Node HTTP fetch helper for `happy-dom` tests (avoids happy-dom's `about:blank` CORS
@@ -387,6 +388,11 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
 
     const cloudLoginBtn = await screen.findByRole("button", { name: /cloud magic link login/i });
     fireEvent.click(cloudLoginBtn);
+
+    // The header badge says when this is a pre-release (2.0 beta) build.
+    expect(
+      await screen.findByText(WEB_VERSION.includes("-") ? "Cloud · Beta" : "Cloud"),
+    ).toBeTruthy();
 
     // Cloud extension tab appears in nav and renders its slot.
     const billingTab = await screen.findByRole("button", { name: /billing & plan/i });

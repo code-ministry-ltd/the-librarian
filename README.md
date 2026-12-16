@@ -10,7 +10,7 @@
 
 > **[Documentation →](https://librarian-docs.codeministry.net/)** — install, connect your agents, guides and reference.
 >
-> **Running 1.x?** From 1.54.9, 1.x servers never update themselves to 2.0; older 1.x servers should update to 1.54.9 first. See [Upgrading from 1.x (or staying on v1)](apps/docs/src/content/docs/start-here/upgrading-from-v1.md); the 1.x code lives on the [`v1` branch](https://github.com/code-ministry-ltd/the-librarian/tree/v1).
+> **This branch is The Librarian 2.0 beta.** It's a different product from 1.x, it may change a lot, and it may be dropped. Betas are published to npm's `next` tag: `npx @the-librarian/cli@next install`. Plain `@the-librarian/cli`, the Claude Code marketplace and the docs site are still 1.x, and 1.x servers never update themselves to a beta. See [1.x and the 2.0 beta](apps/docs/src/content/docs/start-here/upgrading-from-v1.md).
 
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
@@ -26,23 +26,23 @@
 You need Node.js 24 LTS. One command starts a local server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
 
 ```sh
-npx @the-librarian/cli install
+npx @the-librarian/cli@next install
 ```
 
 The dashboard is at `http://127.0.0.1:8787`. Then backfill the conversations already on disk:
 
 ```sh
-npx @the-librarian/cli import
+npx @the-librarian/cli@next import
 ```
 
 Other ways to connect:
 
 ```sh
 # Another machine, to a server on your tailnet (pairing code from the dashboard's Settings & Connect)
-npx @the-librarian/cli install --remote http://<host>:8787 --pair-code XXXX-XXXX
+npx @the-librarian/cli@next install --remote http://<host>:8787 --pair-code XXXX-XXXX
 
 # The Librarian Cloud (browser device login)
-npx @the-librarian/cli install --cloud
+npx @the-librarian/cli@next install --cloud
 ```
 
 Details: [Install & connect](apps/docs/src/content/docs/start-here/install.md) and the [CLI reference](apps/docs/src/content/docs/reference/cli.md).

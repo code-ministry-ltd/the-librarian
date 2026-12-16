@@ -8,7 +8,7 @@ Claude Code connects to The Librarian 2.0 via Streamable HTTP MCP (4 read-only s
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install --harnesses claude
+npx @the-librarian/cli@next install --harnesses claude
 ```
 
 This sets up everything Claude Code needs, with no plugin to install:

@@ -8,7 +8,7 @@ Pi connects to The Librarian 2.0 via `@the-librarian/pi-extension`, which expose
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install --harnesses pi
+npx @the-librarian/cli@next install --harnesses pi
 source ~/.config/the-librarian/env.sh
 ```
 
