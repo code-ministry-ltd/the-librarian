@@ -50,6 +50,19 @@ describe("config.ts & static.ts invariants (Layer 1 unit tests)", () => {
     });
   });
 
+  it("createDevice mints a persisted member token (never admin), trims labels and refuses blank ones", () => {
+    const dir = makeTempDir("librarian-create-device-");
+    const store = openConfigStore(dir);
+    const { token, device } = store.createDevice(`  ${"m".repeat(100)}  `);
+    expect(device.label).toBe("m".repeat(80));
+    expect(token).not.toBe(store.getConfig().adminToken);
+    expect(store.verifyToken(token)).toMatchObject({ valid: true, kind: "device" });
+    // Survives a reload (the running server reads it on restart).
+    expect(openConfigStore(dir).verifyToken(token)).toMatchObject({ valid: true, kind: "device" });
+    expect(fs.readFileSync(path.join(dir, "config.json"), "utf8")).not.toContain(token);
+    expect(() => store.createDevice("   ")).toThrow(/label is required/);
+  });
+
   it("enforces pairing code TTL expiry, active-code cap eviction, and blank-label validation", () => {
     const dir = makeTempDir("librarian-cfg-pair-");
     const store = openConfigStore(dir);

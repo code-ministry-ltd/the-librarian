@@ -30,7 +30,7 @@ npx @the-librarian/cli@next install
 
 The installer asks who will connect:
 
-1. **From my other machines over Tailscale** (recommended, offered when Tailscale is running). The server listens only on this machine's Tailscale address, so only your tailnet can reach it.
+1. **From my other machines over Tailscale** (recommended, offered when Tailscale is running). The server listens only on this machine's Tailscale address, so only your tailnet can reach it. That includes this machine: open the dashboard at its Tailscale address, not `127.0.0.1`. If Tailscale isn't up yet when the machine starts, the service keeps retrying until it is.
 2. **Only from this machine.**
 3. **From other machines on my local network.** The server listens on every network interface. Traffic isn't encrypted and anyone on the network can try to connect, so the installer asks you to confirm.
 4. **I'll enter the address to listen on.** For another VPN, such as WireGuard, or a specific network interface.
@@ -42,7 +42,7 @@ Your Librarian server:
   Dashboard:       http://marvin.tail123.ts.net:8787
   MCP server URL:  http://marvin.tail123.ts.net:8787/mcp
 
-  Admin token:     lib…
+  Admin token:     lib_…
   Save it in your password manager: you sign in to the dashboard with it.
   See it again on this machine with: npx @the-librarian/cli@next admin-token
 
@@ -54,7 +54,7 @@ Connect another machine (this code works once, for 10 minutes):
 - **MCP server URL** is the address agents connect to. The installer sets it up for you; you only need it to connect a harness by hand.
 - **Admin token** gives full control of the server. It's only shown in an interactive terminal. Run `npx @the-librarian/cli@next admin-token` on the server whenever you need it again.
 
-In scripts, answer the question with a flag: `--access tailscale`, `--access local`, `--access network`, or `--host <address>` for any other address. With none of these and no terminal, the installer keeps the previous choice, or this machine only on a first install.
+Running `install` again asks the same question, and pressing Enter keeps the current address. In scripts, answer the question with a flag: `--access tailscale`, `--access local`, `--access network`, or `--host <address>` for any other address. With none of these and no terminal, the installer keeps the previous choice, or this machine only on a first install.
 
 ## 2. Connect your other machines
 
@@ -64,9 +64,9 @@ On each machine where you use agents, run the command the installer printed:
 npx @the-librarian/cli@next install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234
 ```
 
-A pairing code works once and expires after 10 minutes. Make more in the dashboard under **Settings & Connect**.
+A pairing code works once and expires after 10 minutes. Make more in the dashboard under **Settings & Connect**. The installer only shows a code in an interactive terminal; in scripts, make one in the dashboard.
 
-Pairing gives the machine its own **device token**, saved in its [settings file](/reference/settings/). A device token can send sessions and search them, but it can't change the server's settings. Revoke a machine in **Settings & Connect** without affecting the others. The server machine's own agents use a device token too, never the admin token.
+Pairing gives the machine its own **device token**, saved in its [settings file](/reference/settings/). A device token can send sessions and search them, but it can't change the server's settings. Revoke a machine in **Settings & Connect** without affecting the others. The server machine's own agents use a device token too, never the admin token. (Earlier betas used the admin token there; `install` or `update` switches it.)
 
 The installer connects every supported agent it finds on the machine. Limit it with `--harnesses claude,pi`. Each harness's page under **Connect** has the details.
 

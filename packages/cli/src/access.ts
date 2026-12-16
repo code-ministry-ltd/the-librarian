@@ -33,11 +33,19 @@ export function urlHost(host: string): string {
   return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 }
 
-/** This machine's first LAN IPv4 address (skipping loopback and Tailscale's 100.64.0.0/10). */
+/** Interfaces that are virtual bridges or tunnels on this host, never the LAN. */
+const VIRTUAL_INTERFACE_RE =
+  /^(docker|br-|veth|virbr|vmnet|vboxnet|cni|flannel|podman|lxc|lxd|tun|tap|utun|wg|tailscale|zt)/i;
+
+/**
+ * This machine's LAN IPv4 address: the first non-loopback address that isn't in Tailscale's
+ * 100.64.0.0/10 range or on a virtual bridge (Docker, libvirt, VPN tunnels).
+ */
 export function lanIPv4(
   interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces(),
 ): string | null {
-  for (const addrs of Object.values(interfaces)) {
+  for (const [name, addrs] of Object.entries(interfaces)) {
+    if (VIRTUAL_INTERFACE_RE.test(name)) continue;
     for (const a of addrs ?? []) {
       if (a.family !== "IPv4" || a.internal) continue;
       const [first, second] = a.address.split(".").map(Number);
@@ -48,20 +56,28 @@ export function lanIPv4(
   return null;
 }
 
-function forBindHost(
-  kind: AccessKind,
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
+const ALL_INTERFACES = new Set(["0.0.0.0", "::"]);
+
+/**
+ * The one place that turns an address into a choice: what kind it is, and the address other
+ * machines use for it. `kind` names the option picked; otherwise it is worked out from the address.
+ */
+function classify(
   bindHost: string,
   ts: TailscaleInfo,
   lan: () => string | null,
+  kind?: AccessKind,
 ): AccessChoice {
   const host = validateBindHost(bindHost);
-  if (host === "0.0.0.0" || host === "::") {
-    return { kind, bindHost: host, publicHost: lan() ?? os.hostname() };
+  if (LOOPBACK.has(host)) return { kind: kind ?? "local", bindHost: host, publicHost: host };
+  if (ALL_INTERFACES.has(host)) {
+    return { kind: kind ?? "network", bindHost: host, publicHost: lan() ?? os.hostname() };
   }
   if (ts.ipv4 && host === ts.ipv4) {
-    return { kind, bindHost: host, publicHost: ts.dnsName ?? ts.ipv4 };
+    return { kind: kind ?? "tailscale", bindHost: host, publicHost: ts.dnsName ?? ts.ipv4 };
   }
-  return { kind, bindHost: host, publicHost: host };
+  return { kind: kind ?? "custom", bindHost: host, publicHost: host };
 }
 
 export function accessFor(
@@ -69,49 +85,35 @@ export function accessFor(
   ts: TailscaleInfo,
   lan: () => string | null = lanIPv4,
 ): AccessChoice {
-  if (kind === "tailscale") {
-    if (!ts.ipv4) {
-      throw new Error(
-        "Tailscale isn't running on this machine (`tailscale status` found no address). Start Tailscale, or choose another option.",
-      );
-    }
-    return forBindHost("tailscale", ts.ipv4, ts, lan);
+  if (kind === "tailscale" && !ts.ipv4) {
+    throw new Error(
+      "Tailscale isn't running on this machine (`tailscale status` found no address). Start Tailscale, or choose another option.",
+    );
   }
-  if (kind === "network") return forBindHost("network", "0.0.0.0", ts, lan);
-  return { kind: "local", bindHost: "127.0.0.1", publicHost: "127.0.0.1" };
+  const host = kind === "tailscale" ? ts.ipv4! : kind === "network" ? "0.0.0.0" : "127.0.0.1";
+  return classify(host, ts, lan, kind);
 }
 
-/** The choice that matches an address saved by an earlier install. */
-export function accessForSavedHost(
-  bindHost: string,
-  ts: TailscaleInfo,
-  lan: () => string | null = lanIPv4,
-): AccessChoice {
-  if (bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1") {
-    return { kind: "local", bindHost, publicHost: bindHost };
-  }
-  if (bindHost === "0.0.0.0" || bindHost === "::") return forBindHost("network", bindHost, ts, lan);
-  if (ts.ipv4 && bindHost === ts.ipv4) return forBindHost("tailscale", bindHost, ts, lan);
-  return forBindHost("custom", bindHost, ts, lan);
-}
-
+/** An address given with `--host`, typed at the prompt, or saved by an earlier install. */
 export function accessForHost(
   bindHost: string,
   ts: TailscaleInfo,
   lan: () => string | null = lanIPv4,
 ): AccessChoice {
-  return forBindHost("custom", bindHost, ts, lan);
+  return classify(bindHost, ts, lan);
 }
 
 /**
- * Ask who will connect. Tailscale is offered first, and is the default, when it is running.
- * Throws on an invalid typed address; returns null if the person declines the network warning.
+ * Ask who will connect. Tailscale is offered first when it is running. Enter keeps `saved` (an
+ * earlier install's address) when there is one, and otherwise picks the first option. Returns
+ * null if the person declines the network warning.
  */
 export async function askAccess(
   ask: AskFn,
   out: (line: string) => void,
   ts: TailscaleInfo,
   lan: () => string | null = lanIPv4,
+  saved?: string,
 ): Promise<AccessChoice | null> {
   const options: { kind: AccessKind; label: string }[] = [];
   if (ts.ipv4) {
@@ -130,6 +132,21 @@ export async function askAccess(
     label: "I'll enter the address to listen on (another VPN, or a specific network interface)",
   });
 
+  let previous: AccessChoice | null = null;
+  if (saved) {
+    try {
+      previous = classify(saved, ts, lan);
+    } catch {
+      previous = null;
+    }
+  }
+  const defaultIndex = previous
+    ? Math.max(
+        0,
+        options.findIndex((o) => o.kind === previous!.kind),
+      )
+    : 0;
+
   out("");
   out("Where will you use The Librarian from?");
   out("Your sessions are personal data, so keep the server off the open internet.");
@@ -138,19 +155,33 @@ export async function askAccess(
       "Tip: Tailscale (https://tailscale.com) is the easiest safe way to reach it from your other machines.",
     );
   }
+  if (previous) out(`Currently listening on ${previous.bindHost}; press Enter to keep it.`);
   options.forEach((o, i) => out(`  ${i + 1}) ${o.label}`));
 
   let picked: (typeof options)[number] | undefined;
   while (!picked) {
-    const answer = (await ask(`Choose 1-${options.length} [1]: `)).trim();
-    const n = answer === "" ? 1 : Number.parseInt(answer, 10);
+    const answer = (await ask(`Choose 1-${options.length} [${defaultIndex + 1}]: `)).trim();
+    // Enter on a reinstall keeps the earlier address as it is, with no new questions.
+    if (answer === "" && previous) return previous;
+    const n = answer === "" ? defaultIndex + 1 : Number.parseInt(answer, 10);
     picked = Number.isInteger(n) ? options[n - 1] : undefined;
     if (!picked) out(`Please enter a number from 1 to ${options.length}.`);
   }
 
   if (picked.kind === "custom") {
-    const typed = (await ask("Address to listen on (an IP address of this machine): ")).trim();
-    return accessForHost(typed, ts, lan);
+    const fallback = previous?.kind === "custom" ? previous.bindHost : "";
+    for (;;) {
+      const typed = (
+        await ask(
+          `Address to listen on (an IP address of this machine)${fallback ? ` [${fallback}]` : ""}: `,
+        )
+      ).trim();
+      try {
+        return accessForHost(typed || fallback, ts, lan);
+      } catch (e) {
+        out((e as Error).message);
+      }
+    }
   }
   if (picked.kind === "network") {
     out("Anyone on your network will be able to reach this server, and traffic is not encrypted.");

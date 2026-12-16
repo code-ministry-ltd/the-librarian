@@ -3,7 +3,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertNotV1DataDir } from "@the-librarian/server-node/config";
+import { assertNotV1DataDir, openConfigStore } from "@the-librarian/server-node/config";
 import {
   defaultDataDir,
   readClientConfig,
@@ -39,6 +39,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   }
 
   let serviceFailed = false;
+  let token = cfg.token;
   if (cfg.mode === "local") {
     const nodeCheck = checkNodeVersion();
     if (!nodeCheck.ok) {
@@ -47,6 +48,16 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
     }
     const dataDir = cfg.dataDir ?? defaultDataDir(env);
     assertNotV1DataDir(dataDir);
+    // Earlier 2.0 betas gave this machine's harnesses the admin token. Swap it for a device
+    // token (before the restart below, so the server loads it).
+    if (!dry) {
+      const store = openConfigStore(dataDir);
+      const verdict = store.verifyToken(cfg.token);
+      if (verdict.valid && verdict.kind === "admin") {
+        token = store.createDevice(`${cfg.machine} (server)`).token;
+        out("This machine's agents now use their own device token instead of the admin token.");
+      }
+    }
     let fallbackHost = DEFAULT_LOCAL_HOST;
     let fallbackPort = DEFAULT_LOCAL_PORT;
     try {
@@ -77,7 +88,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   for (const h of cfg.wiredHarnesses) {
     const res = wireHarness(
       h,
-      { mcpUrl: cfg.mcpUrl, token: cfg.token, machine: cfg.machine },
+      { mcpUrl: cfg.mcpUrl, token, machine: cfg.machine },
       { env, dryRun: dry },
     );
     out(`  [${res.harness}] ${res.note}`);
@@ -86,7 +97,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
 
   if (!dry) {
     const carried = carryOptOuts(cfg, env);
-    const next = { ...cfg, ...carried.optOuts, updatedAt: new Date().toISOString() };
+    const next = { ...cfg, token, ...carried.optOuts, updatedAt: new Date().toISOString() };
     writeClientConfig(next, env);
     for (const line of carried.fromShell) out(`Kept your shell's opt-out in client.json: ${line}`);
     removeLegacyEnvSnippet(env);

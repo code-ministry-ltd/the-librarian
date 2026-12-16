@@ -126,6 +126,7 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
       platform: "linux",
       runCmd,
       fetchImpl: mockLivePairFetch,
+      interactive: true,
       writeOut: (l) => output.push(l),
       writeErr: (l) => output.push(`ERR:${l}`),
     });

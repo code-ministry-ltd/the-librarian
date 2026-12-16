@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { openConfigStore } from "@the-librarian/server-node/config";
 import { afterEach, describe, expect, it } from "vitest";
-import { askAccess, lanIPv4 } from "../src/access.js";
+import { accessForHost, askAccess, lanIPv4 } from "../src/access.js";
 import { readClientConfig, runCli, runInstall } from "../src/index.js";
 
 const TAILSCALE = { available: true, dnsName: "marvin.tail123.ts.net", ipv4: "100.64.1.5" };
@@ -75,9 +75,47 @@ describe("choosing who can reach the server", () => {
     );
     expect(custom).toEqual({ kind: "custom", bindHost: "10.8.0.2", publicHost: "10.8.0.2" });
     expect(lines).toContain("Please enter a number from 1 to 4.");
-    await expect(askAccess(scriptedAsk(["4", "a b"]).ask, () => {}, TAILSCALE)).rejects.toThrow(
-      /Invalid bind host/,
+
+    // A bad typed address is asked again rather than ending the install.
+    const retried: string[] = [];
+    const typed = await askAccess(
+      scriptedAsk(["4", "a b", "10.8.0.3"]).ask,
+      (l) => retried.push(l),
+      TAILSCALE,
     );
+    expect(typed?.bindHost).toBe("10.8.0.3");
+    expect(retried.join("\n")).toContain("Invalid bind host");
+  });
+
+  it("on a reinstall, Enter keeps the earlier address with no new questions", async () => {
+    const { ask, asked } = scriptedAsk([""]);
+    const kept = await askAccess(
+      ask,
+      () => {},
+      TAILSCALE,
+      () => "192.168.1.20",
+      "0.0.0.0",
+    );
+    expect(kept).toEqual({ kind: "network", bindHost: "0.0.0.0", publicHost: "192.168.1.20" });
+    expect(asked).toEqual(["Choose 1-4 [3]: "]);
+    const wg = await askAccess(scriptedAsk([""]).ask, () => {}, TAILSCALE, undefined, "10.8.0.2");
+    expect(wg).toMatchObject({ kind: "custom", bindHost: "10.8.0.2" });
+  });
+
+  it("treats loopback, wildcard and the Tailscale address the same however they are given", () => {
+    for (const host of ["127.0.0.1", "localhost", "::1"]) {
+      expect(accessForHost(host, TAILSCALE).kind).toBe("local");
+    }
+    expect(accessForHost("0.0.0.0", TAILSCALE, () => "192.168.1.20")).toMatchObject({
+      kind: "network",
+      publicHost: "192.168.1.20",
+    });
+    expect(accessForHost("100.64.1.5", TAILSCALE).publicHost).toBe("marvin.tail123.ts.net");
+    // Saved Tailscale address while Tailscale is down: kept as typed, not lost.
+    expect(accessForHost("100.64.1.5", NO_TAILSCALE)).toMatchObject({
+      kind: "custom",
+      publicHost: "100.64.1.5",
+    });
   });
 
   it("finds a LAN address, skipping loopback and Tailscale's range", () => {
@@ -85,6 +123,8 @@ describe("choosing who can reach the server", () => {
       lanIPv4({
         lo: [{ address: "127.0.0.1", family: "IPv4", internal: true } as never],
         tailscale0: [{ address: "100.101.1.2", family: "IPv4", internal: false } as never],
+        docker0: [{ address: "172.17.0.1", family: "IPv4", internal: false } as never],
+        virbr0: [{ address: "192.168.122.1", family: "IPv4", internal: false } as never],
         eth0: [{ address: "192.168.1.20", family: "IPv4", internal: false } as never],
       }),
     ).toBe("192.168.1.20");
@@ -116,8 +156,10 @@ describe("librarian install on the server machine", () => {
       return { ok: true, stdout: "", stderr: "" };
     };
     const pairingRequests: string[] = [];
+    let failFirst = 2; // the service is still starting for the first two requests
     const fetchImpl = (async (input: string | URL | Request) => {
       pairingRequests.push(String(input));
+      if (failFirst-- > 0) throw new TypeError("fetch failed: ECONNREFUSED");
       return new Response(
         JSON.stringify({
           code: "ABCD-1234",
@@ -160,7 +202,8 @@ describe("librarian install on the server machine", () => {
       "npx @the-librarian/cli@next install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234",
     );
     expect(text).toMatch(/this code works once, for (9|10) minutes/);
-    expect(pairingRequests).toEqual(["http://100.64.1.5:8787/api/pairing/code"]);
+    // Retried while the service started, then got a code.
+    expect(pairingRequests).toEqual(Array(3).fill("http://100.64.1.5:8787/api/pairing/code"));
 
     // Listens on the Tailscale address; this machine connects to it directly.
     const unit = fs.readFileSync(
@@ -198,11 +241,102 @@ describe("librarian install on the server machine", () => {
     expect(openConfigStore(dataDir).listDevices()).toHaveLength(1);
     expect(again.join("\n")).not.toContain(adminToken);
     expect(again.join("\n")).toContain("not shown, because this isn't an interactive terminal");
+    // No pairing code is fetched or printed without a person at a terminal.
+    expect(again.join("\n")).not.toContain("ABCD-1234");
+    expect(pairingRequests).toHaveLength(3);
 
     // `librarian admin-token` shows it again on this machine.
     const shown: string[] = [];
     expect(await runCli(["admin-token"], { env, writeOut: (l) => shown.push(l) })).toBe(0);
     expect(shown).toEqual([adminToken]);
+  });
+
+  it("moves an earlier beta's harnesses off the admin token, on install and on update", async () => {
+    const { home, env, runCmd, fetchImpl } = setup(false);
+    const dataDir = path.join(home, "data");
+    const store = openConfigStore(dataDir);
+    const adminToken = store.getConfig().adminToken;
+    const writeBetaConfig = () => {
+      const cfgDir = path.join(home, ".config", "the-librarian");
+      fs.mkdirSync(cfgDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(cfgDir, "client.json"),
+        JSON.stringify({
+          version: 2,
+          mode: "local",
+          mcpUrl: "http://127.0.0.1:8787/mcp",
+          token: adminToken,
+          machine: "marvin",
+          dataDir,
+          bindHost: "127.0.0.1",
+          bindPort: 8787,
+          wiredHarnesses: ["claude"],
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+    };
+    const deps = { env, platform: "linux" as const, runCmd, fetchImpl, writeOut: () => {} };
+
+    writeBetaConfig();
+    expect(await runCli(["update"], deps)).toBe(0);
+    const afterUpdate = readClientConfig(env)!.token;
+    expect(openConfigStore(dataDir).verifyToken(afterUpdate)).toMatchObject({ kind: "device" });
+    const claude = fs.readFileSync(path.join(home, ".claude.json"), "utf8");
+    expect(claude).toContain(afterUpdate);
+    expect(claude).not.toContain(adminToken);
+
+    writeBetaConfig();
+    expect(await runCli(["install", "--harnesses", "claude"], deps)).toBe(0);
+    const afterInstall = readClientConfig(env)!.token;
+    expect(afterInstall).not.toBe(adminToken);
+    expect(openConfigStore(dataDir).verifyToken(afterInstall)).toMatchObject({ kind: "device" });
+  });
+
+  it("--host 127.0.0.1 is 'only this machine': no pairing command for an unreachable address", async () => {
+    const { env, runCmd, fetchImpl, pairingRequests, home } = setup(true);
+    const lines: string[] = [];
+    const code = await runCli(
+      [
+        "install",
+        "--host",
+        "127.0.0.1",
+        "--harnesses",
+        "claude",
+        "--data-dir",
+        path.join(home, "d"),
+      ],
+      { env, platform: "linux", runCmd, fetchImpl, writeOut: (l) => lines.push(l) },
+    );
+    expect(code).toBe(0);
+    expect(lines.join("\n")).toContain("Only this machine can connect.");
+    expect(lines.join("\n")).not.toContain("--remote");
+    expect(pairingRequests).toEqual([]);
+  });
+
+  it("--access network prints the LAN address for other machines; this machine uses loopback", async () => {
+    const { env, runCmd, fetchImpl, home } = setup(false);
+    const lines: string[] = [];
+    const res = await runInstall({
+      mode: "local",
+      access: "network",
+      dataDir: path.join(home, "d"),
+      harnessesRaw: "claude",
+      env,
+      platform: "linux",
+      runCmd,
+      fetchImpl,
+      sleepMs: async () => {},
+      interactive: false,
+      writeOut: (l) => lines.push(l),
+    });
+    expect(res.exitCode).toBe(0);
+    const cfg = readClientConfig(env)!;
+    expect(cfg.bindHost).toBe("0.0.0.0");
+    expect(cfg.mcpUrl).toBe("http://127.0.0.1:8787/mcp");
+    const dashboard = lines.find((l) => l.includes("Dashboard:"));
+    expect(dashboard).toBeDefined();
+    expect(dashboard).not.toContain("127.0.0.1");
+    expect(lines.join("\n")).toContain("make a pairing code in the dashboard");
   });
 
   it("--access local says only this machine can connect and asks the server for no pairing code", async () => {
