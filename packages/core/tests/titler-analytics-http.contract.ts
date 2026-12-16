@@ -31,7 +31,7 @@ import {
  * - Streamable HTTP MCP handler + pluggable `ToolRegistry`
  * - Hono HTTP router with `AuthContext` seam (`/healthz`, `/primer.md`, `/mcp`, `/transcript`, `/api/*`).
  *
- * Executed on BOTH Node 24 (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
+ * Executed on BOTH Node (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
  */
 export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Promise<void> {
   const db = createDb();

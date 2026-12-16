@@ -12,7 +12,7 @@ Usage:
   librarian <command> [options]
 
 Commands:
-  install               Set up local Node 24 server, pair a remote self-hosted server, or connect Cloud, and wire detected harnesses
+  install               Set up a local server, pair a remote self-hosted server, or connect Cloud, and wire detected harnesses
   update                Refresh the local background service and re-wire configured harnesses
   server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor
   import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine
@@ -20,7 +20,7 @@ Commands:
   doctor                Run end-to-end health, auth, permission, and harness diagnostics
 
 Install options:
-  --local               Install/configure the local Node 24 background service (default)
+  --local               Install/configure the local background service (default)
   --remote <url>        Connect to a remote self-hosted Librarian (e.g. over Tailscale)
   --pair-code <code>    Exchange an 8-char pairing code from a remote Librarian (with --remote)
   --token <token>       Explicit bearer token (alternative to --pair-code)

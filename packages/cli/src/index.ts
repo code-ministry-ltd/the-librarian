@@ -16,6 +16,6 @@ export { detectInstalledHarnesses, wireHarness } from "./harnesses.js";
 export { runImport, type ImportOptions, type ImportSummary } from "./import/command.js";
 export { readAllHarnesses, type ImportedConversation } from "./import/readers.js";
 export { runImportV1, type ImportV1Result } from "./import/v1-export.js";
-export { checkNode24 } from "./node-version.js";
+export { checkNodeVersion } from "./node-version.js";
 export { renderLaunchdPlist, renderSystemdUnit } from "./service.js";
 export { CLI_VERSION, cliUsage, parseArgs } from "./usage.js";

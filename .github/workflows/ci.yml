@@ -58,11 +58,15 @@ jobs:
         run: pnpm check:docs
 
   npm-install-smoke:
-    name: Fresh-machine npm install smoke (${{ matrix.os }})
+    name: Fresh-machine npm install smoke (${{ matrix.os }}${{ matrix.run-on-node && format(', Node {0}', matrix.run-on-node) || '' }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        # The oldest Node 2.x supports (node:sqlite with StatementSync.columns()).
+        include:
+          - os: ubuntu-latest
+            run-on-node: "22.16.0"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
 
@@ -85,6 +89,20 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Switch to the oldest supported Node
+        if: matrix.run-on-node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.run-on-node }}
+
+      - name: Tests that use node:sqlite, on the oldest supported Node
+        if: matrix.run-on-node
+        run: |
+          node --version
+          for pkg in packages/core packages/server-node packages/cli; do
+            (cd "$pkg" && node ../../node_modules/vitest/vitest.mjs run)
+          done
 
       - name: Pack, install the CLI into an empty HOME, start the server, probe it
         run: pnpm smoke:npm

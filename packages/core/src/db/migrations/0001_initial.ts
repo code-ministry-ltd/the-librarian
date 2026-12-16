@@ -1,7 +1,7 @@
 /**
  * Initial Librarian 2.0 schema (spec §4).
  *
- * Stored as individual DDL statements so both Node 24 `node:sqlite` and
+ * Stored as individual DDL statements so both Node `node:sqlite` and
  * Cloudflare Durable Object `ctx.storage.sql` execute every table, index,
  * FTS5 virtual table, and trigger identically without semicolon-splitting.
  *

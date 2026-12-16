@@ -1,4 +1,4 @@
-// Thin self-hosted Node 24 HTTP server composing `@the-librarian/core`'s Hono app
+// Thin self-hosted Node HTTP server composing `@the-librarian/core`'s Hono app
 // with `node:sqlite`, `<data-dir>/config.json` auth & pairing, maintenance scheduler,
 // SQLite/JSONL export, and static SPA serving.
 
@@ -191,7 +191,7 @@ function isSecureRequest(request: Request): boolean {
 }
 
 /**
- * Start the self-hosted Node 24 Librarian server.
+ * Start the self-hosted Node Librarian server.
  */
 export async function startLibrarianServer(
   options: StartServerOptions,

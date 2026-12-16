@@ -1,4 +1,4 @@
-// @the-librarian/server-node — Thin self-hosted Node 24 LTS server for The Librarian 2.0.
+// @the-librarian/server-node — Thin self-hosted Node server for The Librarian 2.0.
 
 import { CORE_SCHEMA_VERSION } from "@the-librarian/core";
 

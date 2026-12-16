@@ -127,7 +127,7 @@
         <tbody>
           <tr>
             <th scope="row">Process</th>
-            <td>One Node 24 service (<code>packages/server-node</code>)</td>
+            <td>One Node.js 22.16+ service (<code>packages/server-node</code>)</td>
             <td>Cloudflare Worker in front of Durable Objects</td>
           </tr>
           <tr>
@@ -155,7 +155,7 @@
           <dt>Decision</dt>
           <dd>
             <code>packages/core</code> has no <code>node:*</code>, <code>cloudflare:*</code> or
-            <code>wrangler</code> imports, and every core test runs on both Node 24 and
+            <code>wrangler</code> imports, and every core test runs on both Node and
             <code>workerd</code>.
           </dd>
           <dt>Constraint</dt>

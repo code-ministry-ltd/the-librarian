@@ -3,7 +3,7 @@ import { migrate } from "../../src/db/migrate.js";
 import { createNodeSqlDb } from "../helpers/node-sql-db.js";
 import { runSchemaContract } from "./schema.contract.js";
 
-describe("SQLite schema & migrations (Node 24 node:sqlite)", () => {
+describe("SQLite schema & migrations (Node node:sqlite)", () => {
   it("satisfies the full shared schema, FTS5 trigger, cascade, and transaction contract", () => {
     const handle = createNodeSqlDb();
     try {

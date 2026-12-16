@@ -1,7 +1,7 @@
 // Strict read-only SQL escape-hatch guard for `query_sessions` (spec §8.1, §11.1, §14).
 //
 // Enforces four defense-in-depth layers in pure Web-Standard TypeScript (zero
-// `node:*` imports, identical behaviour on Node 24 `node:sqlite` and Cloudflare
+// `node:*` imports, identical behaviour on Node `node:sqlite` and Cloudflare
 // Durable Object SQLite):
 //   1. Scope-aware single-`SELECT` / non-recursive `WITH ... SELECT` lexer & walker
 //      forbidding writes, DDL, PRAGMA/ATTACH/transactions, dangerous/OOM functions,

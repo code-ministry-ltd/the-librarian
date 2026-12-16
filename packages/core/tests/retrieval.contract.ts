@@ -194,7 +194,7 @@ function seed20SyntheticSessions(db: SqlDb): void {
 
 /**
  * Shared dual-runtime 20-session synthetic retrieval + telemetry contract.
- * Runs on BOTH Node 24 (`node:sqlite` readOnly) and Cloudflare `workerd` DO SQLite.
+ * Runs on BOTH Node (`node:sqlite` readOnly) and Cloudflare `workerd` DO SQLite.
  */
 export function runRetrievalContract(createDb: () => SqlDb): void {
   const db = createDb();

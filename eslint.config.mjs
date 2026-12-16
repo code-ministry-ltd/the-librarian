@@ -78,7 +78,7 @@ export default tseslint.config(
     },
   },
 
-  // Runtime-purity guard: @the-librarian/core runs identically in Node 24 LTS
+  // Runtime-purity guard: @the-librarian/core runs identically in Node
   // and Cloudflare workerd. Zero Node.js or Cloudflare runtime imports allowed.
   // (Global purity is enforced by packages/core/tsconfig.json `"types": []`.)
   {
@@ -96,7 +96,7 @@ export default tseslint.config(
             {
               group: ["node:*", "cloudflare:*", "@cloudflare/*", "wrangler"],
               message:
-                "@the-librarian/core must stay free of Node and Cloudflare runtime imports so it runs in both Node 24 and workerd.",
+                "@the-librarian/core must stay free of Node and Cloudflare runtime imports so it runs in both Node and workerd.",
             },
           ],
         },

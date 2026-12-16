@@ -38,7 +38,7 @@ function executeStatement<T extends SqlRow>(
 }
 
 /**
- * Create a real Node 24 `node:sqlite` database backed by a temp file so we also
+ * Create a real Node `node:sqlite` database backed by a temp file so we also
  * exercise a dedicated OS-level `readOnly: true` connection for `queryReadOnly`.
  */
 export function createNodeSqlDb(): NodeSqlDbHandle {

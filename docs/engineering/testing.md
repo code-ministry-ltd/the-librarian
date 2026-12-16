@@ -26,7 +26,7 @@ Push every test as far down the pyramid as it can go without losing realism:
 
 1. **Unit & Security Invariants (Vitest — milliseconds, bulk of suite)**
    - Secret redaction, failure-aware tool breadcrumbs, model token/cost normalisation, sampled-skeleton builder, and adversarial `sql-guard.ts` rejection (writes, `PRAGMA`, `ATTACH`, `RECURSIVE` CTEs, Cartesian joins, >50-byte `LIKE`, unindexed full `turns` scans via `EXPLAIN QUERY PLAN`).
-2. **Dual-Runtime Core Contract Suite (Vitest: Node 24 `node:sqlite` + Cloudflare `workerd`)**
+2. **Dual-Runtime Core Contract Suite (Vitest: Node `node:sqlite` + Cloudflare `workerd`)**
    - The exact same core suite runs against real in-memory `node:sqlite` AND real Miniflare/`workerd` Durable Object SQLite (`@cloudflare/vitest-plugin`).
    - Covers migrations, idempotent ingestion, `usage_daily` rollups, all 4 MCP tools (incl. `mode: "resume"`), `rowsRead` budgets, and content-free `mcp_events`.
 3. **Integration, Privacy & Harness Parity (Vitest + `pytest`)**

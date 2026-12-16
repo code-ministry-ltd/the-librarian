@@ -1,4 +1,4 @@
-// Native Node 24 background service manager (systemd --user / macOS launchd),
+// Native Node background service manager (systemd --user / macOS launchd),
 // and Tailscale detection.
 
 import { execFileSync } from "node:child_process";

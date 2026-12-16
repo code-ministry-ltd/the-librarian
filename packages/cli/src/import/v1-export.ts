@@ -182,7 +182,7 @@ async function collectSqliteMemories(
     const msg = e instanceof Error ? e.message : String(e);
     if (msg.includes("node:sqlite") || msg.includes("ERR_UNKNOWN_BUILTIN_MODULE")) {
       throw new Error(
-        `Reading ${candidates[0]} requires Node 24 LTS (node:sqlite). Upgrade to Node 24 or export markdown vault files.`,
+        `Reading ${candidates[0]} requires Node 22.16 or newer (node:sqlite). Upgrade Node or export markdown vault files.`,
         { cause: e },
       );
     }

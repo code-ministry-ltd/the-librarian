@@ -10,7 +10,7 @@ import type { SqlDb } from "../../src/db/types.js";
 
 /**
  * Shared behavioural contract suite for `@the-librarian/core` schema & migrations.
- * Runs identically against real Node 24 `node:sqlite` AND real Cloudflare `workerd` DO SQLite.
+ * Runs identically against real Node `node:sqlite` AND real Cloudflare `workerd` DO SQLite.
  */
 export function runSchemaContract(db: SqlDb): void {
   // 1. Fresh DB reads version 0 WITHOUT mutating sqlite_master, migrates cleanly, and is idempotent.

@@ -81,7 +81,7 @@ function createNodeSessionFetch() {
 
 /**
  * Layer 2/3 DOM interactive component suite (happy-dom + React Testing Library)
- * wired directly to a REAL `startLibrarianServer` + REAL Node 24 `node:sqlite` via
+ * wired directly to a REAL `startLibrarianServer` + REAL Node `node:sqlite` via
  * `server.fetch` (in-process, zero mocked API responses, zero Playwright overhead!).
  */
 describe("Reading Room interactive dashboard views (happy-dom + real server-node)", () => {

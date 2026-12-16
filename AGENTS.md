@@ -1,6 +1,6 @@
 # AGENTS.md
 
-You are working on [The Librarian](https://github.com/code-ministry-ltd/the-librarian) v2.0 — an open-source, lossless transcript memory and token-analytics layer for AI agents (Node 24 LTS + pure Web-Standard core shared with Cloudflare Cloud). Read this before your first commit and follow it on every change.
+You are working on [The Librarian](https://github.com/code-ministry-ltd/the-librarian) v2.0 — an open-source, lossless transcript memory and token-analytics layer for AI agents (Node.js (22.16+) + pure Web-Standard core shared with Cloudflare Cloud). Read this before your first commit and follow it on every change.
 
 ## Mandatory references (read before acting)
 
@@ -15,7 +15,7 @@ You are working on [The Librarian](https://github.com/code-ministry-ltd/the-libr
 2. **Privacy beats convenience.** Private mode (`[librarian:private=on]`) strips all prose, tool calls, project names, and real `session_id`s **client-side** before upload (anonymous token counts stay on unless an org admin disables private mode). Bearer tokens go in headers only, never URLs, logs, or errors. Never commit real transcripts or secrets.
 3. **GitGuardian fixture rule.** Never commit secret-shaped literals anywhere in source or tests (even redaction tests). Assemble them at runtime from short sub-threshold parts.
 4. **Fail-soft in harnesses.** A Librarian / network / parse error must never throw out of a harness hook, block a turn, or leak a stack trace into model context.
-5. **Keep `packages/core` runtime-pure.** Zero `node:*`, `cloudflare:*`, `@cloudflare/*`, or `wrangler` imports in `packages/core` (enforced by ESLint). Every core test runs on both Node 24 `node:sqlite` and Cloudflare `workerd`.
+5. **Keep `packages/core` runtime-pure.** Zero `node:*`, `cloudflare:*`, `@cloudflare/*`, or `wrangler` imports in `packages/core` (enforced by ESLint). Every core test runs on both Node `node:sqlite` and Cloudflare `workerd`.
 6. **Sacred cross-harness contracts.** The 4 read-only MCP tools (`list_sessions`, `search_sessions`, `read_session`, `query_sessions`), the primer (`packages/core/src/primer.ts`), and the `/toggle-private` + `/continue` slash commands stay in lockstep across all 8 `integrations/`. Never add agent write tools or unsolicited session-start journal injection.
 7. **Functional tests & strict test pyramid.** Test behaviour against real SQLite / real `workerd` — not internal implementation details or mocks. Be **very sparing with Playwright browser E2E tests** (thin primary smoke flows only; see `docs/engineering/testing.md`).
 8. **Two blind reviews before every PR.** Never open a PR or mark a task done without running `pnpm review:prompts` and completing both fresh-context blind reviews (`docs/engineering/review.md`). Record both verdicts in the PR body.

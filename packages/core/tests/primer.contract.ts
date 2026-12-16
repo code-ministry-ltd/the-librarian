@@ -9,7 +9,7 @@ import {
   writePrimerAddendum,
 } from "../src/primer.js";
 
-/** Shared Node 24 + workerd contract for primer persistence in `meta`. */
+/** Shared Node + workerd contract for primer persistence in `meta`. */
 export function runPrimerDbContract(db: SqlDb): void {
   migrate(db);
   expect(readPrimerAddendum(db)).toBe("");

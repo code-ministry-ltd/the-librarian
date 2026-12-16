@@ -5,7 +5,7 @@
 //   4. `querySessions`  — read-only SQLite SQL escape hatch via `sql-guard`
 //
 // Pure Web-Standard TypeScript (zero `node:*` imports); runs identically on
-// Node 24 (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
+// Node (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
 
 import type { SqlDb, SqlParam, SqlRow } from "./db/types.js";
 import { recordMcpEvent, type McpCallerContext, type McpToolName } from "./mcp-events.js";

@@ -15,7 +15,7 @@ export class BodyTooLargeError extends Error {
 
 /**
  * Read a Fetch `Request` body as UTF-8 text while enforcing a hard byte limit
- * during streaming (works identically on Node 24 and Cloudflare `workerd`).
+ * during streaming (works identically on Node and Cloudflare `workerd`).
  */
 export async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
   const contentLengthHeader = request.headers.get("content-length");

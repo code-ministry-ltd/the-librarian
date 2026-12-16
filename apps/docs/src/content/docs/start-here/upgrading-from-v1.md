@@ -11,7 +11,7 @@ The Librarian 2.0 is a different product from 1.x, not an update to it. It is in
 | Agent tools | 8 verbs, including write tools (`remember`, `store_handoff`, …) | 4 read-only tools: `list_sessions`, `search_sessions`, `read_session`, `query_sessions` |
 | Who writes | A curator LLM files and grooms memories | Nobody: capture hooks upload transcripts, and agents search them directly |
 | Slash commands | `/handoff`, `/takeover`, `/toggle-private` | `/continue`, `/toggle-private` |
-| Server | Docker container (MCP on one port, dashboard on `:3042`) | Node 24 service, no Docker (MCP and dashboard on `:8787`) |
+| Server | Docker container (MCP on one port, dashboard on `:3042`) | Node.js service (22.16+), no Docker (MCP and dashboard on `:8787`) |
 
 ## Nothing changes for 1.x
 

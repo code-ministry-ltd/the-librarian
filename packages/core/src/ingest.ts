@@ -1,7 +1,7 @@
 // Lossless, idempotent transcript & token-usage ingestion + hard-delete (spec §4, §5.2, §7.1, §8.3).
 //
 // Pure Web-Standard TypeScript (zero `node:*` imports), running identically on
-// Node 24 (`node:sqlite`) and Cloudflare Durable Object SQLite (`workerd`).
+// Node (`node:sqlite`) and Cloudflare Durable Object SQLite (`workerd`).
 
 import type { SqlDb } from "./db/types.js";
 import { canonicalizeModel } from "./model-pricing.js";

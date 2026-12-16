@@ -1,6 +1,6 @@
 // Shared Web-Standard Hono HTTP router for The Librarian 2.0 (spec §3, §8).
 //
-// Identical routes serve BOTH self-hosted Node 24 (`@the-librarian/server-node`)
+// Identical routes serve BOTH self-hosted Node (`@the-librarian/server-node`)
 // and Cloudflare Workers / Durable Objects (`the-librarian-cloud`), separated
 // cleanly by the injected `AuthContext` seam and optional `ToolRegistry` / `LlmClient`.
 

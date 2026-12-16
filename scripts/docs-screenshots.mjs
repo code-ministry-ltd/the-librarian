@@ -233,7 +233,7 @@ async function seedDemoData(baseUrl, adminToken, db) {
           seq: 2,
           role: "assistant",
           ts: ym(2, 18),
-          text: "Finalised single-schema design shared between Node 24 node:sqlite and Cloudflare Durable Object SQLite.",
+          text: "Finalised single-schema design shared between Node node:sqlite and Cloudflare Durable Object SQLite.",
         },
       ],
       usage: [
@@ -264,7 +264,7 @@ async function seedDemoData(baseUrl, adminToken, db) {
   // Give the primary session a crisp human title so L2 looks authentic.
   db.exec(`UPDATE sessions SET title = ?, summary = ? WHERE id = ?`, [
     "Harden read-only SQL guard & EXPLAIN checks",
-    "Tightened AST + EXPLAIN QUERY PLAN validation to block unindexed full turns scans across Node 24 and workerd.",
+    "Tightened AST + EXPLAIN QUERY PLAN validation to block unindexed full turns scans across Node and workerd.",
     "demo-claude-sql-guard",
   ]);
 

@@ -12,7 +12,7 @@ import {
   resolveHome,
 } from "../client-config.js";
 import { detectInstalledHarnesses } from "../harnesses.js";
-import { checkNode24 } from "../node-version.js";
+import { checkNodeVersion, MIN_NODE_VERSION } from "../node-version.js";
 import {
   defaultCommandRunner,
   installNativeService,
@@ -48,8 +48,8 @@ export async function runDoctor(opts: {
   const checks: string[] = [];
   let hasError = false;
 
-  const node = checkNode24();
-  checks.push(`node: v${node.version} (${node.ok ? "ok — Node 24+ LTS" : "warn — <24"})`);
+  const node = checkNodeVersion();
+  checks.push(`node: v${node.version} (${node.ok ? "ok" : `warn — needs ${MIN_NODE_VERSION}+`})`);
 
   const cfg = readClientConfig(env);
   const cfgPath = clientConfigPath(env);
@@ -170,7 +170,7 @@ export async function runServerCommand(opts: ServerCommandOptions): Promise<numb
   }
 
   if (opts.subcommand === "up") {
-    const nodeCheck = checkNode24();
+    const nodeCheck = checkNodeVersion();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
       return 1;

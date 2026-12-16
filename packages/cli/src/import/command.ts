@@ -13,7 +13,7 @@ import {
   resolveMachine,
   type HarnessId,
 } from "../client-config.js";
-import { checkNode24 } from "../node-version.js";
+import { checkNodeVersion } from "../node-version.js";
 import { readAllHarnesses, type ImportedConversation } from "./readers.js";
 
 const CHUNK_SIZE = 500;
@@ -142,7 +142,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   const harnesses = opts.harnesses && opts.harnesses.length > 0 ? opts.harnesses : ALL_HARNESSES;
   const machine = resolveMachine(opts.machine ?? readClientConfig(env)?.machine);
 
-  // Only require Node 24's built-in `node:sqlite` when --direct is used OR when a
+  // Only require Node's built-in `node:sqlite` when --direct is used OR when a
   // SQLite-backed harness DB actually exists on disk (lets JSONL-only machines run on Node 22).
   const home = resolveHome(env);
   const xdgData = env.XDG_DATA_HOME?.trim() || path.join(home, ".local", "share");
@@ -153,7 +153,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     (harnesses.includes("hermes") && fs.existsSync(path.join(hermesHome, "state.db")));
 
   if (opts.direct === true || hasSqliteSource) {
-    const nodeCheck = checkNode24();
+    const nodeCheck = checkNodeVersion();
     if (!nodeCheck.ok) {
       err(nodeCheck.message);
       return {

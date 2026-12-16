@@ -31,7 +31,7 @@ function expectIngestError(fn: () => unknown, expectedCode: string): void {
 /**
  * Shared real-SQLite ingestion, incremental multi-delta updates, privacy, dedupe,
  * cross-member authz, usage_daily parity, and cascade hard-delete contract.
- * Runs on BOTH Node 24 (`node:sqlite`) and Cloudflare `workerd` DO SQLite.
+ * Runs on BOTH Node (`node:sqlite`) and Cloudflare `workerd` DO SQLite.
  */
 export function runIngestContract(createDb: () => SqlDb): void {
   const db = createDb();
