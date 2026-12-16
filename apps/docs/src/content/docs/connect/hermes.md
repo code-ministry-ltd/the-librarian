@@ -11,7 +11,9 @@ Configure the provider inside Hermes: run `hermes memory setup` (or use the Herm
 
 If you also use other harnesses, `npx @the-librarian/cli@next install --harnesses hermes` writes The Librarian's [settings file](/reference/settings/) instead, and writes nothing into Hermes. The provider uses that file only when Hermes has no URL and token of its own; settings saved in Hermes always win.
 
-Either way, turning capture off in Hermes (*Auto-Capture Turns*) or with `autoSave: false` in the settings file stops capture.
+Either way, any opt-out wins: turning off *Auto-Capture Turns* in Hermes, `autoSave: false` in the settings file, or `LIBRARIAN_AUTO_SAVE=false` in Hermes's `.env` (as 1.x advised) stops capture. `LIBRARIAN_ALLOW_PRIVATE_MODE=false` there, or `allowPrivateMode: false` in the settings file, refuses private mode.
+
+Hermes stores the token as `LIBRARIAN_AGENT_TOKEN` in its `.env`. If that line is missing, Hermes falls back to the same name in your shell, which Librarian 1.x exports, so save the token in Hermes when the two versions share a machine.
 
 ## Backfill existing `state.db` sessions
 

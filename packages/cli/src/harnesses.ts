@@ -297,6 +297,23 @@ function wireClaudeHooks(
 const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension${IS_PRERELEASE ? "@next" : ""}`;
 const PI_EXTENSION_SOURCE_RE = /^npm:@the-librarian\/pi-extension(@.*)?$/;
 
+/** The `/mcp` URL saved by `hermes memory setup` (non-secret), or null. */
+function readHermesEndpoint(hermesHome: string): string | null {
+  for (const file of [
+    path.join(hermesHome, "librarian", "config.json"),
+    path.join(hermesHome, "librarian-plugin", "config.json"),
+  ]) {
+    try {
+      const endpoint = (JSON.parse(fs.readFileSync(file, "utf8")) as { endpoint?: unknown })
+        .endpoint;
+      return typeof endpoint === "string" && endpoint.trim() ? endpoint.trim() : null;
+    } catch {
+      // Absent or unreadable: try the next location.
+    }
+  }
+  return null;
+}
+
 export function wireHarness(
   harness: HarnessId,
   target: HarnessWireTarget,
@@ -437,11 +454,19 @@ export function wireHarness(
 
   if (harness === "hermes") {
     // The Hermes provider falls back to client.json itself, so there is nothing to write into Hermes.
+    // Settings saved with `hermes memory setup` win, so say when they name another server.
+    const hermesEndpoint = readHermesEndpoint(
+      env.HERMES_HOME?.trim() || path.join(home, ".hermes"),
+    );
+    const elsewhere =
+      hermesEndpoint && hermesEndpoint !== target.mcpUrl
+        ? ` Hermes already has ${hermesEndpoint} saved, which wins: change it in \`hermes memory setup\` to use this server.`
+        : "";
     return {
       harness,
       wired: true,
       files: [],
-      note: `Hermes's Librarian memory provider uses ${clientConfigPath(env)} unless a URL and token are saved in \`hermes memory setup\` (those win); choose "librarian" there if it isn't your provider yet.`,
+      note: `Hermes's Librarian memory provider uses ${clientConfigPath(env)} unless a URL and token are saved in \`hermes memory setup\` (those win); choose "librarian" there if it isn't your provider yet.${elsewhere}`,
     };
   }
 

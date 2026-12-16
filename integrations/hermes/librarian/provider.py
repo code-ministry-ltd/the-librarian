@@ -230,6 +230,11 @@ def _read_client_json(env: Mapping[str, str] | None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _secret_is_false(name: str, env: Mapping[str, str] | None) -> bool:
+    value = _read_secret(name, env)
+    return isinstance(value, str) and value.strip().lower() == "false"
+
+
 def _text(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -242,9 +247,11 @@ def load_config(
     people who install from the Hermes plugin store set it up. When those are incomplete, The
     Librarian's ``client.json`` (``librarian install``) supplies the server and token.
 
-    Opt-outs are combined so that any "off" wins: Hermes's Auto-Capture Turns or client.json's
-    ``autoSave: false`` stops capture, and client.json's ``allowPrivateMode: false`` refuses
-    private mode. A machine label set in Hermes wins over client.json's."""
+    Opt-outs are combined so that any "off" wins: Hermes's Auto-Capture Turns, client.json's
+    ``autoSave: false`` or ``LIBRARIAN_AUTO_SAVE=false`` in Hermes's secret store (``.env``, as the
+    1.x docs advised) stops capture; client.json's ``allowPrivateMode: false`` or
+    ``LIBRARIAN_ALLOW_PRIVATE_MODE=false`` there refuses private mode. Those store values can only
+    turn things off. A machine label set in Hermes wins over client.json's."""
     values = _read_raw_config(hermes_home) if hermes_home else {}
     client = _read_client_json(env)
     hermes_endpoint = _text(values.get("endpoint"))
@@ -264,8 +271,11 @@ def load_config(
         timeout_ms=int(timeout)
         if isinstance(timeout, int) and not isinstance(timeout, bool)
         else 15000,
-        auto_save=values.get("auto_save") is not False and client.get("autoSave") is not False,
-        allow_private_mode=client.get("allowPrivateMode") is not False,
+        auto_save=values.get("auto_save") is not False
+        and client.get("autoSave") is not False
+        and not _secret_is_false("LIBRARIAN_AUTO_SAVE", env),
+        allow_private_mode=client.get("allowPrivateMode") is not False
+        and not _secret_is_false("LIBRARIAN_ALLOW_PRIVATE_MODE", env),
     )
 
 
@@ -570,8 +580,8 @@ class LibrarianProvider(_Base):
             return ""
         hermes_home = self._resolve_hermes_home()
         raw = _read_raw_config(hermes_home) if hermes_home else {}
-        has_endpoint = isinstance(raw.get("endpoint"), str) and bool(raw.get("endpoint"))
-        has_token = bool(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env))
+        has_endpoint = _text(raw.get("endpoint")) is not None
+        has_token = _text(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env)) is not None
         if not has_endpoint and not has_token:
             return (
                 "Configure your Librarian /mcp endpoint and token with `hermes memory setup` "
