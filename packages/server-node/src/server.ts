@@ -152,6 +152,7 @@ function isProtectedPath(pathname: string): boolean {
   return (
     pathname === "/healthz" ||
     pathname === "/primer.md" ||
+    pathname === "/shelf/policy" ||
     pathname === "/mcp" ||
     pathname === "/transcript" ||
     pathname.startsWith("/api/")
