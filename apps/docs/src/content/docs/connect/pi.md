@@ -12,7 +12,7 @@ npx @the-librarian/cli@next install --harnesses pi
 source ~/.config/the-librarian/env.sh
 ```
 
-The installer registers `npm:@the-librarian/pi-extension` in `~/.pi/agent/settings.json` and writes `LIBRARIAN_MCP_URL`, `LIBRARIAN_AGENT_TOKEN`, and `LIBRARIAN_MACHINE` into `~/.config/the-librarian/env.sh` (`0600`).
+The installer registers `npm:@the-librarian/pi-extension@next` (the 2.0 beta) in `~/.pi/agent/settings.json`, replacing any earlier Librarian entry, and writes `LIBRARIAN_MCP_URL`, `LIBRARIAN_AGENT_TOKEN`, and `LIBRARIAN_MACHINE` into `~/.config/the-librarian/env.sh` (`0600`).
 
 ## Backfill existing Pi sessions
 

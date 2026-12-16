@@ -14,7 +14,7 @@ npx @the-librarian/cli@next install --harnesses aeven
 source ~/.config/the-librarian/env.sh
 ```
 
-2. Add `@the-librarian/cordis-plugin` to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
+2. Add `@the-librarian/cordis-plugin@next` (the 2.0 beta; plain `@the-librarian/cordis-plugin` is 1.x) to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
 
 ## Backfill existing Aeven sessions
 

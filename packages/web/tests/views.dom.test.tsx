@@ -298,6 +298,8 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     // 5. Settings & Connect: live draft primer preview, >2KB disable guard, and pairing code generation.
     fireEvent.click(screen.getByRole("button", { name: /settings & connect/i }));
     const addendumBox = await screen.findByLabelText(/operator addendum/i);
+    // With no paired machines, the hint shows the beta's install command (npm `next`, not 1.x).
+    expect(await screen.findByText("npx @the-librarian/cli@next install")).toBeTruthy();
     fireEvent.change(addendumBox, { target: { value: "Prefer strict TypeScript." } });
     fireEvent.click(screen.getByRole("button", { name: /preview full \/primer\.md/i }));
     expect(screen.getAllByText(/Prefer strict TypeScript\./).length).toBeGreaterThanOrEqual(2);

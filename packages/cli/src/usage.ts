@@ -1,17 +1,19 @@
 // Canonical CLI usage text (consumed by `scripts/docs-gen.mjs`) and zero-dep arg parser.
 
 export const CLI_VERSION = "2.0.0-alpha.0"; // x-release-please-version
+/** A pre-release (`2.0.0-beta.N`) is a 2.0 beta, published to npm `next`. */
+export const IS_PRERELEASE = CLI_VERSION.includes("-");
 /** Betas live on npm `next`; plain `@the-librarian/cli` (npm `latest`) is 1.x until the cutover. */
-export const CLI_PACKAGE = CLI_VERSION.includes("-")
-  ? "@the-librarian/cli@next"
-  : "@the-librarian/cli";
+export const CLI_PACKAGE = IS_PRERELEASE ? "@the-librarian/cli@next" : "@the-librarian/cli";
+/** The Cordis plugin (Aeven, DeepSeek Harness) from the same npm tag as this CLI. */
+export const CORDIS_PLUGIN_PACKAGE = `@the-librarian/cordis-plugin${IS_PRERELEASE ? "@next" : ""}`;
 export const DEFAULT_CLOUD_URL = "https://the-librarian.codeministry.net";
 export const DEFAULT_LOCAL_PORT = 8787;
 export const DEFAULT_LOCAL_HOST = "127.0.0.1";
 
 export function cliUsage(): string {
   return [
-    `The Librarian CLI${CLI_VERSION.includes("-") ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
+    `The Librarian CLI${IS_PRERELEASE ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
     "",
     "Usage:",
     "  librarian <command> [options]",
@@ -21,7 +23,6 @@ export function cliUsage(): string {
     "  update                Refresh the local background service and re-wire configured harnesses",
     "  server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor",
     "  import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine",
-    "  import-v1 <dir>       Export active Librarian 1.x memories to markdown for optional primer folding and guide v2 transcript import",
     "  status                Show connected server, daemon state, and wired harnesses",
     "  doctor                Run end-to-end health, auth, permission, and harness diagnostics",
     "",
@@ -56,7 +57,6 @@ export function cliUsage(): string {
     "  --dry-run             Scan and report counts without uploading or writing",
     "",
     "Import-v1 options:",
-    "  librarian import-v1 <old-data-dir> [--out <path>] [--include-archived]",
     "",
     "Global flags:",
     "  -h, --help            Show this help text",

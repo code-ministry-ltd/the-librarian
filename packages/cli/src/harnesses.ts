@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_HARNESSES, clientConfigPath, resolveHome, type HarnessId } from "./client-config.js";
-import { CLI_VERSION } from "./usage.js";
+import { CLI_PACKAGE, CORDIS_PLUGIN_PACKAGE, IS_PRERELEASE } from "./usage.js";
 
 const CONTINUE_MD = [
   "---",
@@ -305,7 +305,7 @@ function wireClaudeHooks(
   if (!settings.ok) return settings.reason;
   const bundledHooks = bundledClaudeHooksDir();
   if (!fs.existsSync(path.join(bundledHooks, "on-stop.mjs"))) {
-    return `the capture scripts are missing from this install (${bundledHooks}); reinstall @the-librarian/cli.`;
+    return `the capture scripts are missing from this install (${bundledHooks}); reinstall ${CLI_PACKAGE}.`;
   }
   // A fixed copy outside the npx cache, which can be cleared at any time.
   fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
@@ -323,7 +323,7 @@ function wireClaudeHooks(
 }
 
 // Betas are on npm `next`; npm `latest` is the 1.x extension until the full cutover.
-const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension${CLI_VERSION.includes("-") ? "@next" : ""}`;
+const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension${IS_PRERELEASE ? "@next" : ""}`;
 const PI_EXTENSION_SOURCE_RE = /^npm:@the-librarian\/pi-extension(@.*)?$/;
 
 export function wireHarness(
@@ -545,11 +545,9 @@ export function wireHarness(
       // 1.x one, which would load alongside and clash) with the spec for this CLI's release line.
       const isOurs = (entry: unknown): boolean => {
         const source =
-          typeof entry === "string"
-            ? entry
-            : entry && typeof entry === "object" && "source" in entry
-              ? (entry as { source: unknown }).source
-              : undefined;
+          typeof entry === "object" && entry !== null
+            ? (entry as { source?: unknown }).source
+            : entry;
         return typeof source === "string" && PI_EXTENSION_SOURCE_RE.test(source);
       };
       const current = Array.isArray(cfg.packages) ? (cfg.packages as unknown[]) : [];
@@ -571,6 +569,6 @@ export function wireHarness(
     harness,
     wired: true,
     files: [envSnippet],
-    note: `Export LIBRARIAN_MCP_URL & LIBRARIAN_AGENT_TOKEN from ${envSnippet} and mount @the-librarian/cordis-plugin.`,
+    note: `Export LIBRARIAN_MCP_URL & LIBRARIAN_AGENT_TOKEN from ${envSnippet} and mount ${CORDIS_PLUGIN_PACKAGE}.`,
   };
 }
