@@ -126,3 +126,36 @@ it("Codex live and import agree across mirrors, partial privacy markers and larg
   expect(JSON.stringify(sent)).not.toContain("after gap");
   expect((await history()).conversations).toHaveLength(0);
 });
+
+it("reconstructs privacy before resuming a beta.1 cursor", async ({ onTestFinished }) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const file = path.join(home, "session.jsonl");
+  const id = "upgrade";
+  const prefix = JSON.stringify(prompt("[librarian:private=on]")) + "\n";
+  writeFileSync(
+    file,
+    prefix + JSON.stringify(reply("hidden")) + "\n" + JSON.stringify(usage) + "\n",
+  );
+  const cursor = cursorPath(home, id);
+  mkdirSync(path.dirname(cursor), { recursive: true });
+  writeFileSync(
+    cursor,
+    JSON.stringify({ offset: Buffer.byteLength(prefix), private: false, seq: 1, turnSeq: 1 }),
+  );
+  const sent = [];
+  await runCapture(
+    { session_id: id, transcript_path: file, cwd: home },
+    { HOME: home, CODEX_PLUGIN_DATA: home },
+    {
+      settings: { autoSave: true, mcpUrl: "http://localhost/mcp", token: "test", machine: "desk" },
+      post: async (_, payload) => {
+        sent.push(payload);
+        return { ok: true };
+      },
+    },
+  );
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ is_private: true, turns: [], usage: [{ reasoning: 6 }] });
+  expect(JSON.stringify(sent)).not.toMatch(/hidden|upgrade/);
+});
