@@ -36,6 +36,7 @@ function expectIngestError(fn: () => unknown, expectedCode: string): void {
 export function runIngestContract(createDb: () => SqlDb): void {
   const db = createDb();
   migrate(db);
+  checkSnapshot(db);
 
   const secretToken = mk("gh", "p_", "z".repeat(36));
 
@@ -616,4 +617,74 @@ export function runIngestContract(createDb: () => SqlDb): void {
   const aliceOnly = getUsageAnalytics(teamDb, { month: "2026-11", member_id: "alice" });
   expect(aliceOnly.breakdowns.members.map((m) => m.key)).toEqual(["alice"]);
   expect(aliceOnly.breakdowns.projects.map((p) => p.key)).toEqual(["web", "billing"]);
+}
+
+function checkSnapshot(db: SqlDb): void {
+  const text = "word ".repeat(54000) + "finalneedle";
+  const ts = "2026-12-12T12:00:00Z";
+  const delta = {
+    conv_id: "sample",
+    harness: "codex",
+    turns: [{ seq: 1, role: "user", text, ts }],
+    usage: [{ id: "sample-u", model: "sample", output: 12, ts }],
+    ended: true,
+  } satisfies TranscriptDeltaInput;
+  ingestTranscriptDelta(db, delta);
+  const stored = () =>
+    db.exec("SELECT length(text) AS n FROM turns WHERE session_id='sample'").rows[0]?.n;
+  expect(stored()).toBe(text.length);
+  db.exec("UPDATE sessions SET title='keep' WHERE id='sample'");
+  const snapshot = { ...delta, source: "import" as const };
+  ingestTranscriptDelta(db, snapshot, { snapshot: "replace" });
+  expect(db.exec("SELECT title FROM sessions WHERE id='sample'").rows[0]?.title).toBe("keep");
+  const changed = {
+    ...snapshot,
+    turns: [{ ...delta.turns[0]!, text: "newneedle" }],
+    usage: [{ ...delta.usage[0]!, output: 5 }],
+  };
+  expectIngestError(
+    () => ingestTranscriptDelta(db, changed, { snapshot: "replace", memberId: "other" }),
+    "SESSION_MEMBER_MISMATCH",
+  );
+  expect(stored()).toBe(text.length);
+  expectIngestError(
+    () =>
+      ingestTranscriptDelta(
+        db,
+        { ...changed, turns: [{ ...changed.turns[0]!, ts: "2025-12-12T12:00:00Z" }] },
+        { snapshot: "replace" },
+      ),
+    "STALE_SNAPSHOT",
+  );
+  ingestTranscriptDelta(db, changed, { snapshot: "create" });
+  expect(stored()).toBe(text.length);
+  // A later insert failure must also roll back the preceding delete and FTS triggers.
+  ingestTranscriptDelta(db, {
+    harness: "codex",
+    is_private: true,
+    usage: [{ id: "unrelated", model: "independent", ts, output: 1 }],
+  });
+  expectIngestError(
+    () =>
+      ingestTranscriptDelta(
+        db,
+        { ...changed, usage: [{ ...changed.usage[0]!, id: "unrelated" }] },
+        { snapshot: "replace" },
+      ),
+    "SNAPSHOT_CONFLICT",
+  );
+  expect(stored()).toBe(text.length);
+  expect(db.exec("SELECT output FROM usage_daily WHERE model='sample'").rows[0]?.output).toBe(12);
+  db.exec("DELETE FROM usage_events WHERE id='unrelated'");
+  db.exec("DELETE FROM usage_daily WHERE model='independent'");
+  ingestTranscriptDelta(db, changed, { snapshot: "replace" });
+  expect(db.exec("SELECT title FROM sessions WHERE id='sample'").rows[0]?.title).toBeNull();
+  expect(
+    db.exec("SELECT rowid FROM turns_fts WHERE turns_fts MATCH 'finalneedle'").rows,
+  ).toHaveLength(0);
+  expect(
+    db.exec("SELECT rowid FROM turns_fts WHERE turns_fts MATCH 'newneedle'").rows,
+  ).toHaveLength(1);
+  expect(db.exec("SELECT output FROM usage_daily WHERE model='sample'").rows[0]?.output).toBe(5);
+  deleteSession(db, "sample");
 }

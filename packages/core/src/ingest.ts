@@ -9,6 +9,7 @@ import { redactSecrets } from "./redact.js";
 
 export const MAX_TURNS_PER_DELTA = 500;
 export const MAX_USAGE_PER_DELTA = 500;
+/** Legacy beta.1 truncation boundary. Kept for older clients. */
 export const MAX_TURN_TEXT_CHARS = 256_000;
 export const MAX_FIRST_PROMPT_CHARS = 200;
 
@@ -71,6 +72,11 @@ export interface TranscriptDeltaInput {
 }
 
 export interface IngestOptions {
+  /** Complete import, or one that cannot safely overwrite an existing archive. */
+  snapshot?: "replace" | "create";
+  /** Server-side precondition captured before the first segment. */
+  expectedRevision?: string | null;
+  assembled?: boolean;
   /** Authoritative member ID from `AuthContext` (overrides payload `member_id` when set). */
   memberId?: string | null | undefined;
   /** Org policy toggle; when `false`, inline private-mode markers do not suppress capture. */
@@ -194,12 +200,6 @@ function normalizeToolOk(value: unknown, role: TurnRole): number | null {
   return null;
 }
 
-function truncateTurnText(text: string): string {
-  if (text.length <= MAX_TURN_TEXT_CHARS) return text;
-  const marker = "\n…[truncated]";
-  return `${text.slice(0, MAX_TURN_TEXT_CHARS - marker.length)}${marker}`;
-}
-
 function prepareTurns(
   rawTurns: readonly unknown[],
   deltaIsPrivate: boolean,
@@ -261,18 +261,15 @@ function prepareTurns(
       explicitSeq = rawItem.seq;
     }
 
-    // Redact BEFORE truncating so secrets straddling `MAX_TURN_TEXT_CHARS` (PEM keys,
-    // JWTs, quoted assignments) cannot be sliced before redaction rules match.
     const redaction = redactSecrets(text);
     redactedSecrets += redaction.count;
-    const boundedText = truncateTurnText(redaction.redacted);
 
     const typedRole = role as TurnRole;
     preparedTurns.push({
       explicitSeq,
       role: typedRole,
       ts: normalizeIsoTimestamp(typeof rawItem.ts === "string" ? rawItem.ts : undefined, nowIso),
-      text: boundedText,
+      text: redaction.redacted,
       toolName: typedRole === "tool" ? normalizeOptionalString(rawItem.tool_name) : null,
       toolOk: normalizeToolOk(rawItem.tool_ok, typedRole),
     });
@@ -600,13 +597,13 @@ export function ingestTranscriptDelta(
   const rawTurns: readonly unknown[] = delta.turns ?? [];
   const rawUsage: readonly unknown[] = delta.usage ?? [];
 
-  if (rawTurns.length > MAX_TURNS_PER_DELTA) {
+  if (!options.assembled && !options.snapshot && rawTurns.length > MAX_TURNS_PER_DELTA) {
     throw new IngestValidationError(
       "DELTA_TOO_LARGE",
       `Too many turns in single delta (max ${MAX_TURNS_PER_DELTA}).`,
     );
   }
-  if (rawUsage.length > MAX_USAGE_PER_DELTA) {
+  if (!options.assembled && !options.snapshot && rawUsage.length > MAX_USAGE_PER_DELTA) {
     throw new IngestValidationError(
       "DELTA_TOO_LARGE",
       `Too many usage events in single delta (max ${MAX_USAGE_PER_DELTA}).`,
@@ -678,6 +675,60 @@ export function ingestTranscriptDelta(
   let usageDeduplicated = 0;
 
   db.transaction(() => {
+    if (options.snapshot) {
+      if (
+        !sessionId ||
+        source !== "import" ||
+        !delta.ended ||
+        !hasPublicPayload ||
+        droppedPrivateTurns ||
+        preparedUsage.some((u) => u.isPrivate) ||
+        preparedTurns.some((t, i) => t.explicitSeq !== i + 1)
+      ) {
+        throw new IngestValidationError(
+          "INVALID_SNAPSHOT",
+          "Expected a complete ordered public session.",
+        );
+      }
+      const revision = sessionRevision(db, sessionId);
+      if (options.expectedRevision !== undefined && options.expectedRevision !== revision) {
+        throw new IngestValidationError("STALE_SNAPSHOT", "Session changed during transfer.");
+      }
+      const existing = db.exec<SessionRow>("SELECT * FROM sessions WHERE id=?", [sessionId])
+        .rows[0];
+      if (existing) {
+        if (existing.member_id !== memberId || existing.harness !== harness) {
+          throw new IngestValidationError(
+            "SESSION_MEMBER_MISMATCH",
+            "Session owner or harness mismatch.",
+          );
+        }
+        if (options.snapshot === "create") return;
+        if (new Set(preparedUsage.map((u) => u.id)).size !== preparedUsage.length) {
+          throw new IngestValidationError("SNAPSHOT_CONFLICT", "Duplicate usage identity.");
+        }
+        if (
+          revision?.startsWith("live:") &&
+          Date.parse(nowIso) - Number(revision.split(":")[1]) < 300000
+        ) {
+          throw new IngestValidationError(
+            "ACTIVE_SESSION",
+            "Retry after live capture has settled.",
+          );
+        }
+        if (
+          matchesSnapshot(db, sessionId, preparedTurns, preparedUsage) &&
+          existing.project === project &&
+          existing.machine === machine
+        ) {
+          sessionTouched = true;
+          turnsDeduplicated = preparedTurns.length;
+          usageDeduplicated = preparedUsage.length;
+          return;
+        }
+        deleteSessionInTransaction(db, sessionId);
+      }
+    }
     if (shouldTouchSession && sessionId) {
       const sRes = upsertSessionAndTurns(db, {
         sessionId,
@@ -708,6 +759,16 @@ export function ingestTranscriptDelta(
     });
     usageInserted = uRes.usageInserted;
     usageDeduplicated = uRes.usageDeduplicated;
+    if (options.snapshot && (usageDeduplicated || turnsDeduplicated)) {
+      throw new IngestValidationError("SNAPSHOT_CONFLICT", "Duplicate turn or usage identity.");
+    }
+    if (sessionTouched && sessionId) {
+      const state = source === "live" && !delta.ended ? "live" : "idle";
+      db.exec("INSERT OR REPLACE INTO meta (key,value) VALUES (?,?)", [
+        "revision:" + sessionId,
+        state + ":" + Date.parse(nowIso) + ":" + crypto.randomUUID(),
+      ]);
+    }
   });
 
   return {
@@ -734,19 +795,22 @@ export function deleteSession(db: SqlDb, sessionId: string): DeleteSessionResult
     return { deleted: false, turnsDeleted: 0, usageEventsDeleted: 0 };
   }
 
-  return db.transaction(() => {
-    const existing = db.exec<{ id: string }>(`SELECT id FROM sessions WHERE id = ?`, [trimmed])
-      .rows[0];
-    if (!existing) {
-      return { deleted: false, turnsDeleted: 0, usageEventsDeleted: 0 };
-    }
+  return db.transaction(() => deleteSessionInTransaction(db, trimmed));
+}
 
-    const turnsDeleted =
-      db.exec<{ cnt: number }>(`SELECT count(*) AS cnt FROM turns WHERE session_id = ?`, [trimmed])
-        .rows[0]?.cnt ?? 0;
+function deleteSessionInTransaction(db: SqlDb, trimmed: string): DeleteSessionResult {
+  const existing = db.exec<{ id: string }>(`SELECT id FROM sessions WHERE id = ?`, [trimmed])
+    .rows[0];
+  if (!existing) {
+    return { deleted: false, turnsDeleted: 0, usageEventsDeleted: 0 };
+  }
 
-    const aggregatedBuckets = db.exec<AggregatedUsageBucket>(
-      `SELECT
+  const turnsDeleted =
+    db.exec<{ cnt: number }>(`SELECT count(*) AS cnt FROM turns WHERE session_id = ?`, [trimmed])
+      .rows[0]?.cnt ?? 0;
+
+  const aggregatedBuckets = db.exec<AggregatedUsageBucket>(
+    `SELECT
          day,
          COALESCE(member_id, '') AS member_id,
          harness,
@@ -763,14 +827,14 @@ export function deleteSession(db: SqlDb, sessionId: string): DeleteSessionResult
        FROM usage_events
        WHERE session_id = ?
        GROUP BY day, COALESCE(member_id, ''), harness, model, COALESCE(project, ''), COALESCE(machine, '')`,
-      [trimmed],
-    ).rows;
+    [trimmed],
+  ).rows;
 
-    let usageEventsDeleted = 0;
-    for (const bucket of aggregatedBuckets) {
-      usageEventsDeleted += bucket.call_count;
-      db.exec(
-        `UPDATE usage_daily SET
+  let usageEventsDeleted = 0;
+  for (const bucket of aggregatedBuckets) {
+    usageEventsDeleted += bucket.call_count;
+    db.exec(
+      `UPDATE usage_daily SET
            call_count     = MAX(0, call_count - ?),
            input_uncached = MAX(0, input_uncached - ?),
            cache_read     = MAX(0, cache_read - ?),
@@ -779,46 +843,102 @@ export function deleteSession(db: SqlDb, sessionId: string): DeleteSessionResult
            reasoning      = MAX(0, reasoning - ?),
            cost_usd_exact = MAX(0, cost_usd_exact - ?)
          WHERE day = ? AND member_id = ? AND harness = ? AND model = ? AND project = ? AND machine = ?`,
-        [
-          bucket.call_count,
-          bucket.input_uncached,
-          bucket.cache_read,
-          bucket.cache_write,
-          bucket.output,
-          bucket.reasoning,
-          bucket.cost_usd_exact,
-          bucket.day,
-          bucket.member_id,
-          bucket.harness,
-          bucket.model,
-          bucket.project,
-          bucket.machine,
-        ],
-      );
+      [
+        bucket.call_count,
+        bucket.input_uncached,
+        bucket.cache_read,
+        bucket.cache_write,
+        bucket.output,
+        bucket.reasoning,
+        bucket.cost_usd_exact,
+        bucket.day,
+        bucket.member_id,
+        bucket.harness,
+        bucket.model,
+        bucket.project,
+        bucket.machine,
+      ],
+    );
 
-      db.exec(
-        `DELETE FROM usage_daily
+    db.exec(
+      `DELETE FROM usage_daily
          WHERE day = ? AND member_id = ? AND harness = ? AND model = ? AND project = ? AND machine = ?
            AND call_count <= 0`,
-        [
-          bucket.day,
-          bucket.member_id,
-          bucket.harness,
-          bucket.model,
-          bucket.project,
-          bucket.machine,
-        ],
+      [bucket.day, bucket.member_id, bucket.harness, bucket.model, bucket.project, bucket.machine],
+    );
+  }
+
+  // `ON DELETE CASCADE` removes `turns` (firing `turns_ad` to clean `turns_fts`)
+  // and all linked `usage_events` atomically.
+  db.exec("DELETE FROM meta WHERE key=?", ["revision:" + trimmed]);
+  db.exec(`DELETE FROM sessions WHERE id = ?`, [trimmed]);
+
+  return {
+    deleted: true,
+    turnsDeleted,
+    usageEventsDeleted,
+  };
+}
+
+export function sessionRevision(db: SqlDb, id: string): string | null {
+  return (
+    db.exec<{ value: string }>("SELECT value FROM meta WHERE key=?", ["revision:" + id]).rows[0]
+      ?.value ?? null
+  );
+}
+
+// Compare the stored payload directly. Server-generated titles and transport fields
+// are intentionally absent. Preserve actual accounting when a reader lacks it.
+function matchesSnapshot(
+  db: SqlDb,
+  id: string,
+  turns: PreparedTurn[],
+  usage: PreparedUsage[],
+): boolean {
+  const stored = db.exec(
+    "SELECT seq,role,ts,text,tool_name,tool_ok FROM turns WHERE session_id=? ORDER BY seq",
+    [id],
+  ).rows;
+  const prior = db.exec<PreparedUsage & Record<string, unknown>>(
+    `SELECT id,is_private AS isPrivate,ts,day,month,provider,model_raw AS modelRaw,model,
+      input_uncached AS inputUncached,cache_read AS cacheRead,cache_write AS cacheWrite,
+      output,reasoning,cost_usd AS costUsd FROM usage_events WHERE session_id=?`,
+    [id],
+  ).rows;
+  const byId = new Map(prior.map((row) => [row.id, row]));
+  const newestStored = stored.reduce(
+    (latest, row) => (typeof row.ts === "string" && row.ts > latest ? row.ts : latest),
+    "",
+  );
+  if (newestStored && !turns.some((t) => t.ts >= newestStored)) {
+    throw new IngestValidationError("STALE_SNAPSHOT", "History ends before the last stored turn.");
+  }
+  // A source with no per-call usage must not silently erase measured spend.
+  if (!usage.length) {
+    for (const row of prior) usage.push(row);
+  }
+  for (const item of usage) item.costUsd ??= byId.get(item.id)?.costUsd ?? null;
+  const incoming = new Set(usage.map((u) => u.id));
+  if (prior.some((row) => row.costUsd !== null && !incoming.has(row.id))) {
+    throw new IngestValidationError("SNAPSHOT_CONFLICT", "History would discard exact usage.");
+  }
+  return (
+    stored.length === turns.length &&
+    turns.every((t, i) => {
+      const row = stored[i]!;
+      return (
+        row.seq === t.explicitSeq &&
+        row.role === t.role &&
+        row.ts === t.ts &&
+        row.text === t.text &&
+        row.tool_name === t.toolName &&
+        row.tool_ok === t.toolOk
       );
-    }
-
-    // `ON DELETE CASCADE` removes `turns` (firing `turns_ad` to clean `turns_fts`)
-    // and all linked `usage_events` atomically.
-    db.exec(`DELETE FROM sessions WHERE id = ?`, [trimmed]);
-
-    return {
-      deleted: true,
-      turnsDeleted,
-      usageEventsDeleted,
-    };
-  });
+    }) &&
+    prior.length === usage.length &&
+    usage.every((u) => {
+      const row = byId.get(u.id);
+      return row && Object.entries(u).every(([k, v]) => row[k] === v);
+    })
+  );
 }

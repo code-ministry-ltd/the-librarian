@@ -6,7 +6,7 @@
 // work self-contained when copied into harness plugin directories. A Vitest parity test
 // guarantees zero drift between this canonical file and every standalone copy.
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -836,6 +836,37 @@ export function buildV2Deltas({
  * `redirect: "error"` prevents 3xx cross-origin token leakage.
  */
 export async function postDelta(url, payload, token, fetchImpl = globalThis.fetch) {
+  const json = JSON.stringify(payload);
+  if (
+    Buffer.byteLength(json) <= 1900000 &&
+    !(
+      payload?.turns?.length > 500 ||
+      payload?.usage?.length > 500 ||
+      payload?.turns?.some((turn) => turn.text?.length > 256000)
+    )
+  ) {
+    return postBody(url, json, token, fetchImpl);
+  }
+  const upload = randomUUID();
+  const total = Math.ceil(json.length / 250000);
+  if (total > 128) return { ok: false, status: 413, body: null };
+  for (let index = 0; index < total; index++) {
+    const chunk = json.slice(index * 250000, (index + 1) * 250000);
+    const ack = await postBody(
+      url,
+      JSON.stringify({ upload, index, total, chunk }),
+      token,
+      fetchImpl,
+    );
+    if (!ack.ok) return ack;
+    const final = index + 1 === total;
+    if (final && ack.body && Object.hasOwn(ack.body, "sessionId")) return ack;
+    if (final || ack.body?.pending !== true) break;
+  }
+  return { ok: false, status: 502, body: null };
+}
+
+async function postBody(url, json, token, fetchImpl) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
@@ -845,7 +876,7 @@ export async function postDelta(url, payload, token, fetchImpl = globalThis.fetc
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(payload),
+      body: json,
       redirect: "error",
       signal: controller.signal,
     });

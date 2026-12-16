@@ -9,7 +9,7 @@ import { migrate } from "../src/db/migrate.js";
 import type { SqlDb } from "../src/db/types.js";
 import { createLibrarianApp, MAX_TRANSCRIPT_BODY_BYTES } from "../src/http-app.js";
 import { MAX_JSON_BODY_BYTES } from "../src/http-body.js";
-import { ingestTranscriptDelta } from "../src/ingest.js";
+import { deleteSession, ingestTranscriptDelta } from "../src/ingest.js";
 import { createCoreToolRegistry, MCP_PROTOCOL_VERSION } from "../src/mcp-server.js";
 import { DEFAULT_PRIMER } from "../src/primer.js";
 import { HourlyRowsReadBudget } from "../src/sql-guard.js";
@@ -386,6 +386,41 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   );
   expect(invalidJsonTranscript.status).toBe(400);
   expect(await invalidJsonTranscript.json()).toMatchObject({ error: "INVALID_JSON" });
+
+  // A segmented import never publishes a prefix, crosses owners, or overwrites intervening live writes.
+  const send = (payload: unknown, headers: Record<string, string> = authedHeaders) =>
+    app.fetch(
+      new Request("http://librarian.local/transcript", {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      }),
+    );
+  const base = { conv_id: "race", harness: "codex", ended: true };
+  const raceText = "shared🌻boundary";
+  const json = JSON.stringify({
+    ...base,
+    source: "import",
+    turns: [{ seq: 1, role: "user", text: raceText }],
+  });
+  const cut = json.indexOf("🌻") + 1;
+  const envelope = { session: "race", snapshot: "replace", total: 2, upload: crypto.randomUUID() };
+  const firstPart = { ...envelope, index: 0, chunk: json.slice(0, cut) };
+  const lastPart = { ...envelope, index: 1, chunk: json.slice(cut) };
+  const raceRows = () => db.exec("SELECT text FROM turns WHERE session_id='race'").rows;
+  expect(await (await send(firstPart)).json()).toEqual({ pending: true });
+  expect(raceRows()).toHaveLength(0);
+  expect((await send(lastPart, memberHeaders)).status).toBe(400);
+  expect((await send({ ...base, turns: [{ seq: 1, role: "user", text: "newer" }] })).status).toBe(
+    200,
+  );
+  expect(await (await send(lastPart)).json()).toMatchObject({ error: "STALE_SNAPSHOT" });
+  expect(raceRows()).toEqual([{ text: "newer" }]);
+  const retry = crypto.randomUUID();
+  expect((await send({ ...firstPart, upload: retry })).status).toBe(200);
+  expect((await send({ ...lastPart, upload: retry })).status).toBe(200);
+  expect(raceRows()).toEqual([{ text: raceText }]);
+  deleteSession(db, "race");
 
   // `POST /transcript` ingests hosted Claude + local Pi + anonymous private usage across 2 months.
   const ingest1 = await app.fetch(

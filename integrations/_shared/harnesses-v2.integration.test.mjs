@@ -30,6 +30,31 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (Layer 3)", () => {
   const servers = [];
   const tempDirs = [];
+  it("delivers an oversized multilingual reply as one searchable live turn", async () => {
+    const srv = await bootServer();
+    const token = srv.configStore.getConfig().adminToken;
+    const text = "🌙".repeat(540000) + " uniqueEnd";
+    const delta = {
+      conv_id: "segmented",
+      harness: "codex",
+      seq: 1,
+      turns: [{ role: "assistant", seq: 1, text }],
+    };
+    const ack = await postDelta(srv.url + "/transcript", delta, token);
+    expect(ack.ok).toBe(true);
+    const res = await fetch(srv.url + "/api/sessions/segmented?mode=window", {
+      headers: { authorization: "Bearer " + token },
+    });
+    const data = await res.json();
+    expect(data.turns).toHaveLength(1);
+    const stored = srv.sqlite.db.exec("SELECT text FROM turns WHERE session_id=?", [
+      "segmented",
+    ]).rows;
+    expect(stored[0].text === text).toBe(true);
+    expect(
+      srv.sqlite.db.exec("SELECT rowid FROM turns_fts WHERE turns_fts MATCH ?", ["uniqueEnd"]).rows,
+    ).toHaveLength(1);
+  });
 
   function makeTempDir(prefix) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
