@@ -237,7 +237,14 @@ def _load_client_json(
         return None
     if not isinstance(token, str) or not token.strip():
         return None
-    machine_val = data.get("machine")
+    # Hermes's own provider settings still apply on top: its machine label wins when set,
+    # and either "off" switch (Hermes's Auto-Capture Turns, or client.json autoSave) stops capture.
+    hermes_machine = values.get("machine")
+    machine_val = (
+        hermes_machine
+        if isinstance(hermes_machine, str) and hermes_machine.strip()
+        else data.get("machine")
+    )
     timeout = values.get("timeout_ms")
     return LibrarianConfig(
         endpoint=endpoint.strip(),
@@ -248,7 +255,7 @@ def _load_client_json(
         timeout_ms=int(timeout)
         if isinstance(timeout, int) and not isinstance(timeout, bool)
         else 15000,
-        auto_save=data.get("autoSave") is not False,
+        auto_save=data.get("autoSave") is not False and values.get("auto_save") is not False,
         allow_private_mode=data.get("allowPrivateMode") is not False,
     )
 
@@ -578,7 +585,7 @@ class LibrarianProvider(_Base):
             return True
         hermes_home = self._resolve_hermes_home()
         if hermes_home is None:
-            return False
+            return _load_client_json(self._env, {}) is not None
         return load_config(hermes_home, self._env) is not None
 
     def unavailable_reason(self) -> str:

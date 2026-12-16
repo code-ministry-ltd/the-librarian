@@ -135,3 +135,19 @@ def test_client_json_wins_and_1x_variables_are_ignored(tmp_path: Path) -> None:
     fallback = load_config(str(hermes_home), env={"LIBRARIAN_AGENT_TOKEN": TOKEN})
     assert fallback is not None
     assert fallback.endpoint == "https://hermes-setup.example/mcp"
+
+
+def test_hermes_own_switches_still_apply_with_client_json(tmp_path: Path) -> None:
+    """Turning off Auto-Capture Turns in Hermes stops capture even when client.json says on,
+    and a machine label set in Hermes wins over client.json's."""
+    hermes_home = tmp_path / "hermes"
+    save_config({"auto_save": False, "machine": "hermes-label"}, str(hermes_home))
+    client = tmp_path / "client.json"
+    client.write_text(
+        json.dumps({"mcpUrl": "https://two-x.example/mcp", "token": TOKEN, "machine": "studio"}),
+        encoding="utf-8",
+    )
+    loaded = load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(client)})
+    assert loaded is not None
+    assert loaded.auto_save is False
+    assert loaded.machine == "hermes-label"

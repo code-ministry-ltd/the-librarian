@@ -7,6 +7,7 @@ import { assertNotV1DataDir } from "@the-librarian/server-node/config";
 import {
   defaultDataDir,
   readClientConfig,
+  carryOptOuts,
   removeLegacyEnvSnippet,
   writeClientConfig,
 } from "../client-config.js";
@@ -84,8 +85,10 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   }
 
   if (!dry) {
-    const next = { ...cfg, updatedAt: new Date().toISOString() };
+    const carried = carryOptOuts(cfg, env);
+    const next = { ...cfg, ...carried.optOuts, updatedAt: new Date().toISOString() };
     writeClientConfig(next, env);
+    for (const line of carried.fromShell) out(`Kept your shell's opt-out in client.json: ${line}`);
     removeLegacyEnvSnippet(env);
   }
 
