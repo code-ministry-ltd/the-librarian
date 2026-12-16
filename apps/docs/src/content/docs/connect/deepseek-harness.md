@@ -14,7 +14,7 @@ npx @the-librarian/cli@next install --harnesses deepseek-harness
 source ~/.config/the-librarian/env.sh
 ```
 
-2. Add `@the-librarian/cordis-plugin` to your DeepSeek Harness bundle (`dsh.bundle.patch` points to `cordis.dsh.patch.yml`).
+2. Add `@the-librarian/cordis-plugin@next` (the 2.0 beta; plain `@the-librarian/cordis-plugin` is 1.x) to your DeepSeek Harness bundle (`dsh.bundle.patch` points to `cordis.dsh.patch.yml`).
 
 ## Backfill existing DeepSeek Harness sessions
 

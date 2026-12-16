@@ -122,6 +122,10 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     expect(res.exitCode).toBe(0);
     expect(res.pairingCode).toBe("LIVE-9876");
     expect(output.join("\n")).toContain("marvin.tail123.ts.net");
+    // During the beta the printed command must fetch the beta, not npm `latest` (1.x).
+    expect(output.join("\n")).toContain(
+      "npx @the-librarian/cli@next install --remote http://marvin.tail123.ts.net:8787 --pair-code LIVE-9876",
+    );
     expect(res.wired.map((w) => w.harness).sort()).toEqual([
       "aeven",
       "antigravity",

@@ -24,7 +24,13 @@ const isPrerelease = CLI_VERSION.includes("-");
 const piSource = `npm:@the-librarian/pi-extension${isPrerelease ? "@next" : ""}`;
 
 describe("the 2.x CLI on the beta channel", () => {
-  it("says it is a beta in its help", () => {
+  // 2.x is a pre-release until the stable cutover; update these tests then.
+  it("is a pre-release build", () => {
+    expect(isPrerelease).toBe(true);
+  });
+
+  it("says it is a beta in its help and no longer offers import-v1", () => {
+    expect(cliUsage()).not.toContain("import-v1");
     expect(cliUsage().split("\n")[0]).toBe(
       `The Librarian CLI${isPrerelease ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
     );

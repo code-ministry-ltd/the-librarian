@@ -16,7 +16,6 @@ Commands:
   update                Refresh the local background service and re-wire configured harnesses
   server <subcommand>   Manage the self-hosted server: up | down | status | logs | doctor
   import                Backfill historical turns, tool breadcrumbs, and token usage from all 8 harnesses on this machine
-  import-v1 <dir>       Export active Librarian 1.x memories to markdown for optional primer folding and guide v2 transcript import
   status                Show connected server, daemon state, and wired harnesses
   doctor                Run end-to-end health, auth, permission, and harness diagnostics
 
@@ -51,7 +50,6 @@ Import options:
   --dry-run             Scan and report counts without uploading or writing
 
 Import-v1 options:
-  librarian import-v1 <old-data-dir> [--out <path>] [--include-archived]
 
 Global flags:
   -h, --help            Show this help text

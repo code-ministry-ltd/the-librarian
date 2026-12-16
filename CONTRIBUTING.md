@@ -35,7 +35,7 @@ To point your own harnesses at a dev server, run `node packages/cli/dist/bin.js 
 | `packages/core` | Runtime-pure core: SQL schema and migrations, ingestion and redaction, the four MCP tools, the SQL guard, analytics, titler, primer, Hono HTTP + MCP app. **No `node:*`, `cloudflare:*` or `wrangler` imports** (ESLint enforces it). Every test runs on Node 24 `node:sqlite` and on `workerd`. |
 | `packages/server-node` | The self-hosted server: `node:sqlite` adapter, `config.json` auth and pairing codes, retention and titling scheduler, exports, static dashboard. |
 | `packages/web` | The Reading Room dashboard (Vite + React + TanStack Query), also used by the Cloud. Design rules: [DESIGN.md](./DESIGN.md) and [PRODUCT.md](./PRODUCT.md). |
-| `packages/cli` | `@the-librarian/cli`: install, update, server, import, import-v1, status, doctor. |
+| `packages/cli` | `@the-librarian/cli`: install, update, server, import, status, doctor. |
 | `integrations/<harness>` | One integration per harness. `integrations/_shared/capture-helpers.mjs` is copied byte-identical into each JavaScript integration; Hermes has a Python port. |
 | `apps/docs` | The Starlight documentation site, including the archived `/v1/` docs. |
 | `scripts/` | Docs generation and drift check, screenshots, review packets, the npm install smoke. |
