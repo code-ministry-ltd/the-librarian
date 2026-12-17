@@ -78,7 +78,7 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
     )
     assert len(sent) == 1
     p1 = sent[0]["payload"]
-    assert p1["conv_id"] == "hermes-sess-100"
+    assert p1["conv_id"] == "hermes:hermes-test-box:hermes-sess-100"
     assert p1["harness"] == "hermes"
     assert p1["project"] == "demo-repo"
     assert p1["machine"] == "hermes-test-box"
@@ -202,3 +202,19 @@ def test_private_on_with_usage_fails_closed_across_http_503_and_network_errors(
         assert "sensitive health record" not in item["raw"]
         assert "hermes-sess-100" not in item["raw"]
         assert item["payload"]["is_private"] is True
+
+
+def test_messages_current_exchange_only(tmp_path: Path) -> None:
+    case = json.loads(Path(__file__).with_name("exchange-v1.json").read_text())
+    provider, sent = _make_recording_provider(tmp_path)
+    provider.sync_turn(
+        "hidden flattened",
+        "Failed",
+        messages=[{"role": "user", "content": "hidden prior"}, *case["messages"]],
+    )
+    assert [t["text"] for t in sent[0]["payload"]["turns"]] == case["expected"]
+    assert "hidden" not in sent[0]["raw"]
+    provider.sync_turn(PRIVATE_ON, "private")
+    provider.sync_turn("Example " + PRIVATE_OFF, "private")
+    provider.sync_turn("private", "private")
+    assert len(sent) == 1

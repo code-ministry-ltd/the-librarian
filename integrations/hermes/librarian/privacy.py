@@ -8,7 +8,6 @@ Pure Python stdlib only — zero external dependencies. Mirrors the exact rules 
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import socket
@@ -226,13 +225,6 @@ _LARGE_BODY_FIELDS = frozenset(
         "diff",
     }
 )
-_FILE_READ_TOOLS = frozenset({"read_file", "read", "view_file", "get_file", "cat", "fs_read"})
-_ERROR_LINE_RE = re.compile(
-    r"\b(?:error|exception|failed|failure|fatal|panic|traceback|assertionerror|"
-    r"typeerror|syntaxerror|referenceerror|sqlite_[a-z_]+|err_[a-z_]+|enoent|"
-    r"eacces|econnrefused|etimedout|http\s+[45]\d\d)\b",
-    re.IGNORECASE,
-)
 
 
 def _truncate_text(text: str, max_chars: int, mode: str = "head") -> str:
@@ -285,92 +277,6 @@ def sanitize_args(value: Any, depth: int = 0) -> Any:
     return str(value)
 
 
-def _format_args(args: Any) -> str:
-    if args is None:
-        return ""
-    if isinstance(args, str):
-        clean, _ = redact_secrets(args.strip())
-        return _truncate_text(clean, MAX_TOOL_ARGS_CHARS, "head")
-    serialized = json.dumps(sanitize_args(args), separators=(",", ":"), ensure_ascii=False)
-    clean, _ = redact_secrets(serialized)
-    return _truncate_text(clean, MAX_TOOL_ARGS_CHARS, "head")
-
-
-def _extract_path_arg(args: Any) -> str | None:
-    if isinstance(args, str) and args.strip():
-        clean, _ = redact_secrets(args.strip())
-        return _truncate_text(clean, MAX_TOOL_ARGS_CHARS, "head")
-    if isinstance(args, dict):
-        for key in ("path", "Path", "file_path", "filePath", "AbsolutePath", "filename"):
-            val = args.get(key)
-            if isinstance(val, str) and val.strip():
-                clean, _ = redact_secrets(val.strip())
-                return _truncate_text(clean, MAX_TOOL_ARGS_CHARS, "head")
-    return None
-
-
-def _build_failure_detail(
-    *,
-    error: str | None,
-    stderr: str | None,
-    stdout: str | None,
-    output: str | None,
-) -> str:
-    raw_error = redact_secrets(error.strip())[0] if isinstance(error, str) and error.strip() else ""
-    raw_stderr = (
-        redact_secrets(stderr.strip())[0] if isinstance(stderr, str) and stderr.strip() else ""
-    )
-    out_parts = [
-        redact_secrets(part.strip())[0]
-        for part in (stdout, output)
-        if isinstance(part, str) and part.strip()
-    ]
-    raw_output = "\n".join(out_parts)
-
-    sections: list[str] = []
-    remaining = MAX_TOOL_FAILURE_DETAIL_CHARS
-
-    def take(prefix: str, body: str, cap: int, mode: str) -> None:
-        nonlocal remaining
-        sep_cost = 1 if sections else 0
-        avail = min(cap, remaining - sep_cost)
-        if avail <= len(prefix) + 1:
-            return
-        fitted = f"{prefix}{_truncate_text(body, avail - len(prefix), mode)}"
-        sections.append(fitted)
-        remaining -= len(fitted) + sep_cost
-
-    if raw_error:
-        take("error: ", raw_error, 600, "head")
-    if raw_stderr and raw_stderr != raw_error:
-        take("stderr: ", raw_stderr, 1200, "tail")
-    if raw_output and raw_output != raw_error and raw_output != raw_stderr:
-        err_lines = [
-            line.strip() for line in raw_output.splitlines() if _ERROR_LINE_RE.search(line)
-        ]
-        excerpt = "\n".join(err_lines[-12:]) if err_lines else raw_output
-        take("output: ", excerpt, max(300, remaining), "tail")
-    return "\n".join(sections)
-
-
-def _build_success_detail(
-    tool_name: str, *, stdout: str | None, stderr: str | None, output: str | None
-) -> str:
-    if tool_name.lower() in _FILE_READ_TOOLS:
-        return ""
-    raw = "\n".join(
-        part.strip() for part in (output, stdout, stderr) if isinstance(part, str) and part.strip()
-    )
-    if not raw:
-        return ""
-    clean, _ = redact_secrets(raw)
-    lines = [line.strip() for line in clean.splitlines() if line.strip()]
-    if not lines:
-        return ""
-    summary = " | ".join(lines[:3])
-    return _truncate_text(summary, MAX_TOOL_SUCCESS_DETAIL_CHARS, "head")
-
-
 def format_tool_breadcrumb(
     tool_name: str,
     args: Any = None,
@@ -382,26 +288,31 @@ def format_tool_breadcrumb(
     error: str | None = None,
     output: str | None = None,
 ) -> dict[str, Any]:
-    """Format a failure-aware asymmetric tool breadcrumb (~2 KB cap on failures)."""
-    clean_name = (tool_name or "tool").strip() or "tool"
-    succeeded = bool(ok) and (exit_code is None or exit_code == 0)
-    tool_ok = 1 if succeeded else 0
-
-    if succeeded and clean_name.lower() in _FILE_READ_TOOLS:
-        path_arg = _extract_path_arg(args)
-        arg_str = path_arg if path_arg is not None else _format_args(args)
-    else:
-        arg_str = _format_args(args)
-
-    status = "ok" if succeeded else (f"exit={exit_code}" if exit_code is not None else "error")
-    header = f"[tool:{clean_name}({arg_str}) -> {status}]"
-
-    detail = (
-        _build_success_detail(clean_name, stdout=stdout, stderr=stderr, output=output)
-        if succeeded
-        else _build_failure_detail(error=error, stderr=stderr, stdout=stdout, output=output)
+    """Only copy a safe name, status and recognised diagnostic category."""
+    clean_name = (
+        redact_secrets(tool_name)[0]
+        if re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", tool_name)
+        else "tool"
     )
-    text = f"{header}\n{detail}" if detail else header
+    succeeded = ok and exit_code in (None, 0)
+    tool_ok = int(succeeded)
+    status = (
+        "ok" if succeeded else f"error (exit {exit_code})" if exit_code is not None else "error"
+    )
+    text = f"{clean_name}() -> {status}"
+    if not succeeded:
+        for part in (error, stderr, output, stdout):
+            if isinstance(part, str):
+                match = re.search(
+                    r"\b(?:SQLITE_BUSY|TypeError|AssertionError|SyntaxError"
+                    r"|ReferenceError|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT"
+                    r"|HTTP [45]\d\d|permission denied|timed out)\b",
+                    part[:4096],
+                    re.I,
+                )
+                if match:
+                    text += " " + match[0]
+                    break
     return {"tool_name": clean_name, "tool_ok": tool_ok, "text": text}
 
 
