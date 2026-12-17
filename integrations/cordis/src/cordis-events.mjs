@@ -76,19 +76,55 @@ const toolName = (b) => label(b.toolName) || label(b.name) || "tool";
 export function createCordisDecoder(sessionId) {
   let items = [];
   let sequence = 0;
-  const calls = new Map();
-  const completed = new Map();
-  let hasUsage = false;
+  // A rewind can cross turn boundaries in an archive. Resolve pairings and
+  // fallback usage only after rewinds have removed the discarded events.
   function finish() {
-    for (const { name, seq, ts } of calls.values()) {
-      items.push(unknownTool(name, seq, ts));
+    const calls = new Map();
+    const completed = new Set();
+    let hasUsage = false;
+    const output = [];
+    function endTurn() {
+      for (const { name, eventSeq, ts } of calls.values())
+        output.push(unknownTool(name, eventSeq, ts));
+      calls.clear();
+      completed.clear();
+      hasUsage = false;
     }
-    calls.clear();
-    completed.clear();
-    hasUsage = false;
-    const result = items.sort((a, b) => a.eventSeq - b.eventSeq);
+    for (const item of items) {
+      const { kind, eventSeq, id, ts, name } = item;
+      if (kind === "call") {
+        if (!id) output.push(unknownTool(name, eventSeq, ts));
+        else if (!completed.has(id) && (!calls.has(id) || name !== "tool")) calls.set(id, item);
+      } else if (kind === "result") {
+        if (id && completed.has(id)) continue;
+        const pending = calls.get(id);
+        if (id) {
+          calls.delete(id);
+          completed.add(id);
+        }
+        const toolName = pending?.name ?? name;
+        output.push({
+          kind: "turn",
+          eventSeq,
+          turn: {
+            role: "tool",
+            tool_name: toolName,
+            tool_ok: item.ok,
+            text: toolName + item.suffix,
+            ts,
+          },
+        });
+      } else if (kind === "end") {
+        if (!hasUsage && item.usage) output.push({ kind: "usage", eventSeq, usage: item.usage });
+        endTurn();
+      } else {
+        if (kind === "usage") hasUsage = true;
+        output.push(item);
+      }
+    }
+    endTurn();
     items = [];
-    return result;
+    return output.sort((a, b) => a.eventSeq - b.eventSeq);
   }
   function unknownTool(name, eventSeq, ts) {
     const { toolName } = formatToolBreadcrumb({ toolName: name, ok: true });
@@ -106,23 +142,10 @@ export function createCordisDecoder(sessionId) {
       if (text) items.push({ kind: "turn", eventSeq: seq, turn: { role, text, ts, ...extra } });
     };
     function call(b) {
-      const id = toolId(b);
-      const name = toolName(b);
-      if (!id) {
-        items.push(unknownTool(name, seq, ts));
-        return;
-      }
-      if (!completed.has(id) && (!calls.has(id) || name !== "tool"))
-        calls.set(id, { name, seq, ts });
+      const { toolName: name } = formatToolBreadcrumb({ toolName: toolName(b), ok: true });
+      items.push({ kind: "call", eventSeq: seq, ts, id: toolId(b), name });
     }
     function result(b) {
-      const id = toolId(b);
-      if (id && completed.has(id)) return;
-      const pending = calls.get(id);
-      if (id) {
-        calls.delete(id);
-        completed.set(id, seq);
-      }
       const exitCode = b.exit_code ?? b.exitCode;
       const ok = !(
         b.is_error ||
@@ -133,14 +156,22 @@ export function createCordisDecoder(sessionId) {
         (Number.isInteger(exitCode) && exitCode !== 0)
       );
       const crumb = formatToolBreadcrumb({
-        toolName: pending?.name ?? toolName(b),
+        toolName: toolName(b),
         ok,
         exitCode,
         error: b.error,
         stderr: b.stderr,
         output: typeof b.output === "string" ? b.output : extractProse(b.content),
       });
-      turn("tool", crumb.text, { tool_name: crumb.toolName, tool_ok: crumb.toolOk });
+      items.push({
+        kind: "result",
+        eventSeq: seq,
+        ts,
+        id: toolId(b),
+        name: crumb.toolName,
+        ok: crumb.toolOk,
+        suffix: crumb.text.slice(crumb.toolName.length),
+      });
     }
     const message = data.message ?? data;
     const blocks = Array.isArray(message.content) ? message.content : [];
@@ -148,9 +179,6 @@ export function createCordisDecoder(sessionId) {
       case "session/rewind":
         if (Number.isInteger(data.seq) && data.seq >= 0) {
           items = items.filter((item) => item.eventSeq < data.seq);
-          for (const [id, c] of calls) if (c.seq >= data.seq) calls.delete(id);
-          for (const [id, n] of completed) if (n >= data.seq) completed.delete(id);
-          hasUsage = items.some((item) => item.kind === "usage");
         }
         break;
       case "session/compact":
@@ -191,18 +219,10 @@ export function createCordisDecoder(sessionId) {
         if (["tool_use", "tool_call", "tool-call", "toolCall"].includes(b?.type)) call(b);
         else if (["tool-result", "tool_result", "toolResult"].includes(b?.type)) result(b);
       }
-    if (event.type === "assistant/message" || (event.type === "turn/end" && !hasUsage)) {
+    if (event.type === "assistant/message" || event.type === "turn/end") {
       const usage = usageOf(message, data, sessionId + ":" + seq, ts);
-      if (usage) {
-        items.push({ kind: "usage", eventSeq: seq, usage });
-        hasUsage = true;
-      }
-    }
-    if (event.type === "turn/end") {
-      for (const { name, seq, ts } of calls.values()) items.push(unknownTool(name, seq, ts));
-      calls.clear();
-      completed.clear();
-      hasUsage = false;
+      if (event.type === "turn/end") items.push({ kind: "end", eventSeq: seq, usage });
+      else if (usage) items.push({ kind: "usage", eventSeq: seq, usage });
     }
   }
   return { push, finish };
