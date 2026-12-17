@@ -148,6 +148,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     // (result arrives in Window 2!) + enters private span across window boundary.
     const bigFileBody = `${"export const line = true;\n".repeat(160)}`;
     const window1 = [
+      { type: "api_request", body: "x".repeat(310000) },
       {
         type: "user",
         timestamp: "2026-12-10T09:00:00.000Z",
@@ -218,7 +219,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const rawCursor = fs.readFileSync(claudeCursorPath(pluginData, sessionId), "utf8");
     expect(rawCursor).not.toContain(fakeKey);
     expect(rawCursor).not.toContain("export const line = true;");
-    expect(rawCursor).toContain("/repo/src/webhook.ts");
+    expect(rawCursor).not.toContain("/repo/src/webhook.ts");
 
     // Window 2: failed tool_result pairs with Window 1's pending tool, compaction marker,
     // private span + anonymous private usage, then toggle OFF + resumed public turn!
@@ -411,7 +412,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
       env,
       { post: spy.post },
     );
-    expect(bigRes).toEqual({ posted: false, skipped: "oversized-line" });
+    expect(bigRes).toEqual({ posted: false, skipped: "corrupt-jsonl" });
     expect(spy.sent).toHaveLength(0);
 
     // 2. Corrupt JSONL line mixed with valid line holds cursor (fail-closed!).

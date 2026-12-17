@@ -1,3 +1,5 @@
+import { extractAntigravityEvents } from "./antigravity.mjs";
+import { extractClaudeEvents } from "./claude.mjs";
 // Historical v2 transcript + tool-breadcrumb + token-usage readers for `librarian import`.
 // Supports all 8 harnesses: Claude Code, Codex, OpenCode, Pi, Hermes, Antigravity,
 // Aeven, and DeepSeek Harness.
@@ -208,6 +210,59 @@ function finishConversation(opts: {
 
 // ── 1. Claude Code: ~/.claude/projects/<folder>/<session_id>.jsonl ────────────
 
+function readHookSnapshot(
+  file: string,
+  harness: "claude" | "antigravity",
+  id: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const before = fs.statSync(file);
+  let end = 0;
+  let cwd: string | undefined;
+  let explicit = false;
+  let truncated = false;
+  const records: unknown[] = [];
+  for (const row of readRecords(file)) {
+    const e = row.entry;
+    if (!isRecord(e) || typeof e.type !== "string") throw new Error("Invalid record");
+    if (typeof e.cwd === "string") {
+      if (isProjectIgnored(e.cwd, env)) return null;
+      cwd ??= e.cwd;
+    }
+    if (e.source === "USER_EXPLICIT") explicit = true;
+    if (Array.isArray(e.truncated_fields) && e.truncated_fields.includes("content"))
+      truncated = true;
+    end = row.end;
+    records.push(e);
+  }
+  const after = fs.statSync(file);
+  if (
+    end !== before.size ||
+    end !== after.size ||
+    before.ino !== after.ino ||
+    before.mtimeMs !== after.mtimeMs
+  )
+    throw new Error("Incomplete snapshot");
+  const decoded =
+    harness === "claude"
+      ? extractClaudeEvents(records, { sessionId: id })
+      : extractAntigravityEvents(records, { conversationId: id });
+  const events: RawImportEvent[] = decoded.events.map((ev) =>
+    ev.kind === "usage"
+      ? ev
+      : { kind: "turn", turn: { ...ev.turn, ts: ev.turn.ts ?? before.mtime.toISOString() } },
+  );
+  return {
+    events,
+    cwd,
+    explicit,
+    authoritative:
+      !truncated &&
+      Date.now() - before.mtimeMs > 300000 &&
+      (harness === "claude" || file.endsWith("transcript_full.jsonl")),
+  };
+}
+
 function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
@@ -230,119 +285,12 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
       const file = path.join(dir, name);
       try {
         const rawConvId = name.slice(0, -".jsonl".length);
-        let cwd: string | undefined;
-        const events: RawImportEvent[] = [];
-        const pendingTools = new Map<string, { name: string; args: unknown }>();
-        const seenMsgIds = new Set<string>();
-        let usageIdx = 0;
-
-        for (const e of jsonLines(file)) {
-          if (!isRecord(e)) continue;
-          if (e.isSidechain === true || e.isMeta === true) continue;
-          if (typeof e.cwd === "string" && !cwd) cwd = e.cwd;
-          const ts = toIso(e.timestamp) ?? new Date().toISOString();
-
-          if (e.isCompactSummary === true || e.type === "summary") {
-            const summary =
-              typeof e.summary === "string"
-                ? e.summary
-                : isRecord(e.message)
-                  ? textBlocks(e.message.content, "text")
-                  : "Context compacted.";
-            events.push({
-              kind: "turn",
-              turn: { role: "compaction", text: summary || "Context compacted.", ts },
-            });
-            continue;
-          }
-
-          if (e.type !== "user" && e.type !== "assistant") continue;
-          const msg = e.message;
-          if (!isRecord(msg)) continue;
-
-          if (msg.role === "user") {
-            if (typeof msg.content === "string" && msg.content.trim()) {
-              events.push({ kind: "turn", turn: { role: "user", text: msg.content.trim(), ts } });
-            } else if (Array.isArray(msg.content)) {
-              // Emit text blocks BEFORE tool_result blocks so any `[librarian:private=on]`
-              // in the same message suppresses its tool breadcrumbs too.
-              const prose = textBlocks(msg.content, "text");
-              if (prose) {
-                events.push({ kind: "turn", turn: { role: "user", text: prose, ts } });
-              }
-              for (const b of msg.content) {
-                if (!isRecord(b) || b.type !== "tool_result") continue;
-                const id = typeof b.tool_use_id === "string" ? b.tool_use_id : "";
-                const p = id ? pendingTools.get(id) : undefined;
-                if (id) pendingTools.delete(id);
-                const isErr = b.is_error === true;
-                const outText = extractResultText(b.content);
-                const bc = formatToolBreadcrumb({
-                  toolName: p?.name ?? "tool",
-                  args: p?.args,
-                  ok: !isErr,
-                  ...(isErr ? { error: outText } : { output: outText }),
-                });
-                events.push({
-                  kind: "turn",
-                  turn: {
-                    role: "tool",
-                    text: bc.text,
-                    ts,
-                    tool_name: bc.toolName,
-                    tool_ok: bc.toolOk,
-                  },
-                });
-              }
-            }
-          } else if (msg.role === "assistant") {
-            const prose = textBlocks(msg.content, "text");
-            if (prose) events.push({ kind: "turn", turn: { role: "assistant", text: prose, ts } });
-            if (Array.isArray(msg.content)) {
-              for (const b of msg.content) {
-                if (isRecord(b) && b.type === "tool_use" && typeof b.id === "string") {
-                  pendingTools.set(b.id, {
-                    name: typeof b.name === "string" ? b.name : "tool",
-                    args: b.input,
-                  });
-                }
-              }
-            }
-            // Anthropic usage (dedupe streamed chunks by message.id).
-            if (isRecord(msg.usage)) {
-              const msgId = typeof msg.id === "string" && msg.id ? msg.id : `idx-${++usageIdx}`;
-              if (!seenMsgIds.has(msgId)) {
-                seenMsgIds.add(msgId);
-                const u = msg.usage;
-                const inputUncached = nonNegInt(u.input_tokens);
-                const cacheRead = nonNegInt(u.cache_read_input_tokens);
-                const cacheWrite = nonNegInt(u.cache_creation_input_tokens);
-                const output = nonNegInt(u.output_tokens);
-                if (inputUncached + cacheRead + cacheWrite + output > 0) {
-                  events.push({
-                    kind: "usage",
-                    usage: {
-                      id: `${rawConvId}:${msgId}`,
-                      model: typeof msg.model === "string" ? msg.model : "unknown",
-                      provider: "anthropic",
-                      ts,
-                      input_uncached: inputUncached,
-                      cache_read: cacheRead,
-                      cache_write: cacheWrite,
-                      output,
-                      reasoning: 0,
-                    },
-                  });
-                }
-              }
-            }
-          }
-        }
-
-        if (isProjectIgnored(cwd, env)) {
-          skippedIgnored += 1;
+        const source = readHookSnapshot(file, "claude", rawConvId, env);
+        if (!source) {
+          skippedIgnored++;
           continue;
         }
+        const { events, cwd } = source;
         const conv = finishConversation({
           harness: "claude",
           rawConvId,
@@ -352,7 +300,7 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
         });
-        if (conv) conversations.push(conv);
+        if (conv) conversations.push({ ...conv, authoritative: source.authoritative });
       } catch (err) {
         problems.push(`${file}: ${(err as Error).message}`);
       }
@@ -886,12 +834,6 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
 
 const ANTIGRAVITY_PRODUCTS = ["antigravity-cli", "antigravity", "antigravity-ide"] as const;
 
-function unwrapAntigravityUserText(raw: string): string {
-  const trimmed = raw.trim();
-  const match = /^<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>$/.exec(trimmed);
-  return match ? match[1]!.trim() : trimmed;
-}
-
 function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
@@ -934,123 +876,23 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
       }
 
       try {
-        const events: RawImportEvent[] = [];
-        const pendingTools = new Map<string, { name: string; args: unknown }>();
-        let hasUserExplicit = false;
-        let usageIdx = 0;
-
-        for (const e of jsonLines(file)) {
-          if (!isRecord(e)) continue;
-          const ts = toIso(e.created_at ?? e.timestamp) ?? new Date().toISOString();
-          const truncated =
-            Array.isArray(e.truncated_fields) && e.truncated_fields.includes("content");
-
-          if (e.type === "CONTEXT_SUMMARY" || e.type === "COMPACTION") {
-            const summary =
-              typeof e.content === "string" && e.content.trim()
-                ? e.content.trim()
-                : "Context compacted.";
-            events.push({ kind: "turn", turn: { role: "compaction", text: summary, ts } });
-            continue;
-          }
-
-          if (e.type === "USER_INPUT" && e.source === "USER_EXPLICIT") {
-            hasUserExplicit = true;
-            const raw = typeof e.content === "string" ? unwrapAntigravityUserText(e.content) : "";
-            if (raw || truncated) {
-              events.push({ kind: "turn", turn: { role: "user", text: raw, ts, truncated } });
-            }
-          } else if (e.type === "PLANNER_RESPONSE") {
-            const raw = typeof e.content === "string" ? e.content.trim() : "";
-            if (raw || truncated) {
-              events.push({ kind: "turn", turn: { role: "assistant", text: raw, ts, truncated } });
-            }
-            if (Array.isArray(e.tool_calls)) {
-              for (const tc of e.tool_calls) {
-                if (!isRecord(tc)) continue;
-                const tcId = typeof tc.id === "string" ? tc.id : "";
-                const tcName = typeof tc.name === "string" ? tc.name : "tool";
-                if (tcId) pendingTools.set(tcId, { name: tcName, args: tc.args ?? tc.arguments });
-              }
-            }
-            const rawUsage = isRecord(e.usage)
-              ? e.usage
-              : isRecord(e.token_usage)
-                ? e.token_usage
-                : null;
-            if (rawUsage) {
-              const cacheRead = nonNegInt(
-                rawUsage.cached_content_token_count ??
-                  rawUsage.cache_read ??
-                  rawUsage.cached_tokens,
-              );
-              const promptTotal = nonNegInt(
-                rawUsage.prompt_token_count ?? rawUsage.prompt_tokens ?? rawUsage.input_tokens,
-              );
-              const inputUncached =
-                typeof rawUsage.input_uncached === "number"
-                  ? nonNegInt(rawUsage.input_uncached)
-                  : Math.max(0, promptTotal - cacheRead);
-              const output = nonNegInt(
-                rawUsage.candidates_token_count ??
-                  rawUsage.output_tokens ??
-                  rawUsage.completion_tokens,
-              );
-              const reasoning = nonNegInt(
-                rawUsage.thoughts_token_count ?? rawUsage.reasoning_tokens ?? rawUsage.reasoning,
-              );
-              if (inputUncached + cacheRead + output + reasoning > 0) {
-                usageIdx += 1;
-                events.push({
-                  kind: "usage",
-                  usage: {
-                    id: `${dirent.name}:ag-${usageIdx}`,
-                    model: typeof e.model === "string" ? e.model : "gemini",
-                    provider: "google",
-                    ts,
-                    input_uncached: inputUncached,
-                    cache_read: cacheRead,
-                    cache_write: 0,
-                    output,
-                    reasoning,
-                  },
-                });
-              }
-            }
-          } else if (e.type === "TOOL_RESULT") {
-            const tcId = typeof e.tool_call_id === "string" ? e.tool_call_id : "";
-            const call = tcId ? pendingTools.get(tcId) : undefined;
-            if (tcId) pendingTools.delete(tcId);
-            const isErr = Boolean(e.is_error ?? e.error);
-            const outText = extractResultText(e.error ?? e.content ?? e.output);
-            const bc = formatToolBreadcrumb({
-              toolName: call?.name ?? (typeof e.tool_name === "string" ? e.tool_name : "tool"),
-              args: call?.args,
-              ok: !isErr,
-              ...(isErr ? { error: outText } : { output: outText }),
-            });
-            events.push({
-              kind: "turn",
-              turn: {
-                role: "tool",
-                text: bc.text,
-                ts,
-                tool_name: bc.toolName,
-                tool_ok: bc.toolOk,
-              },
-            });
-          }
+        const source = readHookSnapshot(file, "antigravity", dirent.name, env);
+        if (!source) {
+          skippedIgnored++;
+          continue;
         }
-        if (!hasUserExplicit) continue;
+        const { events, cwd } = source;
+        if (!source.explicit) continue;
         const conv = finishConversation({
           harness: "antigravity",
           rawConvId: dirent.name,
+          cwd,
           machine,
           events,
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
         });
-        if (conv) conversations.push(conv);
+        if (conv) conversations.push({ ...conv, authoritative: source.authoritative });
       } catch (err) {
         problems.push(`${file}: ${(err as Error).message}`);
       }

@@ -24,3 +24,10 @@ fs.copyFileSync(
   path.resolve(here, "../../../integrations/_shared/capture-helpers.mjs"),
   path.join(imports, "capture-helpers.mjs"),
 );
+
+for (const harness of ["claude", "antigravity"]) {
+  fs.copyFileSync(
+    path.resolve(here, `../../../integrations/${harness}/scripts/lib/transcript.mjs`),
+    path.join(imports, `${harness}.mjs`),
+  );
+}
