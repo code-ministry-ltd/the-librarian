@@ -176,6 +176,23 @@ export function registerCaptureHook(
   dataDir: string,
   settings?: LibrarianSettings,
 ): void {
+  pi.on("session_compact", async (event, ctx) => {
+    try {
+      await runCapture(
+        {
+          convId: ctx.sessionManager.getSessionId(),
+          messages: [
+            { role: "compaction", timestamp: Date.parse(event.compactionEntry.timestamp) },
+          ],
+          env: process.env,
+          cwd: ctx.cwd,
+        },
+        { dataDir, settings },
+      );
+    } catch {
+      // Compaction must continue during an outage.
+    }
+  });
   pi.on("agent_end", async (event, ctx) => {
     try {
       const convId = ctx?.sessionManager?.getSessionId?.() ?? "";

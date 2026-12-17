@@ -15,6 +15,9 @@ import { extractClaudeEvents } from "./claude.mjs";
 // - Fail-soft: corrupt files or missing databases are recorded in `problems[]` and skipped.
 
 import { readRecords, formatToolBreadcrumb, createPrivateTracker } from "./capture-helpers.mjs";
+import type { CaptureEvent } from "./capture-helpers.mjs";
+import { extractPiEvents } from "./pi.mjs";
+import { decodeOpenCodeMessage } from "./opencode.mjs";
 import { decodeCodexRecord, codexSessionId } from "./codex.mjs";
 
 import fs from "node:fs";
@@ -98,19 +101,6 @@ function namespaceConvId(harness: HarnessId, machine: string, rawId: string): st
   if (UUID_RE.test(cleaned)) return cleaned;
   const safeMachine = machine.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown";
   return `${harness}:${safeMachine}:${cleaned}`.slice(0, 180);
-}
-
-function jsonLines(filePath: string): unknown[] {
-  const out: unknown[] = [];
-  for (const line of fs.readFileSync(filePath, "utf8").split("\n")) {
-    if (!line.trim()) continue;
-    try {
-      out.push(JSON.parse(line));
-    } catch {
-      // Torn trailing line from a live writer — skip cleanly.
-    }
-  }
-  return out;
 }
 
 function listFiles(dir: string, match: (name: string) => boolean): string[] {
@@ -421,123 +411,88 @@ function readPiHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
 
   for (const file of listFiles(root, (n) => n.endsWith(".jsonl"))) {
     try {
+      const before = fs.statSync(file);
+      let end = 0;
       let convId: string | undefined;
       let cwd: string | undefined;
-      let usageIdx = 0;
-      const pendingTools = new Map<string, { name: string; args: unknown }>();
-      const events: RawImportEvent[] = [];
-
-      for (const e of jsonLines(file)) {
-        if (!isRecord(e)) continue;
+      let ignored = false;
+      const messages: unknown[] = [];
+      for (const row of readRecords(file)) {
+        const e = row.entry;
+        end = row.end;
+        if (!isRecord(e) || typeof e.type !== "string") throw new Error("Invalid Pi row");
         if (e.type === "session") {
-          if (typeof e.id === "string") convId ??= e.id;
-          if (typeof e.cwd === "string") cwd ??= e.cwd;
-          continue;
-        }
-        const ts = toIso(e.timestamp) ?? new Date().toISOString();
-        if (e.type === "compaction") {
-          const summary = typeof e.summary === "string" ? e.summary : "Context compacted.";
-          events.push({ kind: "turn", turn: { role: "compaction", text: summary, ts } });
-          continue;
-        }
-        const msg = e.type === "message" && isRecord(e.message) ? e.message : e;
-        const msgTs = toIso(msg.timestamp) ?? ts;
-        if (msg.role === "user") {
-          const text = textBlocks(msg.content, "text");
-          if (text) events.push({ kind: "turn", turn: { role: "user", text, ts: msgTs } });
-        } else if (msg.role === "assistant") {
-          const text = textBlocks(msg.content, "text");
-          if (text) events.push({ kind: "turn", turn: { role: "assistant", text, ts: msgTs } });
-          if (Array.isArray(msg.content)) {
-            for (const b of msg.content) {
-              if (isRecord(b) && b.type === "toolCall" && typeof b.id === "string") {
-                pendingTools.set(b.id, {
-                  name: typeof b.name === "string" ? b.name : "tool",
-                  args: b.arguments,
-                });
-              }
-            }
+          if (convId || typeof e.id !== "string" || !e.id) throw new Error("Invalid Pi header");
+          convId = e.id;
+          cwd = typeof e.cwd === "string" ? e.cwd : undefined;
+          if (isProjectIgnored(cwd, env)) {
+            ignored = true;
+            break;
           }
-          if (isRecord(msg.usage)) {
-            const u = msg.usage;
-            const inputUncached = nonNegInt(u.input);
-            const cacheRead = nonNegInt(u.cacheRead);
-            const cacheWrite = nonNegInt(u.cacheWrite);
-            const output = nonNegInt(u.output);
-            if (inputUncached + cacheRead + cacheWrite + output > 0) {
-              usageIdx += 1;
-              const provider = typeof msg.provider === "string" ? msg.provider : undefined;
-              const rawModel = typeof msg.model === "string" ? msg.model : "unknown";
-              const model =
-                provider && !rawModel.includes("/") ? `${provider}/${rawModel}` : rawModel;
-              const costObj = isRecord(u.cost) ? u.cost : null;
-              const costUsd =
-                costObj && typeof costObj.total === "number" && Number.isFinite(costObj.total)
-                  ? costObj.total
-                  : undefined;
-              events.push({
-                kind: "usage",
-                usage: {
-                  id: `${convId ?? path.basename(file)}:${typeof msg.id === "string" ? msg.id : `u-${usageIdx}`}`,
-                  model,
-                  ...(provider ? { provider } : {}),
-                  ts: msgTs,
-                  input_uncached: inputUncached,
-                  cache_read: cacheRead,
-                  cache_write: cacheWrite,
-                  output,
-                  reasoning: 0,
-                  ...(costUsd !== undefined ? { cost_usd: costUsd } : {}),
-                },
-              });
-            }
+        } else if (e.type === "message" || e.type === "compaction") {
+          if (!convId) throw new Error("Missing Pi header");
+          const timestamp = Date.parse(toIso(e.timestamp) ?? "");
+          if (e.type === "compaction") messages.push({ role: "compaction", timestamp });
+          else {
+            if (!isRecord(e.message) || typeof e.message.role !== "string")
+              throw new Error("Invalid Pi message");
+            messages.push({
+              ...e.message,
+              timestamp:
+                e.message.timestamp ?? (Number.isFinite(timestamp) ? timestamp : undefined),
+            });
           }
-        } else if (msg.role === "toolResult") {
-          const id = typeof msg.toolCallId === "string" ? msg.toolCallId : "";
-          const call = id ? pendingTools.get(id) : undefined;
-          if (id) pendingTools.delete(id);
-          const isErr = msg.isError === true;
-          const outText = extractResultText(msg.content);
-          const bc = formatToolBreadcrumb({
-            toolName: call?.name ?? (typeof msg.toolName === "string" ? msg.toolName : "tool"),
-            args: call?.args,
-            ok: !isErr,
-            ...(isErr ? { error: outText } : { output: outText }),
-          });
-          events.push({
-            kind: "turn",
-            turn: {
-              role: "tool",
-              text: bc.text,
-              ts: msgTs,
-              tool_name: bc.toolName,
-              tool_ok: bc.toolOk,
-            },
-          });
         }
       }
-
-      const rawId = convId ?? path.basename(file, ".jsonl");
-      if (cwd && isProjectIgnored(cwd, env)) {
-        skippedIgnored += 1;
+      if (ignored) {
+        skippedIgnored++;
         continue;
       }
+      const after = fs.statSync(file);
+      if (
+        !convId ||
+        end !== before.size ||
+        end !== after.size ||
+        before.mtimeMs !== after.mtimeMs ||
+        before.ino !== after.ino
+      )
+        throw new Error("Incomplete Pi snapshot");
+      const events = extractPiEvents(messages, { convId, deltaSeq: 1 }).map(importCaptureEvent);
       const conv = finishConversation({
         harness: "pi",
-        rawConvId: rawId,
+        rawConvId: convId,
         machine,
         cwd,
         events,
         allowPrivateMode: allowPrivate,
         sinceIso: opts.since,
       });
-      if (conv) conversations.push(conv);
-    } catch (err) {
-      problems.push(`${file}: ${(err as Error).message}`);
+      if (conv)
+        conversations.push({
+          ...conv,
+          convId,
+          authoritative: Date.now() - before.mtimeMs > 300000,
+        });
+    } catch {
+      problems.push("Pi session incomplete, malformed or unreadable");
     }
   }
-
   return { harness: "pi", conversations, skippedIgnored, problems, source: root };
+}
+
+function importCaptureEvent(event: CaptureEvent): RawImportEvent {
+  if (event.kind === "usage") return event;
+  const { role, text, ts, tool_name, tool_ok } = event.turn;
+  return {
+    kind: "turn",
+    turn: {
+      role,
+      text,
+      ts: ts ?? "",
+      tool_name,
+      tool_ok: tool_ok == null ? undefined : tool_ok ? 1 : 0,
+    },
+  };
 }
 
 // ── 4. OpenCode: ~/.local/share/opencode/opencode.db ──────────────────────────
@@ -593,119 +548,123 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
   }
 
   try {
-    const sessions = db.prepare("SELECT id, directory FROM session WHERE parent_id IS NULL").all();
+    db.prepare("BEGIN").all();
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+        .all()
+        .map((r) => r.name),
+    );
+    const modern = tables.has("session_v2");
+    const names = modern
+      ? ["session_v2", "session_message", "session_part"]
+      : ["session", "message", "part"];
+    if (!names.every((name) => tables.has(name))) throw new Error("Unknown OpenCode format");
+    const sessions = db
+      .prepare(
+        modern
+          ? "SELECT id,directory FROM session_v2 WHERE parent_id IS NULL"
+          : "SELECT id,directory FROM session WHERE parent_id IS NULL",
+      )
+      .all();
     const msgStmt = db.prepare(
-      "SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY time_created, id",
+      modern
+        ? "SELECT id,type,time_created,data FROM session_message WHERE session_id=? ORDER BY seq,id"
+        : "SELECT id,time_created,data FROM message WHERE session_id=? ORDER BY time_created,id",
     );
     const partStmt = db.prepare(
-      "SELECT message_id, data FROM part WHERE session_id = ? ORDER BY time_created, id",
+      modern
+        ? "SELECT message_id,type,data FROM session_part WHERE session_id=? ORDER BY ordinal"
+        : "SELECT message_id,data FROM part WHERE session_id=? ORDER BY time_created,id",
     );
-
     for (const s of sessions) {
       const id = String(s.id);
       const cwd = typeof s.directory === "string" ? s.directory : undefined;
-      if (cwd && isProjectIgnored(cwd, env)) {
-        skippedIgnored += 1;
+      if (isProjectIgnored(cwd, env)) {
+        skippedIgnored++;
         continue;
       }
       try {
         const partsByMsg = new Map<string, Record<string, unknown>[]>();
         for (const p of partStmt.all(id)) {
-          const parsed = JSON.parse(String(p.data)) as unknown;
-          if (!isRecord(parsed)) continue;
-          const mId = String(p.message_id);
-          const list = partsByMsg.get(mId) ?? [];
-          list.push(parsed);
-          partsByMsg.set(mId, list);
+          const part: unknown = JSON.parse(String(p.data));
+          if (!isRecord(part)) throw new Error("Invalid part");
+          const key = String(p.message_id);
+          const list = partsByMsg.get(key) ?? [];
+          list.push(modern ? { ...part, type: p.type } : part);
+          partsByMsg.set(key, list);
         }
-
         const events: RawImportEvent[] = [];
-        for (const m of msgStmt.all(id)) {
-          const info = JSON.parse(String(m.data)) as unknown;
-          if (!isRecord(info)) continue;
-          const ts =
-            toIso(isRecord(info.time) ? info.time.created : m.time_created) ??
-            new Date().toISOString();
-          if (info.summary === true) {
-            events.push({
-              kind: "turn",
-              turn: { role: "compaction", text: "Context compacted.", ts },
-            });
-            continue;
-          }
-          if (info.role !== "user" && info.role !== "assistant") continue;
-          const parts = partsByMsg.get(String(m.id)) ?? [];
-          const textParts = parts
-            .filter(
-              (part) => part.type === "text" && typeof part.text === "string" && part.text.trim(),
-            )
-            .map((part) => String(part.text).trim());
-          // Emit message prose BEFORE tool parts so any `[librarian:private=on]` marker
-          // in the same message suppresses its tool breadcrumbs too.
-          if (textParts.length > 0) {
-            events.push({
-              kind: "turn",
-              turn: { role: info.role, text: textParts.join("\n"), ts },
-            });
-          }
-          for (const part of parts) {
-            if (part.type !== "tool") continue;
-            const state = isRecord(part.state) ? part.state : {};
-            const status = typeof state.status === "string" ? state.status : "completed";
-            const isErr = status === "error";
-            const bc = formatToolBreadcrumb({
-              toolName: typeof part.tool === "string" ? part.tool : "tool",
-              args: state.input,
-              ok: !isErr,
-              ...(isErr
-                ? { error: extractResultText(state.error ?? state.output) }
-                : { output: extractResultText(state.output) }),
+        const rows = msgStmt.all(id);
+        let complete = true;
+        for (const m of rows) {
+          const data: unknown = JSON.parse(String(m.data));
+          if (!isRecord(data)) throw new Error("Invalid message");
+          const role = modern ? m.type : data.role;
+          const key = String(m.id);
+          const parts = partsByMsg.get(key) ?? [];
+          partsByMsg.delete(key);
+          const time = isRecord(data.time) ? data.time : {};
+          const created = time.created ?? m.time_created;
+          if (role === "shell") {
+            const crumb = formatToolBreadcrumb({
+              toolName: "shell",
+              ok: data.exit === 0,
+              exitCode: typeof data.exit === "number" ? data.exit : undefined,
             });
             events.push({
               kind: "turn",
               turn: {
                 role: "tool",
-                text: bc.text,
-                ts,
-                tool_name: bc.toolName,
-                tool_ok: bc.toolOk,
+                ts: toIso(created) ?? "",
+                text: crumb.text,
+                tool_name: crumb.toolName,
+                tool_ok: crumb.toolOk,
               },
             });
+            continue;
           }
-          if (info.role === "assistant" && isRecord(info.tokens)) {
-            const tok = info.tokens;
-            const cache = isRecord(tok.cache) ? tok.cache : {};
-            const inputUncached = nonNegInt(tok.input);
-            const cacheRead = nonNegInt(cache.read);
-            const cacheWrite = nonNegInt(cache.write);
-            const output = nonNegInt(tok.output);
-            const reasoning = nonNegInt(tok.reasoning);
-            if (inputUncached + cacheRead + cacheWrite + output + reasoning > 0) {
-              const provider = typeof info.providerID === "string" ? info.providerID : undefined;
-              const rawModel = typeof info.modelID === "string" ? info.modelID : "unknown";
-              const model =
-                provider && !rawModel.includes("/") ? `${provider}/${rawModel}` : rawModel;
+          if (role !== "user" && role !== "assistant") {
+            if (role !== "idle" && role !== "synthetic") complete = false;
+            continue;
+          }
+          if (
+            parts.some(
+              (p) =>
+                p.type === "tool" &&
+                isRecord(p.state) &&
+                ["pending", "running"].includes(String(p.state.status)),
+            )
+          )
+            throw new Error("Pending tool");
+          const model = isRecord(data.model) ? data.model : {};
+          const info = {
+            ...data,
+            role,
+            id: key,
+            time: { ...time, created },
+            providerID: data.providerID ?? model.providerID,
+            modelID: data.modelID ?? model.id,
+          };
+          if (modern && role === "user") {
+            if (typeof data.text !== "string") throw new Error("Missing user text");
+            if (data.text)
               events.push({
-                kind: "usage",
-                usage: {
-                  id: `${id}:${String(m.id)}`,
-                  model,
-                  ...(provider ? { provider } : {}),
-                  ts,
-                  input_uncached: inputUncached,
-                  cache_read: cacheRead,
-                  cache_write: cacheWrite,
-                  output,
-                  reasoning,
-                  ...(typeof info.cost === "number" && Number.isFinite(info.cost)
-                    ? { cost_usd: info.cost }
-                    : {}),
-                },
+                kind: "turn",
+                turn: { role: "user", text: data.text, ts: toIso(created) ?? "" },
               });
-            }
+          } else {
+            if (
+              modern &&
+              Array.isArray(data.content) &&
+              data.content.length > 0 &&
+              parts.length === 0
+            )
+              throw new Error("Missing parts");
+            events.push(...decodeOpenCodeMessage(info, parts, id, key).map(importCaptureEvent));
           }
         }
-
+        if (partsByMsg.size) throw new Error("Orphan parts");
         const conv = finishConversation({
           harness: "opencode",
           rawConvId: id,
@@ -715,15 +674,21 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
         });
-        if (conv) conversations.push(conv);
-      } catch (err) {
-        problems.push(`OpenCode session ${id}: ${(err as Error).message}`);
+        if (conv)
+          conversations.push({
+            ...conv,
+            convId: id,
+            authoritative: complete && modern && rows.at(-1)?.type === "idle",
+          });
+      } catch {
+        problems.push("OpenCode session incomplete, malformed or unreadable");
       }
     }
+  } catch {
+    problems.push("Unsupported or unreadable OpenCode database");
   } finally {
     db.close();
   }
-
   return { harness: "opencode", conversations, skippedIgnored, problems, source: file };
 }
 
