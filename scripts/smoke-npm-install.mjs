@@ -4,7 +4,7 @@
 // `librarian install`, start the server, and check /healthz, the dashboard, and MCP.
 //
 // Run after `pnpm build`. Exits non-zero on any failure.
-import { execFileSync, spawn } from "node:child_process";
+import { spawnSync, execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
@@ -114,7 +114,7 @@ async function main() {
 
   const installOut = run(
     bin,
-    ["install", "--no-service", "--harnesses", "claude", "--port", PORT],
+    ["install", "--no-service", "--harnesses", "claude,codex,opencode,antigravity", "--port", PORT],
     {
       cwd: app,
       env,
@@ -175,6 +175,13 @@ async function main() {
 
   const healthz = await (await fetch(`${base}/healthz`)).json();
   if (healthz.version !== expected) throw new Error(`/healthz reports ${healthz.version}`);
+  run(bin, ["doctor"], { cwd: app, env });
+  const dependency = path.join(home, ".config/opencode/librarian-capture/lib/transcript.mjs");
+  fs.renameSync(dependency, dependency + ".disabled");
+  const broken = spawnSync(bin, ["doctor"], { cwd: app, env, encoding: "utf8" });
+  if (broken.status !== 1 || !broken.stdout.includes("opencode capture files: missing"))
+    throw new Error("doctor missed a broken plugin");
+  fs.renameSync(dependency + ".disabled", dependency);
   const dashboard = await (await fetch(`${base}/`)).text();
   if (!dashboard.includes('<div id="root">')) throw new Error("dashboard HTML not served");
   const mcp = await fetch(`${base}/mcp`, {
