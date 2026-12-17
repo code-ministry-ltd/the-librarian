@@ -36,7 +36,12 @@ function nonNegInt(v) {
  * Convert Pi's `AgentMessage[]` into chronological turn and token-usage events.
  */
 export function extractPiEvents(messages, opts) {
-  if (!Array.isArray(messages)) return [];
+  return decodePiMessages(messages, opts).events;
+}
+
+export function decodePiMessages(messages, opts) {
+  if (!Array.isArray(messages)) return { events: [], complete: false };
+  let validCalls = true;
   const pendingCalls = new Map();
   const events = [];
   for (let i = 0; i < messages.length; i++) {
@@ -66,12 +71,16 @@ export function extractPiEvents(messages, opts) {
       // Remember toolCall blocks to pair with upcoming toolResult messages.
       if (Array.isArray(m.content)) {
         for (const block of m.content) {
-          if (
-            isRecord(block) &&
-            block.type === "toolCall" &&
-            typeof block.id === "string" &&
-            typeof block.name === "string"
-          ) {
+          if (isRecord(block) && block.type === "toolCall") {
+            if (
+              typeof block.id !== "string" ||
+              !block.id ||
+              typeof block.name !== "string" ||
+              pendingCalls.has(block.id)
+            ) {
+              validCalls = false;
+              continue;
+            }
             pendingCalls.set(block.id, {
               name: block.name,
             });
@@ -157,5 +166,5 @@ export function extractPiEvents(messages, opts) {
       });
     }
   }
-  return events;
+  return { events, complete: validCalls && pendingCalls.size === 0 };
 }
