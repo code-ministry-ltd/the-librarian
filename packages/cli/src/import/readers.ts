@@ -873,16 +873,15 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
           }
           if (allowPrivate) {
             if (text.includes("[librarian:private=on]")) marker = "[librarian:private=on]";
-            else if (
-              [
-                "[librarian:private=off]",
-                "Back on record [librarian:private=off]",
-                "Back on the record [librarian:private=off]",
-                "Private mode → OFF [librarian:private=off]",
-                "Private mode is OFF. `[librarian:private=off]` — normal automatic transcript capture resumed forward-only.",
-              ].includes(text)
-            )
-              marker = "[librarian:private=off]";
+            else if (text.toLowerCase().includes("[librarian:private=off]")) {
+              // Ask the same tracker that will consume the filtered exchange.
+              // Hermes also used a shorter response in older callbacks.
+              const probe = createPrivateTracker({ startPrivate: true });
+              probe.observeTurn({ role: m.role, text });
+              if (!probe.isPrivate() || text === "Back on record [librarian:private=off]") {
+                marker = "[librarian:private=off]";
+              }
+            }
             if (marker) hasPrivate = true;
           }
           if (text) events.push({ kind: "turn", turn: { role: m.role, text, ts } });

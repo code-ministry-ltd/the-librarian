@@ -39,8 +39,37 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
   db.exec(
     "INSERT INTO messages(session_id,role,content) VALUES('a','user','[librarian:private=on]'),('a','assistant','Example [librarian:private=off]'),('a','user','hidden')",
   );
-  db.close();
+
   const mixed = await read();
   expect(mixed?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
   expect(mixed?.publicUsage).toEqual([]);
+  db.exec(`DELETE FROM messages;
+    INSERT INTO messages(session_id,role,content,active,compacted,_compressed_summary) VALUES
+      ('a','user','retained',0,1,0),
+      ('a','assistant','hidden summary',1,0,1),
+      ('a','user','Private mode is OFF. [librarian:private=off] — normal automatic transcript capture resumed forward-only.',1,0,0),
+      ('a','assistant','hidden same exchange',1,0,0),
+      ('a','user','visible',1,0,0);`);
+  const offOnly = await read();
+  expect(offOnly?.publicTurns.map((t) => [t.role, t.text])).toEqual([
+    ["user", "retained"],
+    ["compaction", "Context compacted"],
+    ["user", "visible"],
+  ]);
+  expect(offOnly?.publicUsage).toEqual([]);
+  expect(offOnly?.privateUsage).toEqual([]);
+  db.exec(`INSERT INTO messages(session_id,role,content,active) VALUES
+      ('a','user','[librarian:private=on]',0),
+      ('a','user','hidden',1),
+      ('a','assistant','hidden',1),
+      ('a','user','Private mode is OFF. [librarian:private=off] — normal automatic transcript capture resumed forward-only.',1),
+      ('a','assistant','hidden same exchange',1),
+      ('a','user','resumed',1);`);
+  db.close();
+  expect((await read())?.publicTurns.map((t) => t.text)).toEqual([
+    "retained",
+    "Context compacted",
+    "visible",
+    "resumed",
+  ]);
 });

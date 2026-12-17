@@ -218,3 +218,29 @@ def test_messages_current_exchange_only(tmp_path: Path) -> None:
     provider.sync_turn("Example " + PRIVATE_OFF, "private")
     provider.sync_turn("private", "private")
     assert len(sent) == 1
+
+
+def test_messages_unquoted_resume_only_applies_to_next_exchange(tmp_path: Path) -> None:
+    provider, sent = _make_recording_provider(tmp_path)
+    off = (
+        f"Private mode is OFF. {PRIVATE_OFF} — normal automatic "
+        "transcript capture resumed forward-only."
+    )
+
+    def exchange(user: str, reply: str) -> None:
+        provider.sync_turn(
+            "",
+            "",
+            messages=[
+                {"role": "user", "content": user},
+                {"role": "assistant", "content": reply},
+            ],
+        )
+
+    exchange("hidden", PRIVATE_ON)
+    exchange(off + " is an example", "hidden")
+    exchange("hidden", "hidden")
+    exchange(off, "hidden")
+    assert not sent
+    exchange("public", "visible")
+    assert [t["text"] for t in sent[0]["payload"]["turns"]] == ["public", "visible"]

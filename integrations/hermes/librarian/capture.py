@@ -12,6 +12,7 @@ Maps Hermes ``sync_turn`` exchanges (user + optional tool breadcrumbs + assistan
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .privacy import (
@@ -118,13 +119,12 @@ def _control(t: dict[str, Any]) -> bool | None:
     text = str(t.get("text", "")).strip()
     if PRIVATE_ON in text:
         return True
-    if text in (
-        PRIVATE_OFF,
-        f"Back on record {PRIVATE_OFF}",
-        f"Back on the record {PRIVATE_OFF}",
-        f"Private mode → OFF {PRIVATE_OFF}",
-        f"Private mode is OFF. `{PRIVATE_OFF}` — normal automatic "
-        "transcript capture resumed forward-only.",
+    if text in (PRIVATE_OFF, f"Back on record {PRIVATE_OFF}") or re.fullmatch(
+        r"(?:Private mode (?:→|is) OFF[.!]?|Back on the record)\s+"
+        r"(`?)\[librarian:private=off\]\1"
+        r"(?: — normal automatic transcript capture resumed forward-only\.)?",
+        text,
+        re.IGNORECASE,
     ):
         return False
     return None

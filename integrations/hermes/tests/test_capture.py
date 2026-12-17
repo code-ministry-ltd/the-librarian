@@ -179,3 +179,17 @@ def test_private_off_closes_span_for_next_exchange() -> None:
     filtered = filter_private_exchange(turns, start_private=True, allow_private_mode=True)
     assert filtered["public_turns"] == []
     assert filtered["end_private"] is False
+
+
+def test_reasoning_is_included_in_openai_completion_tokens() -> None:
+    usage = extract_usage_events(
+        {
+            "model": "demo",
+            "completion_tokens": 19,
+            "completion_tokens_details": {"reasoning_tokens": 7},
+        },
+        conv_id="demo",
+        seq=1,
+    )
+    assert usage[0]["output"] == 12
+    assert usage[0]["reasoning"] == 7
