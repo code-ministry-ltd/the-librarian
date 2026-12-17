@@ -16,7 +16,7 @@ import { extractClaudeEvents } from "./claude.mjs";
 
 import { readRecords, formatToolBreadcrumb, createPrivateTracker } from "./capture-helpers.mjs";
 import type { CaptureEvent } from "./capture-helpers.mjs";
-import { extractPiEvents } from "./pi.mjs";
+import { decodePiMessages } from "./pi.mjs";
 import { decodeOpenCodeMessage } from "./opencode.mjs";
 import { decodeCodexRecord, codexSessionId } from "./codex.mjs";
 
@@ -457,7 +457,8 @@ function readPiHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
         before.ino !== after.ino
       )
         throw new Error("Incomplete Pi snapshot");
-      const events = extractPiEvents(messages, { convId, deltaSeq: 1 }).map(importCaptureEvent);
+      const decoded = decodePiMessages(messages, { convId, deltaSeq: 1 });
+      const events = decoded.events.map(importCaptureEvent);
       const conv = finishConversation({
         harness: "pi",
         rawConvId: convId,
@@ -471,7 +472,7 @@ function readPiHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
         conversations.push({
           ...conv,
           convId,
-          authoritative: Date.now() - before.mtimeMs > 300000,
+          authoritative: decoded.complete && Date.now() - before.mtimeMs > 300000,
         });
     } catch {
       problems.push("Pi session incomplete, malformed or unreadable");

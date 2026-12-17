@@ -105,50 +105,48 @@ export function decodeOpenCodeMessage(info, parts, convId, fallbackId) {
         ? { role: "compaction", text: compactText, ts }
         : { role: "compaction", text: compactText },
     });
-    return events;
-  }
-
-  const prose = messageText(parts);
-  if (prose) {
-    events.push({
-      kind: "turn",
-      turn: ts ? { role, text: prose, ts } : { role, text: prose },
-    });
-  }
-
-  if (Array.isArray(parts)) {
-    for (const p of parts) {
-      if (!p || typeof p !== "object" || p.type !== "tool") continue;
-      const state = p.state && typeof p.state === "object" ? p.state : null;
-      if (!state) continue;
-      if (state.status !== "completed" && state.status !== "error") continue;
-      const ok = state.status === "completed";
-      const toolName =
-        typeof p.tool === "string" && p.tool.trim()
-          ? p.tool.trim()
-          : typeof p.name === "string"
-            ? p.name
-            : "tool";
-      const crumb = formatToolBreadcrumb({
-        toolName,
-
-        ok,
-        output: typeof state.output === "string" ? state.output : undefined,
-        error: typeof state.error === "string" ? state.error : undefined,
-      });
+  } else {
+    const prose = messageText(parts);
+    if (prose) {
       events.push({
         kind: "turn",
-        turn: {
-          role: "tool",
-          text: crumb.text,
-          tool_name: crumb.toolName,
-          tool_ok: crumb.toolOk,
-          ...(ts ? { ts } : {}),
-        },
+        turn: ts ? { role, text: prose, ts } : { role, text: prose },
       });
     }
-  }
 
+    if (Array.isArray(parts)) {
+      for (const p of parts) {
+        if (!p || typeof p !== "object" || p.type !== "tool") continue;
+        const state = p.state && typeof p.state === "object" ? p.state : null;
+        if (!state) continue;
+        if (state.status !== "completed" && state.status !== "error") continue;
+        const ok = state.status === "completed";
+        const toolName =
+          typeof p.tool === "string" && p.tool.trim()
+            ? p.tool.trim()
+            : typeof p.name === "string"
+              ? p.name
+              : "tool";
+        const crumb = formatToolBreadcrumb({
+          toolName,
+
+          ok,
+          output: typeof state.output === "string" ? state.output : undefined,
+          error: typeof state.error === "string" ? state.error : undefined,
+        });
+        events.push({
+          kind: "turn",
+          turn: {
+            role: "tool",
+            text: crumb.text,
+            tool_name: crumb.toolName,
+            tool_ok: crumb.toolOk,
+            ...(ts ? { ts } : {}),
+          },
+        });
+      }
+    }
+  }
   if (role === "assistant" && info.tokens && typeof info.tokens === "object") {
     const t = info.tokens;
     const modelId = typeof info.modelID === "string" ? info.modelID.trim() : "";

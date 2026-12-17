@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { runCapture } from "../extensions/librarian/capture.js";
+import { registerCaptureHook, runCapture } from "../extensions/librarian/capture.js";
 import { postDelta, PRIVATE_OFF, PRIVATE_ON } from "../extensions/librarian/capture-helpers.mjs";
 
 describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)", () => {
@@ -27,6 +27,42 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
   afterEach(async () => {
     while (servers.length > 0) await servers.pop()!.close();
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  });
+
+  it("captures a public session_compact boundary and suppresses a private one", async () => {
+    const srv = await startLibrarianServer({
+      dataDir: makeDir("pi-server-"),
+      host: "127.0.0.1",
+      port: 0,
+      maintenanceIntervalMs: 0,
+    });
+    servers.push(srv);
+    const home = makeDir("pi-boundary-");
+    const callbacks = new Map<string, (event: unknown, ctx: unknown) => Promise<void>>();
+    const api = {
+      on: (name: string, handler: (event: unknown, ctx: unknown) => Promise<void>) =>
+        callbacks.set(name, handler),
+    };
+    registerCaptureHook(api as unknown as Parameters<typeof registerCaptureHook>[0], home, {
+      configured: true,
+      autoSave: true,
+      mcpUrl: srv.url + "/mcp",
+      token: srv.configStore.getConfig().adminToken,
+      machine: "desk",
+      allowPrivateMode: true,
+    });
+    const ctx = { cwd: home, sessionManager: { getSessionId: () => "pi-boundary" } };
+    const compact = (ts: string) =>
+      callbacks.get("session_compact")!(
+        { compactionEntry: { timestamp: ts, summary: "hidden" } },
+        ctx,
+      );
+    await compact("2026-12-16T10:00:00Z");
+    await callbacks.get("agent_end")!({ messages: [{ role: "user", content: PRIVATE_ON }] }, ctx);
+    await compact("2026-12-16T11:00:00Z");
+    expect(srv.sqlite.db.exec("SELECT role,text FROM turns").rows).toEqual([
+      { role: "compaction", text: "Session compacted" },
+    ]);
   });
 
   it("captures Pi turns, failed tool breadcrumbs, usage/cost, strips private spans on wire, and deduplicates retries", async () => {

@@ -1,1 +1,1 @@
-export { extractPiEvents } from "../../../../integrations/pi/extensions/librarian/transcript-capture.mjs";
+export { decodePiMessages } from "../../../../integrations/pi/extensions/librarian/transcript-capture.mjs";
