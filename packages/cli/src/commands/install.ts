@@ -320,6 +320,26 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
   let token = opts.token?.trim() ?? "";
   let pairingCode: string | undefined;
   const interactive = opts.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  let harnessesToWire: HarnessId[] =
+    parsedHarnesses.harnesses !== null ? parsedHarnesses.harnesses : detectInstalledHarnesses(env);
+
+  if (interactive && !dry && parsedHarnesses.harnesses === null && harnessesToWire.length) {
+    out("Detected agents: " + harnessesToWire.join(", "));
+    const answer = (
+      await (opts.ask ?? terminalAsk())(
+        "Configure which agents? Enter names separated by commas, none, or press Enter for all detected agents: ",
+      )
+    ).trim();
+    if (answer.toLowerCase() === "none") harnessesToWire = [];
+    else if (answer) {
+      const selection = parseHarnessList(answer);
+      if (!selection.ok || !selection.harnesses) {
+        err("Invalid agent selection. No settings changed.");
+        return { exitCode: 1, config: null, wired: [] };
+      }
+      harnessesToWire = selection.harnesses;
+    }
+  }
   let host = DEFAULT_LOCAL_HOST;
   let access: AccessChoice | null = null;
   let adminToken: string | null = null;
@@ -440,9 +460,6 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
       out(`Connected to The Librarian Cloud (${cloudOrigin}).`);
     }
   }
-
-  const harnessesToWire: HarnessId[] =
-    parsedHarnesses.harnesses !== null ? parsedHarnesses.harnesses : detectInstalledHarnesses(env);
 
   const wired: HarnessWireOutcome[] = [];
   for (const h of harnessesToWire) {

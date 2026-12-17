@@ -44,3 +44,15 @@ fs.copyFileSync(
   path.resolve(here, "../../../integrations/cordis/src/cordis-events.mjs"),
   path.join(imports, "cordis-events.mjs"),
 );
+for (const [name, dir] of [
+  ["codex", "codex/scripts"],
+  ["opencode", "opencode/plugin"],
+  ["antigravity", "antigravity"],
+]) {
+  const target = path.resolve(here, "../dist", name + "-hooks");
+  fs.rmSync(target, { recursive: true, force: true });
+  fs.cpSync(path.resolve(here, "../../../integrations", dir), target, {
+    recursive: true,
+    filter: (p) => !p.endsWith("mcp_config.json"),
+  });
+}

@@ -192,17 +192,18 @@ export function parseHarnessList(raw: string | undefined): ParseHarnessListResul
  * The Claude Code hook scripts: `dist/claude-hooks` in the published package (copied there at
  * build time), or the repo's `integrations/claude/scripts` when running from source.
  */
-function bundledClaudeHooksDir(): string {
+function bundledHooksDir(name: "codex" | "claude" | "antigravity" | "opencode"): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.join(here, "claude-hooks"),
-    path.resolve(here, "../../../integrations/claude/scripts"),
-  ];
-  return candidates.find((dir) => fs.existsSync(path.join(dir, "on-stop.mjs"))) ?? candidates[0]!;
+  const packaged = path.join(here, name + "-hooks");
+  return path.basename(here) === "dist"
+    ? packaged
+    : path.resolve(
+        here,
+        "../../../integrations",
+        name,
+        name === "antigravity" ? "" : name === "opencode" ? "plugin" : "scripts",
+      );
 }
-
-/** Path segment that marks a hook entry as ours, so reinstalling replaces rather than duplicates. */
-const CLAUDE_HOOKS_MARKER = `${path.sep}the-librarian${path.sep}claude-hooks${path.sep}`;
 
 const CLAUDE_HOOK_EVENTS: readonly {
   readonly event: string;
@@ -230,11 +231,12 @@ function claudeStateDir(env: Readonly<Record<string, string | undefined>>): stri
  * Merge our capture/primer hooks into Claude Code's user settings object. Entries we wrote before
  * are replaced; everything else (the user's own hooks, other plugins' settings) is kept as is.
  */
-function mergeClaudeHooks(
+function mergeCommandHooks(
   settings: Record<string, unknown>,
   hooksDir: string,
   configFile: string,
   stateDir: string,
+  codex = false,
 ): Record<string, unknown> {
   const hooks =
     settings.hooks && typeof settings.hooks === "object" && !Array.isArray(settings.hooks)
@@ -242,39 +244,57 @@ function mergeClaudeHooks(
       : {};
   for (const { event, script, timeout } of CLAUDE_HOOK_EVENTS) {
     const existing = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
-    const kept = existing.filter((entry) => {
-      const inner = (entry as { hooks?: unknown } | null)?.hooks;
-      return !(
-        Array.isArray(inner) &&
-        inner.some((h) => {
-          const command = (h as { command?: unknown } | null)?.command;
-          return typeof command === "string" && command.includes(CLAUDE_HOOKS_MARKER);
-        })
-      );
+    const kept = existing.flatMap((entry) => {
+      const group = entry as { hooks?: unknown } | null;
+      if (!Array.isArray(group?.hooks)) return [entry];
+      const rest = group.hooks.filter((h) => {
+        const command = (h as { command?: unknown } | null)?.command;
+        return (
+          typeof command !== "string" || !command.includes(shellQuote(path.join(hooksDir, script)))
+        );
+      });
+      if (rest.length === group.hooks.length) return [entry];
+      return rest.length ? [{ ...group, hooks: rest }] : [];
     });
-    const command = [
-      "node",
-      shellQuote(path.join(hooksDir, script)),
-      "--client-config",
-      shellQuote(configFile),
-      "--state-dir",
-      shellQuote(stateDir),
-    ].join(" ");
+    const command = codex
+      ? "LIBRARIAN_CONFIG=" +
+        shellQuote(configFile) +
+        " node " +
+        shellQuote(path.join(hooksDir, script))
+      : [
+          "node",
+          shellQuote(path.join(hooksDir, script)),
+          "--client-config",
+          shellQuote(configFile),
+          "--state-dir",
+          shellQuote(stateDir),
+        ].join(" ");
     hooks[event] = [...kept, { hooks: [{ type: "command", command, timeout }] }];
   }
   return { ...settings, hooks };
 }
 
 /** Install the capture/primer hooks; returns a reason when they could not be installed. */
-function wireClaudeHooks(
+function wireCommandHooks(
   env: Readonly<Record<string, string | undefined>>,
   settingsJson: string,
   configDir: string,
   hooksDir: string,
+  codex = false,
 ): string | null {
   const settings = readExistingJsonObject(settingsJson);
   if (!settings.ok) return settings.reason;
-  const bundledHooks = bundledClaudeHooksDir();
+  const existing = settings.data.hooks;
+  if (existing !== undefined) {
+    if (!existing || typeof existing !== "object" || Array.isArray(existing))
+      return "Invalid hooks configuration. No hooks changed.";
+    for (const { event } of CLAUDE_HOOK_EVENTS) {
+      const group = (existing as Record<string, unknown>)[event];
+      if (group !== undefined && !Array.isArray(group))
+        return "Invalid hook list. No hooks changed.";
+    }
+  }
+  const bundledHooks = bundledHooksDir(codex ? "codex" : "claude");
   if (!fs.existsSync(path.join(bundledHooks, "on-stop.mjs"))) {
     return `the capture scripts are missing from this install (${bundledHooks}); reinstall ${CLI_PACKAGE}.`;
   }
@@ -283,11 +303,19 @@ function wireClaudeHooks(
   const staging = `${hooksDir}.tmp-${process.pid}`;
   fs.rmSync(staging, { recursive: true, force: true });
   fs.cpSync(bundledHooks, staging, { recursive: true });
-  fs.rmSync(hooksDir, { recursive: true, force: true });
-  fs.renameSync(staging, hooksDir);
+  const backup = hooksDir + ".previous-" + process.pid;
+  const replace = fs.existsSync(hooksDir);
+  if (replace) fs.renameSync(hooksDir, backup);
+  try {
+    fs.renameSync(staging, hooksDir);
+  } catch (error) {
+    if (replace) fs.renameSync(backup, hooksDir);
+    throw error;
+  }
+  if (replace) fs.rmSync(backup, { recursive: true, force: true });
   writeJsonAtomic(
     settingsJson,
-    mergeClaudeHooks(settings.data, hooksDir, clientConfigPath(env), claudeStateDir(env)),
+    mergeCommandHooks(settings.data, hooksDir, clientConfigPath(env), claudeStateDir(env), codex),
     0o600,
   );
   return null;
@@ -369,7 +397,7 @@ export function wireHarness(
       }
       // Search and commands are wired; capture needs the hooks too, which must never clobber an
       // unreadable settings.json or point at scripts that aren't there.
-      const hooksProblem = wireClaudeHooks(env, settingsJson, configDir, hooksDir);
+      const hooksProblem = wireCommandHooks(env, settingsJson, configDir, hooksDir);
       if (hooksProblem) {
         return {
           harness,
@@ -390,8 +418,13 @@ export function wireHarness(
   }
 
   if (harness === "codex") {
+    const hookFile = path.join(home, ".codex", "hooks.json");
+    const configDir = path.dirname(clientConfigPath(env));
+    const hookDir = path.join(configDir, "codex-hooks");
     const tomlPath = path.join(home, ".codex", "config.toml");
     if (!dry) {
+      const problem = wireCommandHooks(env, hookFile, configDir, hookDir, true);
+      if (problem) return { harness, wired: false, files: [], note: problem };
       let existing = "";
       try {
         existing = fs.readFileSync(tomlPath, "utf8");
@@ -406,18 +439,21 @@ export function wireHarness(
     return {
       harness,
       wired: true,
-      files: [tomlPath],
+      files: [tomlPath, hookFile, hookDir],
       note: dry
         ? "[dry-run] Would update ~/.codex/config.toml [features] codex_hooks + [mcp_servers.librarian]."
-        : "Wired Codex Streamable HTTP MCP + [features] codex_hooks in ~/.codex/config.toml.",
+        : "Wired Codex MCP and capture in ~/.codex/hooks.json. Restart Codex and review hook trust prompts.",
     };
   }
 
   if (harness === "opencode") {
+    const pluginDir = path.join(xdgConfig, "opencode", "plugins");
+    const entry = path.join(pluginDir, "librarian-capture.ts");
     const ocFile = path.join(xdgConfig, "opencode", "opencode.json");
     const cmdDir = path.join(xdgConfig, "opencode", "commands");
     const files = [
       ocFile,
+      entry,
       path.join(cmdDir, "continue.md"),
       path.join(cmdDir, "toggle-private.md"),
     ];
@@ -437,6 +473,18 @@ export function wireHarness(
           "X-Librarian-Harness": "opencode",
         },
       };
+      const bundle = bundledHooksDir("opencode");
+      const wrapper = 'export { default } from "../librarian-capture/librarian-capture.ts";\n';
+      if (fs.existsSync(entry) && fs.readFileSync(entry, "utf8") !== wrapper)
+        return {
+          harness,
+          wired: false,
+          files: [],
+          note: "Existing OpenCode capture plugin left in place. Remove the manual plugin and reinstall.",
+        };
+      fs.cpSync(bundle, path.join(xdgConfig, "opencode", "librarian-capture"), { recursive: true });
+      fs.mkdirSync(pluginDir, { recursive: true });
+      fs.writeFileSync(entry, wrapper);
       writeJsonAtomic(ocFile, { ...cfg, mcp }, 0o600);
       fs.mkdirSync(cmdDir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(cmdDir, "continue.md"), CONTINUE_MD, "utf8");
@@ -448,7 +496,7 @@ export function wireHarness(
       files,
       note: dry
         ? "[dry-run] Would update OpenCode opencode.json MCP entry and v2 slash commands."
-        : "Wired OpenCode remote MCP + /continue & /toggle-private commands.",
+        : "Wired OpenCode capture, remote MCP + /continue & /toggle-private commands.",
     };
   }
 
@@ -474,10 +522,12 @@ export function wireHarness(
     const agDir = fs.existsSync(path.join(home, ".gemini", "antigravity-cli"))
       ? path.join(home, ".gemini", "antigravity-cli")
       : path.join(home, ".gemini", "antigravity");
+    const plugin = path.join(home, ".gemini", "config", "plugins", "librarian-capture");
     const mcpFile = path.join(agDir, "mcp_config.json");
     const workflowDir = path.join(agDir, "global_workflows");
     const files = [
       mcpFile,
+      plugin,
       path.join(workflowDir, "continue.md"),
       path.join(workflowDir, "toggle-private.md"),
     ];
@@ -496,6 +546,14 @@ export function wireHarness(
           "X-Librarian-Harness": "antigravity",
         },
       };
+      fs.cpSync(bundledHooksDir("antigravity"), plugin, {
+        recursive: true,
+        filter: (p) => !p.endsWith("mcp_config.json"),
+      });
+      const manifest = path.join(plugin, "plugin.json");
+      const meta = readExistingJsonObject(manifest);
+      if (!meta.ok) return { harness, wired: false, files: [], note: meta.reason };
+      writeJsonAtomic(manifest, { ...meta.data, name: "librarian-capture" });
       writeJsonAtomic(mcpFile, { ...cfg, mcpServers }, 0o600);
       fs.mkdirSync(workflowDir, { recursive: true, mode: 0o700 });
       fs.writeFileSync(path.join(workflowDir, "continue.md"), CONTINUE_MD, "utf8");
@@ -507,7 +565,7 @@ export function wireHarness(
       files,
       note: dry
         ? "[dry-run] Would update Antigravity mcp_config.json and /continue + /toggle-private workflows."
-        : "Wired Antigravity Streamable HTTP MCP + /continue & /toggle-private workflows.",
+        : "Installed Antigravity capture and wired Streamable HTTP MCP + /continue & /toggle-private workflows.",
     };
   }
 
