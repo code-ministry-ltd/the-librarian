@@ -2,9 +2,8 @@
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "ignore": [
     "packages/cli/src/import/{capture-helpers,codex,claude,antigravity,pi,opencode,cordis-events}.d.mts",
-    "integrations/pi/extensions/librarian/transcript-capture.d.mts",
-    "integrations/cordis/src/cordis-events.d.mts",
-    "integrations/pi/extensions/librarian/transcript-capture.mjs",
+    "integrations/pi/extensions/librarian/transcript-capture.{mjs,d.mts}",
+    "integrations/cordis/src/cordis-events.{mjs,d.mts}",
     "apps/docs/**",
     "integrations/cordis/src/capture-helpers.{mjs,d.mts}",
     "integrations/pi/extensions/librarian/capture-helpers.{mjs,d.mts}"
