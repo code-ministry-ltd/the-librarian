@@ -8,7 +8,11 @@
 //   in headers only — never in URLs, returned error objects, or logs.
 // - Every call is bounded by `timeoutMs` and fails soft (never throws).
 
-import type { V2PrivateUsageDeltaPayload, V2PublicDeltaPayload } from "./capture-helpers.mjs";
+import {
+  postDelta,
+  type V2PrivateUsageDeltaPayload,
+  type V2PublicDeltaPayload,
+} from "./capture-helpers.mjs";
 
 const MAX_PRIMER_BYTES = 64 * 1024;
 
@@ -119,28 +123,17 @@ export async function postTranscript(
   timeoutMs: number,
   fetchImpl: typeof fetch = fetch,
 ): Promise<TranscriptPostResult> {
-  const res = await timedFetch(
-    `${origin}/transcript`,
-    {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    },
-    timeoutMs,
-    fetchImpl,
-  );
-  if (!res) return { ok: false, status: 0 };
-  let buffered: number | undefined;
   try {
-    const json = (await res.json()) as Record<string, unknown>;
-    if (typeof json.buffered === "number") buffered = json.buffered;
+    const res = await postDelta(origin + "/transcript", payload, token, (url, init) =>
+      fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) }),
+    );
+    const buffered = (res.body as { buffered?: unknown } | null)?.buffered;
+    return {
+      ok: res.ok,
+      status: res.status,
+      ...(typeof buffered === "number" ? { buffered } : {}),
+    };
   } catch {
-    // Non-JSON response — status alone decides ok/not-ok.
+    return { ok: false, status: 0 };
   }
-  return buffered !== undefined
-    ? { ok: res.ok, status: res.status, buffered }
-    : { ok: res.ok, status: res.status };
 }

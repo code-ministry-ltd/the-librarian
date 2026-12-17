@@ -40,3 +40,7 @@ for (const [moduleName, source] of [
     path.join(imports, moduleName + ".mjs"),
   );
 }
+fs.copyFileSync(
+  path.resolve(here, "../../../integrations/cordis/src/cordis-events.mjs"),
+  path.join(imports, "cordis-events.mjs"),
+);

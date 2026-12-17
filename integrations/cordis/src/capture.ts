@@ -1,8 +1,10 @@
+import { createCordisDecoder } from "./cordis-events.mjs";
+export { extractProse } from "./cordis-events.mjs";
 // In-process `session/event` automatic transcript capture for Cordis harnesses
 // (Aeven and DeepSeek Harness) — The Librarian 2.0.
 //
 // Listens to the append-only session event stream, captures prose turns,
-// failure-aware ~2 KB tool breadcrumbs, compaction markers, and token usage,
+// minimal tool breadcrumbs, compaction markers, and token usage,
 // redacts secrets client-side, honours `.librarianignore`, strips all prose/
 // tool-calls/project/real session_id client-side in private mode (shipping only
 // anonymous SHA-256 `usage[]` unless disabled by org policy), drops rewound
@@ -13,16 +15,14 @@ import {
   buildV2Deltas,
   createPrivateTracker,
   deriveProject as sharedDeriveProject,
-  formatToolBreadcrumb,
   isProjectIgnored,
-  sanitizeArgs,
   type CapturedTurnInput,
   type CapturedUsageInput,
 } from "./capture-helpers.mjs";
 import type { RuntimeConfig } from "./config.js";
 import { postTranscript } from "./http.js";
-import { scanPrivateMarker, type PrivateModeRegistry } from "./private-mode.js";
-import type { CordisContentBlock, CordisSession, CordisSessionEvent } from "./types.js";
+import { type PrivateModeRegistry } from "./private-mode.js";
+import type { CordisSession, CordisSessionEvent } from "./types.js";
 
 const MAX_TRACKED_SESSIONS = 500;
 
@@ -30,42 +30,16 @@ type BufferedEventItem =
   | { readonly kind: "turn"; readonly eventSeq: number; readonly turn: CapturedTurnInput }
   | { readonly kind: "usage"; readonly eventSeq: number; readonly usage: CapturedUsageInput };
 
-interface PendingToolCall {
-  readonly eventSeq: number;
-  readonly name: string;
-  readonly args: unknown;
-  readonly ts?: string | undefined;
-}
-
 interface SessionCaptureState {
   nextSeq: number;
   turnSeq: number;
   everPosted: boolean;
   turnStartPrivate: boolean;
-  pending: BufferedEventItem[];
-  pendingTools: Map<string, PendingToolCall>;
-  usageCounter: number;
+  decoder: ReturnType<typeof createCordisDecoder>;
   project: string | null;
   cwd: string | undefined;
   ignored: boolean;
   chain: Promise<void>;
-}
-
-/**
- * Extract plain prose text from a Cordis message's content blocks,
- * dropping thinking/reasoning, images, and files.
- */
-export function extractProse(content: unknown): string {
-  if (typeof content === "string") return content.trim();
-  if (!Array.isArray(content)) return "";
-  const lines: string[] = [];
-  for (const item of content as readonly CordisContentBlock[]) {
-    if (item && typeof item === "object" && item.type === "text" && typeof item.text === "string") {
-      const trimmed = item.text.trim();
-      if (trimmed) lines.push(trimmed);
-    }
-  }
-  return lines.join("\n").trim();
 }
 
 export function deriveProject(cwd: string | undefined): string | null {
@@ -83,129 +57,6 @@ function isoTimestamp(ms: number | undefined): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function extractResultText(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    const parts: string[] = [];
-    for (const block of value) {
-      if (
-        block &&
-        typeof block === "object" &&
-        typeof (block as { text?: unknown }).text === "string"
-      ) {
-        parts.push((block as { text: string }).text);
-      }
-    }
-    return parts.join("\n");
-  }
-  if (value && typeof value === "object") {
-    try {
-      return JSON.stringify(value);
-    } catch {
-      return "";
-    }
-  }
-  return "";
-}
-
-function nonNegInt(v: unknown): number {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
-}
-
-function extractUsageFromObject(raw: unknown, id: string, ts?: string): CapturedUsageInput | null {
-  if (!raw || typeof raw !== "object") return null;
-  const obj = raw as Record<string, unknown>;
-  const u = (obj.usage && typeof obj.usage === "object" ? obj.usage : obj) as Record<
-    string,
-    unknown
-  >;
-  const promptDetails = (
-    u.prompt_tokens_details && typeof u.prompt_tokens_details === "object"
-      ? u.prompt_tokens_details
-      : {}
-  ) as Record<string, unknown>;
-  const completionDetails = (
-    u.completion_tokens_details && typeof u.completion_tokens_details === "object"
-      ? u.completion_tokens_details
-      : {}
-  ) as Record<string, unknown>;
-
-  const cacheRead = nonNegInt(
-    u.cache_read ??
-      u.cache_read_input_tokens ??
-      u.cacheReadInputTokens ??
-      u.cached_tokens ??
-      promptDetails.cached_tokens ??
-      u.prompt_cache_hit_tokens ??
-      u.cacheRead,
-  );
-  const cacheWrite = nonNegInt(
-    u.cache_write ?? u.cache_creation_input_tokens ?? u.cacheCreationInputTokens ?? u.cacheWrite,
-  );
-
-  let inputUncached: number;
-  if (typeof u.input_uncached === "number") {
-    inputUncached = nonNegInt(u.input_uncached);
-  } else if (typeof u.prompt_cache_miss_tokens === "number") {
-    inputUncached = nonNegInt(u.prompt_cache_miss_tokens);
-  } else if (typeof u.prompt_tokens === "number") {
-    inputUncached = Math.max(0, nonNegInt(u.prompt_tokens) - cacheRead);
-  } else {
-    inputUncached = nonNegInt(u.input_tokens ?? u.inputTokens ?? u.input);
-  }
-
-  const output = nonNegInt(u.output ?? u.output_tokens ?? u.outputTokens ?? u.completion_tokens);
-  const reasoning = nonNegInt(
-    u.reasoning ?? u.reasoning_tokens ?? completionDetails.reasoning_tokens,
-  );
-
-  if (
-    inputUncached === 0 &&
-    cacheRead === 0 &&
-    cacheWrite === 0 &&
-    output === 0 &&
-    reasoning === 0
-  ) {
-    return null;
-  }
-
-  const model =
-    typeof obj.model === "string" && obj.model.trim()
-      ? obj.model.trim()
-      : typeof u.model === "string" && u.model.trim()
-        ? u.model.trim()
-        : "unknown";
-  const provider =
-    typeof obj.provider === "string" && obj.provider.trim()
-      ? obj.provider.trim()
-      : typeof u.provider === "string" && u.provider.trim()
-        ? u.provider.trim()
-        : undefined;
-  const costRaw =
-    typeof obj.cost_usd === "number"
-      ? obj.cost_usd
-      : typeof u.cost_usd === "number"
-        ? u.cost_usd
-        : typeof u.cost === "number"
-          ? u.cost
-          : undefined;
-
-  return {
-    id,
-    model,
-    ...(provider ? { provider } : {}),
-    input_uncached: inputUncached,
-    cache_read: cacheRead,
-    cache_write: cacheWrite,
-    output,
-    reasoning,
-    ...(typeof costRaw === "number" && Number.isFinite(costRaw) && costRaw >= 0
-      ? { cost_usd: costRaw }
-      : {}),
-    ...(ts ? { ts } : {}),
-  };
 }
 
 interface CaptureController {
@@ -257,9 +108,7 @@ export function createCaptureController(
       turnSeq: 0,
       everPosted: false,
       turnStartPrivate: effectiveAllowPrivateMode() && privateMode.isPrivate(session.id),
-      pending: [],
-      pendingTools: new Map(),
-      usageCounter: 0,
+      decoder: createCordisDecoder(session.id),
       project: deriveProject(cwd),
       cwd,
       ignored: checkIgnored(cwd),
@@ -308,7 +157,14 @@ export function createCaptureController(
     }
 
     const built = buildV2Deltas({
-      convId: sessionId,
+      convId:
+        runtime.harness === "cordis" ||
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)
+          ? sessionId
+          : `${runtime.harness}:${runtime.machine.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown"}:${sessionId}`.slice(
+              0,
+              180,
+            ),
       harness: runtime.harness,
       seq: state.nextSeq,
       project: state.project,
@@ -347,251 +203,19 @@ export function createCaptureController(
       });
   };
 
-  const recordToolResult = (
-    state: SessionCaptureState,
-    eventSeq: number,
-    raw: Record<string, unknown>,
-    ts: string | undefined,
-  ): void => {
-    const id =
-      typeof raw.tool_use_id === "string"
-        ? raw.tool_use_id
-        : typeof raw.tool_call_id === "string"
-          ? raw.tool_call_id
-          : typeof raw.id === "string"
-            ? raw.id
-            : "";
-    const pending = id ? state.pendingTools.get(id) : undefined;
-    if (id) state.pendingTools.delete(id);
-    const exitCode =
-      typeof raw.exit_code === "number"
-        ? raw.exit_code
-        : typeof raw.exitCode === "number"
-          ? raw.exitCode
-          : undefined;
-    const isErr =
-      Boolean(raw.is_error ?? raw.isError ?? raw.error) ||
-      (typeof exitCode === "number" && exitCode !== 0);
-    const errorText = typeof raw.error === "string" ? raw.error : undefined;
-    const stderrText = typeof raw.stderr === "string" ? raw.stderr : undefined;
-    const stdoutText = typeof raw.stdout === "string" ? raw.stdout : undefined;
-    const outputText = extractResultText(raw.content ?? raw.output);
-    const bc = formatToolBreadcrumb({
-      toolName: pending?.name ?? (typeof raw.name === "string" ? raw.name : "tool"),
-      args: pending?.args ?? {},
-      ok: !isErr,
-      ...(exitCode !== undefined ? { exitCode } : {}),
-      ...(errorText ? { error: errorText } : {}),
-      ...(stderrText ? { stderr: stderrText } : {}),
-      ...(stdoutText ? { stdout: stdoutText } : {}),
-      ...(outputText ? { output: outputText } : {}),
-    });
-    state.pending.push({
-      kind: "turn",
-      eventSeq,
-      turn: {
-        role: "tool",
-        text: bc.text,
-        tool_name: bc.toolName,
-        tool_ok: bc.toolOk,
-        ...(ts ? { ts } : {}),
-      },
-    });
-  };
-
-  const observeToolBlocks = (
-    state: SessionCaptureState,
-    eventSeq: number,
-    content: unknown,
-    ts: string | undefined,
-  ): void => {
-    if (!Array.isArray(content)) return;
-    for (const raw of content as readonly Record<string, unknown>[]) {
-      if (!raw || typeof raw !== "object") continue;
-      if (raw.type === "tool_use" || raw.type === "tool_call" || raw.type === "toolCall") {
-        const id =
-          typeof raw.id === "string" ? raw.id : typeof raw.call_id === "string" ? raw.call_id : "";
-        const name = typeof raw.name === "string" ? raw.name : "tool";
-        const args = sanitizeArgs(raw.input ?? raw.arguments ?? {});
-        if (id) {
-          state.pendingTools.set(id, { eventSeq, name, args, ts });
-        } else {
-          const bc = formatToolBreadcrumb({ toolName: name, args, ok: true });
-          state.pending.push({
-            kind: "turn",
-            eventSeq,
-            turn: {
-              role: "tool",
-              text: bc.text,
-              tool_name: bc.toolName,
-              tool_ok: bc.toolOk,
-              ...(ts ? { ts } : {}),
-            },
-          });
-        }
-      } else if (raw.type === "tool_result" || raw.type === "toolResult") {
-        recordToolResult(state, eventSeq, raw, ts);
-      }
-    }
-  };
-
   const onSessionEvent = (session: CordisSession, event: CordisSessionEvent): void => {
     try {
       if (disposed || !session?.id || !event?.type) return;
       const state = getOrCreate(session);
-      const seq = typeof event.seq === "number" ? event.seq : 0;
-      const ts = isoTimestamp(event.time);
-
       if (event.type === "turn/start") {
-        state.pending = [];
-        state.pendingTools.clear();
         state.turnStartPrivate = effectiveAllowPrivateMode() && privateMode.isPrivate(session.id);
-        return;
       }
-
-      if (event.type === "session/rewind") {
-        const data = event.data as { seq?: unknown } | undefined;
-        const rewindSeq = typeof data?.seq === "number" ? data.seq : -1;
-        if (rewindSeq >= 0) {
-          state.pending = state.pending.filter((entry) => entry.eventSeq < rewindSeq);
-          for (const [id, pending] of state.pendingTools.entries()) {
-            if (pending.eventSeq >= rewindSeq) state.pendingTools.delete(id);
-          }
-        }
-        return;
-      }
-
-      if (event.type === "session/compact" || event.type === "compaction") {
-        const data = event.data as { summary?: unknown; text?: unknown } | undefined;
-        const summary =
-          typeof data?.summary === "string"
-            ? data.summary
-            : typeof data?.text === "string"
-              ? data.text
-              : "Context compacted.";
-        state.pending.push({
-          kind: "turn",
-          eventSeq: seq,
-          turn: {
-            role: "compaction",
-            text: summary.trim() || "Context compacted.",
-            ...(ts ? { ts } : {}),
-          },
-        });
-        return;
-      }
-
-      if (event.type === "user/message") {
-        const msg = event.data as
-          { content?: unknown; source?: { kind?: string } | undefined } | undefined;
-        const text = extractProse(msg?.content);
-        observeToolBlocks(state, seq, msg?.content, ts);
-        const kind = msg?.source?.kind;
-        // Skip synthetic plugin/tool injections from captured prose turns,
-        // while honouring any private-mode marker they carry.
-        if (kind !== undefined && kind !== "user") {
-          if (text && effectiveAllowPrivateMode()) {
-            const marker = scanPrivateMarker(text);
-            if (marker === "on") {
-              privateMode.set(session.id, true);
-              state.pending.push({
-                kind: "turn",
-                eventSeq: seq,
-                turn: { role: "user", text },
-              });
-            } else if (marker === "off") {
-              privateMode.set(session.id, false);
-              state.pending.push({
-                kind: "turn",
-                eventSeq: seq,
-                turn: { role: "user", text },
-              });
-            }
-          }
-          return;
-        }
-        if (!text) return;
-        state.pending.push({
-          kind: "turn",
-          eventSeq: seq,
-          turn: { role: "user", text, ...(ts ? { ts } : {}) },
-        });
-        return;
-      }
-
-      if (event.type === "assistant/message") {
-        const data = event.data as
-          | {
-              message?: {
-                content?: unknown;
-                usage?: unknown;
-                model?: unknown;
-                provider?: unknown;
-              };
-              usage?: unknown;
-              model?: unknown;
-              provider?: unknown;
-            }
-          | undefined;
-        const text = extractProse(data?.message?.content);
-        if (text) {
-          state.pending.push({
-            kind: "turn",
-            eventSeq: seq,
-            turn: { role: "assistant", text, ...(ts ? { ts } : {}) },
-          });
-        }
-        observeToolBlocks(state, seq, data?.message?.content, ts);
-        const usageId = `${session.id}:${seq}:${++state.usageCounter}`;
-        const usage =
-          extractUsageFromObject(data?.message, usageId, ts) ??
-          extractUsageFromObject(data, usageId, ts);
-        if (usage) {
-          state.pending.push({ kind: "usage", eventSeq: seq, usage });
-        }
-        return;
-      }
-
-      if (event.type === "tool/result") {
-        const data = event.data as Record<string, unknown> | undefined;
-        if (!data) return;
-        recordToolResult(state, seq, data, ts);
-        return;
-      }
-
+      state.decoder.push(event, isoTimestamp(event.time));
       if (event.type === "turn/end") {
-        const usageId = `${session.id}:${seq}:${++state.usageCounter}`;
-        const usage = extractUsageFromObject(event.data, usageId, ts);
-        if (usage) {
-          state.pending.push({ kind: "usage", eventSeq: seq, usage });
-        }
-        // Flush any unpaired tool calls as ok breadcrumbs at turn end.
-        for (const pending of state.pendingTools.values()) {
-          const bc = formatToolBreadcrumb({
-            toolName: pending.name,
-            args: pending.args,
-            ok: true,
-          });
-          state.pending.push({
-            kind: "turn",
-            eventSeq: pending.eventSeq,
-            turn: {
-              role: "tool",
-              text: bc.text,
-              tool_name: bc.toolName,
-              tool_ok: bc.toolOk,
-              ...(pending.ts ? { ts: pending.ts } : {}),
-            },
-          });
-        }
-        state.pendingTools.clear();
-        state.pending.sort((a, b) => a.eventSeq - b.eventSeq);
-
-        const items = state.pending;
+        const items = state.decoder.finish();
         const startPrivate =
           effectiveAllowPrivateMode() &&
           (state.turnStartPrivate || privateMode.isPrivate(session.id));
-        state.pending = [];
 
         if (items.length > 0) {
           flushItems(state, session.id, items, startPrivate, false);

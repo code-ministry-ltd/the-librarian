@@ -55,7 +55,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{f.copyFileSync('src/capture-helpers.mjs','dist/capture-helpers.mjs');f.copyFileSync('src/capture-helpers.d.mts','dist/capture-helpers.d.mts');})\"",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{for(const file of ['cordis-events.mjs','cordis-events.d.mts'])f.copyFileSync('src/'+file,'dist/'+file);f.copyFileSync('src/capture-helpers.mjs','dist/capture-helpers.mjs');f.copyFileSync('src/capture-helpers.d.mts','dist/capture-helpers.d.mts');})\"",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test:vitest": "vitest run",
     "test": "pnpm run test:vitest"
