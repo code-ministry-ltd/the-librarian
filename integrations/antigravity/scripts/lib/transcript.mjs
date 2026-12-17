@@ -1,6 +1,6 @@
 // Antigravity v2 transcript parser (pure, testable, Node stdlib only).
 
-import { formatToolBreadcrumb, sanitizeArgs } from "./capture-helpers.mjs";
+import { formatToolBreadcrumb } from "./capture-helpers.mjs";
 
 const LF = 0x0a;
 
@@ -53,7 +53,7 @@ function nonNegInt(v) {
 }
 
 function extractOptionalUsage(e, conversationId, idx, ts) {
-  const u = e.usage || e.token_usage || e.tokenUsage;
+  const u = e.usage || e.token_usage || e.tokenUsage || e;
   if (!u || typeof u !== "object") return null;
   const model =
     (typeof e.model === "string" && e.model.trim()) ||
@@ -63,6 +63,7 @@ function extractOptionalUsage(e, conversationId, idx, ts) {
 
   const cacheRead = nonNegInt(
     u.cache_read ??
+      u.cache_read_tokens ??
       u.cached_content_token_count ??
       u.cached_tokens ??
       u.cache_read_input_tokens ??
@@ -121,6 +122,13 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (!e || typeof e !== "object") continue;
+    if (hasTruncatedContent(e)) {
+      events.push({
+        kind: "turn",
+        turn: { role: "user", text: "", truncated: true, ts: e.created_at },
+      });
+      continue;
+    }
     if (typeof e.status === "string" && e.status !== "DONE" && e.status !== "ERROR") continue;
 
     const ts = typeof e.created_at === "string" ? e.created_at : undefined;
@@ -139,24 +147,19 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
     const isAssistant = e.source === "MODEL" && e.type === "PLANNER_RESPONSE";
 
     if (isUser || isAssistant) {
-      if (hasTruncatedContent(e)) {
-        events.push({
-          kind: "turn",
-          turn: { role: isUser ? "user" : "assistant", text: "", truncated: true },
-        });
-        continue;
-      }
-
       if (isAssistant && Array.isArray(e.tool_calls)) {
         for (const tc of e.tool_calls) {
           if (!tc || typeof tc !== "object") continue;
           const id = tc.id || tc.call_id;
           const name = tc.name || tc.tool_name;
           if (typeof id === "string" && typeof name === "string") {
-            pending[id] = {
-              name,
-              args: sanitizeArgs(tc.arguments ?? tc.args ?? tc.input),
-            };
+            pending[id] = { name };
+          } else if (typeof name === "string") {
+            const safe = formatToolBreadcrumb({ toolName: name, ok: true }).toolName;
+            events.push({
+              kind: "turn",
+              turn: { role: "tool", tool_name: safe, text: safe + "() -> unknown", ts },
+            });
           }
         }
       }
@@ -187,13 +190,17 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
     const matched = toolCallId ? pending[toolCallId] : undefined;
     if (toolCallId) delete pending[toolCallId];
 
-    if (matched || e.type === "TOOL_RESULT") {
+    if (matched || e.type === "TOOL_RESULT" || e.type === "GENERIC") {
       const toolName =
         matched?.name ||
         (typeof e.tool_name === "string" && e.tool_name) ||
         (typeof e.name === "string" && e.name) ||
         "tool";
-      const ok = e.status !== "ERROR" && e.is_error !== true && !e.error;
+      const ok =
+        (!Number.isInteger(e.exit_code) || e.exit_code === 0) &&
+        e.status !== "ERROR" &&
+        e.is_error !== true &&
+        !e.error;
       const output =
         typeof e.output === "string"
           ? e.output
@@ -202,7 +209,6 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
             : undefined;
       const crumb = formatToolBreadcrumb({
         toolName,
-        args: matched?.args ?? sanitizeArgs(e.args),
         ok,
         exitCode: typeof e.exit_code === "number" ? e.exit_code : undefined,
         stderr: typeof e.stderr === "string" ? e.stderr : undefined,

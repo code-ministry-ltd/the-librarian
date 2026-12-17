@@ -14,14 +14,11 @@ import {
   postDelta,
   pruneOldCursors,
   readServerPolicy,
+  readRecords,
   resolveAllowPrivateMode,
 } from "./capture-helpers.mjs";
 import { cursorPath, freshCursor, readCursor, writeCursor } from "./cursor.mjs";
-import {
-  completeLineBytes,
-  extractAntigravityEvents,
-  parseCompleteEntries,
-} from "./transcript.mjs";
+import { extractAntigravityEvents } from "./transcript.mjs";
 
 const PRUNE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SHIP_BYTES = 256 * 1024;
@@ -118,52 +115,23 @@ export async function runCapture(hook, env, deps = {}) {
 
     for (let windowIdx = 0; windowIdx < MAX_EMPTY_WINDOWS; windowIdx++) {
       const start = cursor.offset;
-      const readLen = Math.min(size - start, MAX_SHIP_BYTES);
-      let buf = Buffer.alloc(0);
-      if (readLen > 0) {
-        let fd;
-        try {
-          fd = fs.openSync(transcriptPath, "r");
-          buf = Buffer.alloc(readLen);
-          const bytesRead = fs.readSync(fd, buf, 0, readLen, start);
-          if (bytesRead < readLen) buf = buf.subarray(0, bytesRead);
-        } catch {
-          logSidecar(dataDir, conversationId, "skip: transcript read failed");
-          return { posted: false, skipped: "no-transcript" };
-        } finally {
-          if (fd !== undefined) {
-            try {
-              fs.closeSync(fd);
-            } catch {
-              // ignore
-            }
-          }
+      const entries = [];
+      let nextOffset = start;
+      try {
+        for (const { entry, end } of readRecords(transcriptPath, start)) {
+          if (end > size) break;
+          if (!entry || typeof entry.type !== "string") throw new Error("invalid transcript");
+          entries.push(entry);
+          nextOffset = end;
+          if (end - start >= MAX_SHIP_BYTES) break;
         }
-      }
-
-      const consumed = completeLineBytes(buf);
-      const windowIsFull = readLen === MAX_SHIP_BYTES && buf.length === MAX_SHIP_BYTES;
-      if (consumed === 0 && windowIsFull) {
-        // Fail closed: never skip past an oversized line that could hide a private toggle.
-        logSidecar(
-          dataDir,
-          conversationId,
-          `skip: oversized line exceeds ${MAX_SHIP_BYTES} bytes; cursor held (fail-closed)`,
-        );
-        return { posted: false, skipped: "oversized-line" };
-      }
-
-      const chunk = buf.subarray(0, consumed).toString("utf8");
-      const nextOffset = start + consumed;
-      const drainedToEof = nextOffset >= size;
-      const ended = isSessionEnd(h) && drainedToEof;
-
-      const { entries, invalidLines } = parseCompleteEntries(chunk);
-      if (invalidLines > 0) {
-        logSidecar(dataDir, conversationId, "skip: invalid JSONL lines; cursor held (fail-closed)");
+      } catch {
+        logSidecar(dataDir, undefined, "invalid record; cursor held");
         return { posted: false, skipped: "corrupt-jsonl" };
       }
-
+      const consumed = nextOffset - start;
+      const drainedToEof = nextOffset === size;
+      const ended = isSessionEnd(h) && drainedToEof;
       const extracted = extractAntigravityEvents(entries, {
         conversationId,
         pendingCalls: cursor.pendingCalls,

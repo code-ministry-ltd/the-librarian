@@ -1,6 +1,6 @@
 // Claude Code v2 transcript parser (pure, testable, Node stdlib only).
 
-import { formatToolBreadcrumb, sanitizeArgs } from "./capture-helpers.mjs";
+import { formatToolBreadcrumb } from "./capture-helpers.mjs";
 
 const LF = 0x0a;
 
@@ -91,7 +91,11 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
     const output = Math.max(0, Math.trunc(Number(u.output_tokens ?? 0) || 0));
     const reasoning = Math.max(
       0,
-      Math.trunc(Number(u.thinking_tokens ?? u.reasoning_tokens ?? 0) || 0),
+      Math.trunc(
+        Number(
+          u.output_tokens_details?.thinking_tokens ?? u.thinking_tokens ?? u.reasoning_tokens ?? 0,
+        ) || 0,
+      ),
     );
     if (inputUncached + cacheRead + cacheWrite + output + reasoning === 0) continue;
 
@@ -102,7 +106,8 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
       input_uncached: inputUncached,
       cache_read: cacheRead,
       cache_write: cacheWrite,
-      output,
+      output:
+        u.output_tokens_details?.thinking_tokens != null ? Math.max(0, output - reasoning) : output,
       reasoning,
     };
     if (typeof e.timestamp === "string") usageObj.ts = e.timestamp;
@@ -125,7 +130,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
 
     const ts = typeof e.timestamp === "string" ? e.timestamp : undefined;
 
-    if (e.isCompactSummary === true) {
+    if (e.isCompactSummary === true || e.type === "summary") {
       const compactText =
         (e.message && typeof e.message === "object" ? extractTextBlocks(e.message.content) : "") ||
         (typeof e.summary === "string" ? e.summary.trim() : "") ||
@@ -159,7 +164,6 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
             // Sanitize & redact args BEFORE storing in pendingTools (never raw secrets or >2KB blobs).
             pending[block.id] = {
               name: block.name,
-              args: sanitizeArgs(block.input),
             };
           }
         }
@@ -190,6 +194,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
       }
     } else if (Array.isArray(message.content)) {
       const proseParts = [];
+      const results = [];
       for (const block of message.content) {
         if (!block || typeof block !== "object") continue;
         if (block.type === "text" && typeof block.text === "string" && block.text.trim()) {
@@ -202,12 +207,11 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
           const isError = block.is_error === true;
           const crumb = formatToolBreadcrumb({
             toolName: matched?.name || "tool",
-            args: matched?.args,
             ok: !isError,
             output: rawOutput,
             error: isError ? rawOutput.split("\n")[0]?.slice(0, 240) : undefined,
           });
-          events.push({
+          results.push({
             kind: "turn",
             turn: {
               role: "tool",
@@ -226,6 +230,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
           turn: ts ? { role: "user", text, ts } : { role: "user", text },
         });
       }
+      events.push(...results);
     }
   }
 
