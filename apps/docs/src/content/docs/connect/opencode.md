@@ -13,7 +13,7 @@ npx @the-librarian/cli@next install --harnesses opencode
 
 This adds the `mcp.librarian` remote Streamable HTTP entry (with `Authorization` and `X-Librarian-Harness: opencode`) and writes `/continue` and `/toggle-private` commands under `~/.config/opencode/commands/`.
 
-For automatic capture, copy `integrations/opencode/plugin/` into `~/.config/opencode/plugins/`. The plugin reads the server and token from the [settings file](/reference/settings/).
+The installer adds `~/.config/opencode/plugins/librarian-capture.ts`. Restart OpenCode to load it. Remove this entry file and restart to disable capture. If you previously copied a manual plugin, remove it before installing. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
 ## What gets captured
 

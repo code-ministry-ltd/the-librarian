@@ -113,6 +113,60 @@ export async function runDoctor(opts: {
       (cfg ? ` | wired: ${cfg.wiredHarnesses.join(", ") || "none"}` : ""),
   );
 
+  const home = resolveHome(env);
+  const paths: Record<string, string[]> = {
+    codex: [
+      path.join(path.dirname(cfgPath), "codex-hooks", "on-stop.mjs"),
+      path.join(home, ".codex", "hooks.json"),
+    ],
+    claude: [
+      path.join(path.dirname(cfgPath), "claude-hooks", "on-stop.mjs"),
+      path.join(home, ".claude", "settings.json"),
+    ],
+    opencode: [
+      path.join(
+        env.XDG_CONFIG_HOME?.trim() || path.join(home, ".config"),
+        "opencode",
+        "plugins",
+        "librarian-capture.ts",
+      ),
+    ],
+    antigravity: [
+      path.join(
+        home,
+        ".gemini",
+        "config",
+        "plugins",
+        "librarian-capture",
+        "scripts",
+        "on-stop.mjs",
+      ),
+    ],
+  };
+  for (const name of cfg?.wiredHarnesses ?? []) {
+    const files = paths[name];
+    if (!files) continue;
+    const present = files.every((file) => fs.existsSync(file));
+    checks.push(
+      name +
+        " capture files: " +
+        (present ? "present" : "missing. Run librarian update to restore them."),
+    );
+    if (!present) hasError = true;
+    if (name === "codex" || name === "claude" || name === "antigravity") {
+      const log = path.join(
+        env.XDG_STATE_HOME?.trim() || path.join(home, ".local", "state"),
+        "the-librarian",
+        name,
+        "capture.log",
+      );
+      if (fs.existsSync(log))
+        checks.push(
+          name + " capture log available locally. Check for held cursors or failed uploads.",
+        );
+    }
+  }
+
   for (const line of checks) out(line);
   return { exitCode: hasError ? 1 : 0, checks };
 }

@@ -13,7 +13,7 @@ npx @the-librarian/cli@next install --harnesses codex
 
 The installer enables `[features] codex_hooks = true` and upserts `[mcp_servers.librarian]` + `[mcp_servers.librarian.http_headers]` (`Authorization` and `X-Librarian-Harness: codex`) in `~/.codex/config.toml` without disturbing other MCP entries.
 
-For automatic rollout capture, copy `integrations/codex/hooks/codex-hooks.json` into `~/.codex/hooks.json` pointing to `integrations/codex/scripts/`. The scripts read the server and token from the [settings file](/reference/settings/).
+The installer merges capture commands into `~/.codex/hooks.json`. Restart Codex, inspect the new commands and approve trusted hooks when prompted. To disable capture, remove only the commands pointing into `the-librarian/codex-hooks` and restart Codex. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
 ## What gets captured
 
