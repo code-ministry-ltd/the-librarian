@@ -94,3 +94,32 @@ for (const harness of ["aeven", "deepseek-harness"] as const) {
     },
   );
 }
+
+it("a rewind restores the surviving call and keeps earlier turns out of the current usage total", async ({
+  onTestFinished,
+}) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "cordis-rewind-"));
+  onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dir = path.join(home, "sessions");
+  fs.mkdirSync(dir);
+  const records = [
+    { type: "assistant/message", data: { usage: { outputTokens: 10 } } },
+    { type: "turn/end" },
+    { type: "turn/start" },
+    { type: "tool/call", data: { callId: "c", name: "Read" } },
+    { type: "tool/result", data: { callId: "c", isError: true } },
+    { type: "assistant/message", data: { usage: { outputTokens: 20 } } },
+    { type: "turn/end" },
+    { type: "session/rewind", data: { seq: 4 } },
+    { type: "tool/result", data: { callId: "c", isError: false } },
+    { type: "turn/end", data: { usage: { outputTokens: 30 } } },
+  ];
+  fs.writeFileSync(
+    path.join(dir, "rewind.jsonl"),
+    records.map((row, seq) => JSON.stringify({ ...row, seq })).join("\n") + "\n",
+  );
+  const [res] = await readAllHarnesses(["aeven"], { home, env: { AVN_HOME: home } });
+  const conv = res?.conversations[0];
+  expect.soft(conv?.publicUsage.map((u) => u.output)).toEqual([10, 30]);
+  expect(conv?.publicTurns).toMatchObject([{ role: "tool", tool_name: "Read", tool_ok: 1 }]);
+});
