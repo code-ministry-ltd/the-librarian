@@ -1,6 +1,6 @@
 {
   "name": "@the-librarian/core",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "description": "Pure Web-Standard TypeScript core for The Librarian 2.0 (SQLite + FTS5 transcript engine, read-only SQL guard, 4-tool MCP surface, token analytics).",
   "private": false,
   "publishConfig": {

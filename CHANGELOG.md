@@ -9,6 +9,35 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.0.0-beta.2](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-17)
+
+
+### Features
+
+* **capture:** define shared events, read large records and minimise tool summaries ([9ab0b55](https://github.com/code-ministry-ltd/the-librarian/commit/9ab0b5536f03e19b4fd39fc5e0ff0a1f63d32eac))
+* **cli:** select agents and install capture alongside MCP ([78b7ba4](https://github.com/code-ministry-ltd/the-librarian/commit/78b7ba49ed7f6397e61e17a8133b41bc21f87603))
+* **core:** publish segmented turns and replace complete imports atomically ([dc41e0d](https://github.com/code-ministry-ltd/the-librarian/commit/dc41e0d06d3b1de459935ad378438358a658a2d5))
+
+
+### Bug Fixes
+
+* **capture:** apply privacy before calls and retain anonymous planner usage ([547925e](https://github.com/code-ministry-ltd/the-librarian/commit/547925e6fe9019435b18ed764833e19191ff80a1))
+* **capture:** keep the SQLite busy diagnostic category ([af783d7](https://github.com/code-ministry-ltd/the-librarian/commit/af783d7686f3097d3fd01bdd65f56aa1c7da6216))
+* **capture:** match complete toggle responses including Pi ([0161b74](https://github.com/code-ministry-ltd/the-librarian/commit/0161b740875f58fcfb04794f7229178213e4f0ee))
+* **capture:** protect concurrent uploads and retry large live turns safely ([deee89c](https://github.com/code-ministry-ltd/the-librarian/commit/deee89c7102c39d898d1ccd7a492a7955704b7c2))
+* **capture:** recognise the Cordis resume response ([03ae794](https://github.com/code-ministry-ltd/the-librarian/commit/03ae7941764fb24222942e93d87b6ea188167be1))
+* **capture:** retain OpenCode summary usage and defer incomplete Pi replacements ([b056e6b](https://github.com/code-ministry-ltd/the-librarian/commit/b056e6b72a08a133581f5b59e92b88887e3efa30))
+* **capture:** reuse Claude and Antigravity file decoders for imports ([1515f6a](https://github.com/code-ministry-ltd/the-librarian/commit/1515f6adf3673b0d7695d83db02a22763168d86c))
+* **capture:** unify Pi messages and decode current OpenCode databases ([273c963](https://github.com/code-ministry-ltd/the-librarian/commit/273c9636e3832996f1b58c16df90fa7aa556213b))
+* **cli:** preserve Antigravity hooks and detect broken capture installs ([52e72b3](https://github.com/code-ministry-ltd/the-librarian/commit/52e72b37ca4a14fba5608a5c7e0daf1cde6a7909))
+* **codex:** rebuild privacy state on legacy cursor upgrades ([5260578](https://github.com/code-ministry-ltd/the-librarian/commit/52605780aa09289ee92cc9961f0233f459d4ee5b))
+* **codex:** share live and historical decoding across rollout formats ([d65dc82](https://github.com/code-ministry-ltd/the-librarian/commit/d65dc824e20134646a68bb170944fba1452d62bf))
+* **cordis:** resolve tool outcomes and usage after rewinds ([51be3cc](https://github.com/code-ministry-ltd/the-librarian/commit/51be3cc98866f592cca1365e764da3ab99fdde15))
+* **cordis:** share tool and usage decoding across live and compressed sources ([d2c65e1](https://github.com/code-ministry-ltd/the-librarian/commit/d2c65e12c4e38c582baa9a8113babef6c6a4d22e))
+* **deps:** resolve the transitive Vite audit failure in docs ([5bdc1de](https://github.com/code-ministry-ltd/the-librarian/commit/5bdc1de39044be024e8dc9d7f821ef1aa9c79a27))
+* **hermes:** decode message callbacks and SQLite history with shared conformance cases ([051d90b](https://github.com/code-ministry-ltd/the-librarian/commit/051d90bfb8ce2e8719f2dd90e1893bfc9c599632))
+* **hermes:** suppress complete resume exchanges across live and imported sessions ([13feae9](https://github.com/code-ministry-ltd/the-librarian/commit/13feae931f721391d27894e37341592be2e5aebe))
+
 ## [2.0.0-beta.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-alpha.0...v2.0.0-beta.1) (2026-12-16)
 
 
