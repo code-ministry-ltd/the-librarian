@@ -1,6 +1,6 @@
 {
   "name": "@the-librarian/cli",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "description": "The Librarian 2.0 CLI: one-command self-hosted install, Cloud connect, harness setup, and transcript import.",
   "private": false,
   "publishConfig": {
