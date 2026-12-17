@@ -97,7 +97,12 @@ function extractOptionalUsage(e, conversationId, idx, ts) {
     u.output ?? u.output_tokens ?? u.candidates_token_count ?? u.completion_tokens ?? 0,
   );
   const reasoning = nonNegInt(
-    u.reasoning ?? u.thoughts_token_count ?? u.thinking_tokens ?? u.reasoning_output_tokens ?? 0,
+    u.reasoning ??
+      u.reasoning_tokens ??
+      u.thoughts_token_count ??
+      u.thinking_tokens ??
+      u.reasoning_output_tokens ??
+      0,
   );
 
   if (inputUncached + cacheRead + cacheWrite + output + reasoning === 0) return null;
@@ -127,6 +132,10 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
         kind: "turn",
         turn: { role: "user", text: "", truncated: true, ts: e.created_at },
       });
+      if (e.type === "PLANNER_RESPONSE") {
+        const usage = extractOptionalUsage(e, conversationId, i, e.created_at);
+        if (usage) events.push({ kind: "usage", usage });
+      }
       continue;
     }
     if (typeof e.status === "string" && e.status !== "DONE" && e.status !== "ERROR") continue;
@@ -144,9 +153,21 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
     }
 
     const isUser = e.source === "USER_EXPLICIT" && e.type === "USER_INPUT";
-    const isAssistant = e.source === "MODEL" && e.type === "PLANNER_RESPONSE";
+    const isAssistant = (e.source === "MODEL" || e.source == null) && e.type === "PLANNER_RESPONSE";
 
     if (isUser || isAssistant) {
+      if (typeof e.content === "string") {
+        const text = isUser ? extractUserText(e.content) : e.content.trim();
+        if (text) {
+          events.push({
+            kind: "turn",
+            turn: ts
+              ? { role: isUser ? "user" : "assistant", text, ts }
+              : { role: isUser ? "user" : "assistant", text },
+          });
+        }
+      }
+
       if (isAssistant && Array.isArray(e.tool_calls)) {
         for (const tc of e.tool_calls) {
           if (!tc || typeof tc !== "object") continue;
@@ -161,18 +182,6 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
               turn: { role: "tool", tool_name: safe, text: safe + "() -> unknown", ts },
             });
           }
-        }
-      }
-
-      if (typeof e.content === "string") {
-        const text = isUser ? extractUserText(e.content) : e.content.trim();
-        if (text) {
-          events.push({
-            kind: "turn",
-            turn: ts
-              ? { role: isUser ? "user" : "assistant", text, ts }
-              : { role: isUser ? "user" : "assistant", text },
-          });
         }
       }
 

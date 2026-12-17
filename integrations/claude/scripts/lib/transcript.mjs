@@ -130,6 +130,12 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
 
     const ts = typeof e.timestamp === "string" ? e.timestamp : undefined;
 
+    if (Array.isArray(e.truncated_fields) && e.truncated_fields.includes("content")) {
+      events.push({ kind: "turn", turn: { role: "user", text: "", truncated: true, ts } });
+      const usage = usageAtIndex.get(i);
+      if (usage) events.push({ kind: "usage", usage });
+      continue;
+    }
     if (e.isCompactSummary === true || e.type === "summary") {
       const compactText =
         (e.message && typeof e.message === "object" ? extractTextBlocks(e.message.content) : "") ||
@@ -161,7 +167,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
             typeof block.id === "string" &&
             typeof block.name === "string"
           ) {
-            // Sanitize & redact args BEFORE storing in pendingTools (never raw secrets or >2KB blobs).
+            // Only the name is needed to pair the result.
             pending[block.id] = {
               name: block.name,
             };
