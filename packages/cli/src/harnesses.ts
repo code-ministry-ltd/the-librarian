@@ -205,7 +205,7 @@ function bundledHooksDir(name: "codex" | "claude" | "antigravity" | "opencode"):
       );
 }
 
-const CLAUDE_HOOK_EVENTS: readonly {
+const COMMAND_HOOK_EVENTS: readonly {
   readonly event: string;
   readonly script: string;
   readonly timeout: number;
@@ -242,7 +242,7 @@ function mergeCommandHooks(
     settings.hooks && typeof settings.hooks === "object" && !Array.isArray(settings.hooks)
       ? { ...(settings.hooks as Record<string, unknown>) }
       : {};
-  for (const { event, script, timeout } of CLAUDE_HOOK_EVENTS) {
+  for (const { event, script, timeout } of COMMAND_HOOK_EVENTS) {
     const existing = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
     const kept = existing.flatMap((entry) => {
       const group = entry as { hooks?: unknown } | null;
@@ -288,7 +288,7 @@ function wireCommandHooks(
   if (existing !== undefined) {
     if (!existing || typeof existing !== "object" || Array.isArray(existing))
       return "Invalid hooks configuration. No hooks changed.";
-    for (const { event } of CLAUDE_HOOK_EVENTS) {
+    for (const { event } of COMMAND_HOOK_EVENTS) {
       const group = (existing as Record<string, unknown>)[event];
       if (group !== undefined && !Array.isArray(group))
         return "Invalid hook list. No hooks changed.";
@@ -441,7 +441,7 @@ export function wireHarness(
       wired: true,
       files: [tomlPath, hookFile, hookDir],
       note: dry
-        ? "[dry-run] Would update ~/.codex/config.toml [features] codex_hooks + [mcp_servers.librarian]."
+        ? "[dry-run] Would install capture and update ~/.codex/config.toml [features] codex_hooks + [mcp_servers.librarian]."
         : "Wired Codex MCP and capture in ~/.codex/hooks.json. Restart Codex and review hook trust prompts.",
     };
   }
@@ -495,7 +495,7 @@ export function wireHarness(
       wired: true,
       files,
       note: dry
-        ? "[dry-run] Would update OpenCode opencode.json MCP entry and v2 slash commands."
+        ? "[dry-run] Would install capture and update OpenCode opencode.json MCP entry and v2 slash commands."
         : "Wired OpenCode capture, remote MCP + /continue & /toggle-private commands.",
     };
   }
@@ -546,10 +546,34 @@ export function wireHarness(
           "X-Librarian-Harness": "antigravity",
         },
       };
-      fs.cpSync(bundledHooksDir("antigravity"), plugin, {
+      const bundle = bundledHooksDir("antigravity");
+      const hooksFile = path.join(plugin, "hooks.json");
+      const previous = readExistingJsonObject(hooksFile);
+      if (!previous.ok) return { harness, wired: false, files: [], note: previous.reason };
+      const managed = JSON.parse(fs.readFileSync(path.join(bundle, "hooks.json"), "utf8")) as {
+        librarian: Record<string, { command: string }[]>;
+      };
+      const existingHooks = previous.data.librarian ?? {};
+      if (typeof existingHooks !== "object" || Array.isArray(existingHooks))
+        return { harness, wired: false, files: [], note: "Invalid Antigravity hooks." };
+      const merged: Record<string, unknown> = { ...existingHooks };
+      for (const [event, commands] of Object.entries(managed.librarian)) {
+        const before = merged[event] ?? [];
+        if (!Array.isArray(before))
+          return { harness, wired: false, files: [], note: "Invalid Antigravity hook list." };
+        merged[event] = [
+          ...before.filter(
+            (v: unknown) =>
+              !commands.some((c) => c.command === (v as { command?: unknown } | null)?.command),
+          ),
+          ...commands,
+        ];
+      }
+      fs.cpSync(bundle, plugin, {
         recursive: true,
-        filter: (p) => !p.endsWith("mcp_config.json"),
+        filter: (p) => !["hooks.json", "mcp_config.json"].includes(path.basename(p)),
       });
+      writeJsonAtomic(hooksFile, { ...previous.data, librarian: merged });
       const manifest = path.join(plugin, "plugin.json");
       const meta = readExistingJsonObject(manifest);
       if (!meta.ok) return { harness, wired: false, files: [], note: meta.reason };
@@ -564,7 +588,7 @@ export function wireHarness(
       wired: true,
       files,
       note: dry
-        ? "[dry-run] Would update Antigravity mcp_config.json and /continue + /toggle-private workflows."
+        ? "[dry-run] Would install capture and update Antigravity mcp_config.json and /continue + /toggle-private workflows."
         : "Installed Antigravity capture and wired Streamable HTTP MCP + /continue & /toggle-private workflows.",
     };
   }

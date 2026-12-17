@@ -43,3 +43,37 @@ it("installs only chosen harnesses, retaining other commands in shared hook grou
     fs.existsSync(path.join(home, ".gemini/config/plugins/librarian-capture/scripts/on-stop.mjs")),
   ).toBe(true);
 });
+
+it("keeps unrelated Antigravity hooks when reinstalling", ({ onTestFinished }) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agy-"));
+  onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
+  const hooks = path.join(home, ".gemini/config/plugins/librarian-capture/hooks.json");
+  fs.mkdirSync(path.dirname(hooks), { recursive: true });
+  fs.writeFileSync(hooks, JSON.stringify({ librarian: { Stop: [{ command: "keep-me" }] } }));
+  wireHarness(
+    "antigravity",
+    { mcpUrl: "http://localhost/mcp", token: "test", machine: "test" },
+    { env: { HOME: home } },
+  );
+  expect(fs.readFileSync(hooks, "utf8")).toContain("keep-me");
+});
+
+it.each(["none", "invalid"])("does not configure agents on %s", async (answer) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "choice-"));
+  try {
+    fs.mkdirSync(path.join(home, ".codex"));
+    const result = await runInstall({
+      env: { HOME: home },
+      interactive: true,
+      ask: async () => answer,
+      remoteUrl: "http://localhost:8787",
+      token: "test",
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(result.exitCode).toBe(answer === "none" ? 0 : 1);
+    expect(fs.readdirSync(path.join(home, ".codex"))).toEqual([]);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

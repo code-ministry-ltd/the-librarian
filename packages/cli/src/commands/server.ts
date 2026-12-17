@@ -146,7 +146,52 @@ export async function runDoctor(opts: {
   for (const name of cfg?.wiredHarnesses ?? []) {
     const files = paths[name];
     if (!files) continue;
-    const present = files.every((file) => fs.existsSync(file));
+    let present: boolean;
+    try {
+      const open = name === "opencode";
+      const agy = name === "antigravity";
+      const entry = files[0]!;
+      const dir = open
+        ? path.resolve(path.dirname(entry), "../librarian-capture")
+        : path.dirname(entry);
+      const deps = [
+        "capture",
+        "capture-helpers",
+        "cursor",
+        "transcript",
+        ...(open ? ["runtime", "primer-inject"] : ["session-start"]),
+      ];
+      const lib = deps.every((mod) => fs.existsSync(path.join(dir, "lib", mod + ".mjs")));
+      if (open) {
+        present =
+          lib &&
+          fs.existsSync(path.join(dir, "librarian-capture.ts")) &&
+          fs.readFileSync(entry, "utf8").includes("../librarian-capture/librarian-capture.ts");
+      } else {
+        const registration = agy ? path.resolve(dir, "../hooks.json") : files[1]!;
+        const config = JSON.parse(fs.readFileSync(registration, "utf8")) as Record<
+          string,
+          Record<string, { command?: string; hooks?: { command: string }[] }[]>
+        >;
+        const hooks = config[agy ? "librarian" : "hooks"];
+        present =
+          lib &&
+          ["Stop", "SessionStart"].every((event) => {
+            const script = event === "Stop" ? "on-stop.mjs" : "on-session-start.mjs";
+            return (
+              fs.existsSync(path.join(dir, script)) &&
+              hooks?.[event]?.some((group) =>
+                agy
+                  ? group.command === "node ./scripts/" + script
+                  : group.hooks?.some((h) => h.command.includes(name + "-hooks/" + script)),
+              )
+            );
+          });
+      }
+    } catch {
+      present = false;
+    }
+
     checks.push(
       name +
         " capture files: " +
