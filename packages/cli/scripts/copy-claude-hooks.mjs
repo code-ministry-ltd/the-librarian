@@ -31,3 +31,12 @@ for (const harness of ["claude", "antigravity"]) {
     path.join(imports, `${harness}.mjs`),
   );
 }
+for (const [moduleName, source] of [
+  ["pi", "pi/extensions/librarian/transcript-capture.mjs"],
+  ["opencode", "opencode/plugin/lib/transcript.mjs"],
+]) {
+  fs.copyFileSync(
+    path.resolve(here, "../../../integrations", source),
+    path.join(imports, moduleName + ".mjs"),
+  );
+}

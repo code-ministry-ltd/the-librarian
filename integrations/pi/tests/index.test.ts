@@ -100,7 +100,7 @@ describe("Pi librarian extension entrypoint (v2)", () => {
       "query_sessions",
     ]);
     expect(mock.commands).toEqual(["continue", "toggle-private"]);
-    expect(mock.events).toEqual(["before_agent_start", "agent_end"]);
+    expect(mock.events).toEqual(["before_agent_start", "session_compact", "agent_end"]);
     expect(COMMAND_SPECS.map((c) => c.name)).toEqual(["continue", "toggle-private"]);
     expect(COMMAND_SPECS[0].prompt).toContain("list_sessions");
     expect(COMMAND_SPECS[0].prompt).toContain('mode": "resume"');

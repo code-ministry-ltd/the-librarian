@@ -16,6 +16,7 @@ function messageText(parts) {
         typeof p === "object" &&
         p.type === "text" &&
         p.synthetic !== true &&
+        p.ignored !== true &&
         typeof p.text === "string",
     )
     .map((p) => p.text)
@@ -83,85 +84,100 @@ export function extractOpenCodeEvents(messages, { convId, fromMessageIndex = 0, 
     const role = info.role;
     if (role !== "user" && role !== "assistant") continue;
 
-    const ts = toIso(info.time?.created);
-
-    if (info.summary === true) {
-      const compactText = messageText(m.parts) || "Session compacted";
-      events.push({
-        kind: "turn",
-        turn: ts
-          ? { role: "compaction", text: compactText, ts }
-          : { role: "compaction", text: compactText },
-      });
-      continue;
-    }
-
-    const prose = messageText(m.parts);
-    if (prose) {
-      events.push({
-        kind: "turn",
-        turn: ts ? { role, text: prose, ts } : { role, text: prose },
-      });
-    }
-
-    if (Array.isArray(m.parts)) {
-      for (const p of m.parts) {
-        if (!p || typeof p !== "object" || p.type !== "tool") continue;
-        const state = p.state && typeof p.state === "object" ? p.state : null;
-        if (!state) continue;
-        if (state.status !== "completed" && state.status !== "error") continue;
-        const ok = state.status === "completed";
-        const toolName = typeof p.tool === "string" && p.tool.trim() ? p.tool.trim() : "tool";
-        const crumb = formatToolBreadcrumb({
-          toolName,
-          args: state.input,
-          ok,
-          output: typeof state.output === "string" ? state.output : undefined,
-          error: typeof state.error === "string" ? state.error : undefined,
-        });
-        events.push({
-          kind: "turn",
-          turn: {
-            role: "tool",
-            text: crumb.text,
-            tool_name: crumb.toolName,
-            tool_ok: crumb.toolOk,
-            ...(ts ? { ts } : {}),
-          },
-        });
-      }
-    }
-
-    if (role === "assistant" && info.tokens && typeof info.tokens === "object") {
-      const t = info.tokens;
-      const modelId = typeof info.modelID === "string" ? info.modelID.trim() : "";
-      const providerId = typeof info.providerID === "string" ? info.providerID.trim() : "";
-      const model = providerId && modelId ? `${providerId}/${modelId}` : modelId;
-      const inputUncached = Math.max(0, Math.trunc(Number(t.input ?? 0) || 0));
-      const cacheRead = Math.max(0, Math.trunc(Number(t.cache?.read ?? 0) || 0));
-      const cacheWrite = Math.max(0, Math.trunc(Number(t.cache?.write ?? 0) || 0));
-      const output = Math.max(0, Math.trunc(Number(t.output ?? 0) || 0));
-      const reasoning = Math.max(0, Math.trunc(Number(t.reasoning ?? 0) || 0));
-      if (model && inputUncached + cacheRead + cacheWrite + output + reasoning > 0) {
-        const msgId = (typeof info.id === "string" && info.id.trim()) || `m${i}`;
-        const usage = {
-          id: `${convId}:${msgId}`,
-          model,
-          ...(providerId ? { provider: providerId } : {}),
-          input_uncached: inputUncached,
-          cache_read: cacheRead,
-          cache_write: cacheWrite,
-          output,
-          reasoning,
-          ...(typeof info.cost === "number" && Number.isFinite(info.cost)
-            ? { cost_usd: info.cost }
-            : {}),
-          ...(ts ? { ts } : {}),
-        };
-        events.push({ kind: "usage", usage });
-      }
-    }
+    events.push(...decodeOpenCodeMessage(info, m.parts, convId, `m${i}`));
   }
 
   return { events, nextMessageIndex };
+}
+
+// The legacy SQLite rows and SDK share message fields. Newer SQLite rows
+// keep the role and part types in columns and user prose on the message.
+export function decodeOpenCodeMessage(info, parts, convId, fallbackId) {
+  const role = info.role;
+  const events = [];
+  const ts = toIso(info.time?.created);
+
+  if (info.summary === true) {
+    const compactText = "Session compacted";
+    events.push({
+      kind: "turn",
+      turn: ts
+        ? { role: "compaction", text: compactText, ts }
+        : { role: "compaction", text: compactText },
+    });
+    return events;
+  }
+
+  const prose = messageText(parts);
+  if (prose) {
+    events.push({
+      kind: "turn",
+      turn: ts ? { role, text: prose, ts } : { role, text: prose },
+    });
+  }
+
+  if (Array.isArray(parts)) {
+    for (const p of parts) {
+      if (!p || typeof p !== "object" || p.type !== "tool") continue;
+      const state = p.state && typeof p.state === "object" ? p.state : null;
+      if (!state) continue;
+      if (state.status !== "completed" && state.status !== "error") continue;
+      const ok = state.status === "completed";
+      const toolName =
+        typeof p.tool === "string" && p.tool.trim()
+          ? p.tool.trim()
+          : typeof p.name === "string"
+            ? p.name
+            : "tool";
+      const crumb = formatToolBreadcrumb({
+        toolName,
+
+        ok,
+        output: typeof state.output === "string" ? state.output : undefined,
+        error: typeof state.error === "string" ? state.error : undefined,
+      });
+      events.push({
+        kind: "turn",
+        turn: {
+          role: "tool",
+          text: crumb.text,
+          tool_name: crumb.toolName,
+          tool_ok: crumb.toolOk,
+          ...(ts ? { ts } : {}),
+        },
+      });
+    }
+  }
+
+  if (role === "assistant" && info.tokens && typeof info.tokens === "object") {
+    const t = info.tokens;
+    const modelId = typeof info.modelID === "string" ? info.modelID.trim() : "";
+    const providerId = typeof info.providerID === "string" ? info.providerID.trim() : "";
+    const model = providerId && modelId ? `${providerId}/${modelId}` : modelId;
+    const inputUncached = Math.max(0, Math.trunc(Number(t.input ?? 0) || 0));
+    const cacheRead = Math.max(0, Math.trunc(Number(t.cache?.read ?? 0) || 0));
+    const cacheWrite = Math.max(0, Math.trunc(Number(t.cache?.write ?? 0) || 0));
+    const output = Math.max(0, Math.trunc(Number(t.output ?? 0) || 0));
+    const reasoning = Math.max(0, Math.trunc(Number(t.reasoning ?? 0) || 0));
+    if (model && inputUncached + cacheRead + cacheWrite + output + reasoning > 0) {
+      const msgId = (typeof info.id === "string" && info.id.trim()) || fallbackId;
+      const usage = {
+        id: `${convId}:${msgId}`,
+        model,
+        ...(providerId ? { provider: providerId } : {}),
+        input_uncached: inputUncached,
+        cache_read: cacheRead,
+        cache_write: cacheWrite,
+        output,
+        reasoning,
+        ...(typeof info.cost === "number" && Number.isFinite(info.cost)
+          ? { cost_usd: info.cost }
+          : {}),
+        ...(ts ? { ts } : {}),
+      };
+      events.push({ kind: "usage", usage });
+    }
+  }
+
+  return events;
 }
