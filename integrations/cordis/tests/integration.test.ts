@@ -310,9 +310,12 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
 
     const authHeaders = { authorization: `Bearer ${token}` };
     const fetchSession = async () => {
-      const res = await fetch(`${server.url}/api/sessions/cordis-live-v2-1?mode=window&limit=50`, {
-        headers: authHeaders,
-      });
+      const res = await fetch(
+        `${server.url}/api/sessions/aeven:cordis-box:cordis-live-v2-1?mode=window&limit=50`,
+        {
+          headers: authHeaders,
+        },
+      );
       if (!res.ok) return null;
       return (await res.json()) as {
         session: { harness: string; project: string; machine: string };
@@ -455,7 +458,7 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
     expect(usageRes.overview).toMatchObject({
       input_uncached: 1400, // 500 public + 900 private
       cache_read: 1000,
-      output: 280, // 200 public + 80 private
+      output: 230, // 150 visible public + 80 private
       reasoning: 50,
       private_calls: 1,
     });
@@ -575,7 +578,7 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
       conv_id: "cordis-audit-1",
       turns: [
         { seq: 1, role: "user", text: `${PRIVATE_ON_MARKER} Audited discussion` },
-        { seq: 2, role: "compaction", text: "Compacted audit history." },
+        { seq: 2, role: "compaction", text: "Context compacted." },
       ],
     });
     expect(sent[1]).toMatchObject({ conv_id: "cordis-audit-1", ended: true });
