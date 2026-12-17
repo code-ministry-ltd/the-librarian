@@ -25,11 +25,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from . import capture as _capture
 from . import capture_state as _capture_state
@@ -785,12 +787,13 @@ class LibrarianProvider(_Base):
                 assistant_content,
                 session_id,
                 ended=False,
+                messages=kwargs.get("messages"),
                 tool_calls=kwargs.get("tool_calls"),
                 usage_raw=kwargs.get("usage"),
                 ts=kwargs.get("ts") if isinstance(kwargs.get("ts"), str) else None,
             )
-        except Exception as err:  # noqa: BLE001 - fail-soft
-            self._log("warn", f"librarian: sync_turn capture failed (fail-soft): {err}")
+        except Exception:  # noqa: BLE001 - fail-soft
+            self._log("warn", "librarian: sync_turn capture failed")
 
     def on_session_end(self, messages: list[dict[str, Any]] | None = None) -> None:
         """Ship ``ended: true`` when the session had prior public capture and is not private."""
@@ -807,6 +810,7 @@ class LibrarianProvider(_Base):
         session_id: str,
         *,
         ended: bool,
+        messages: Any = None,
         tool_calls: Any = None,
         usage_raw: Any = None,
         ts: str | None = None,
@@ -833,12 +837,27 @@ class LibrarianProvider(_Base):
         allow_private = self._allow_private_mode()
         next_seq = prior_seq + 1
 
-        turns = _capture.turn_pair_to_turns(
-            user_content,
-            assistant_content,
-            ts=ts,
-            tool_calls=tool_calls if isinstance(tool_calls, list) else None,
+        turns = (
+            _capture.message_turns(messages, ts)
+            if isinstance(messages, list) and messages
+            else _capture.turn_pair_to_turns(
+                user_content,
+                assistant_content,
+                ts=ts,
+                tool_calls=tool_calls if isinstance(tool_calls, list) else None,
+            )
         )
+        # An incomplete message list must never hide an ON in the callback itself.
+        if (
+            messages
+            and any(
+                _privacy.PRIVATE_ON in value
+                for value in (user_content, assistant_content)
+                if isinstance(value, str)
+            )
+            and not any(_privacy.PRIVATE_ON in t["text"] for t in turns)
+        ):
+            turns.append({"role": "user", "text": _privacy.PRIVATE_ON})
         usage_events = _capture.extract_usage_events(
             usage_raw, conv_id=conv_id, seq=next_seq, ts=ts
         )
@@ -857,8 +876,13 @@ class LibrarianProvider(_Base):
         project = _privacy.derive_project(cwd)
         machine = _privacy.derive_machine(override=self._config.machine if self._config else None)
 
+        try:
+            canonical = str(UUID(conv_id)).lower() == conv_id.lower()
+        except ValueError:
+            canonical = False
+        label = re.sub(r"[^a-zA-Z0-9._-]", "_", machine) or "unknown"
         deltas = _capture.build_v2_deltas(
-            conv_id=conv_id,
+            conv_id=conv_id if canonical else f"hermes:{label}:{conv_id}"[:180],
             seq=next_seq,
             public_turns=filtered["public_turns"],
             public_usage=filtered["public_usage"],

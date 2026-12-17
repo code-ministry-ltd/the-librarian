@@ -1,0 +1,46 @@
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { it, expect } from "vitest";
+import { readAllHarnesses } from "../src/import/readers.js";
+
+it("imports the Hermes v1 exchange with active tool pairs and a single session total", async ({
+  onTestFinished,
+}) => {
+  const fixture = JSON.parse(
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, "../../../integrations/hermes/tests/exchange-v1.json"),
+      "utf8",
+    ),
+  ) as { messages: Record<string, unknown>[]; expected: string[] };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hermes-"));
+  onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
+  const db = new DatabaseSync(path.join(home, "state.db"));
+  db.exec(`CREATE TABLE sessions(id,model,input_tokens,output_tokens,actual_cost_usd,estimated_cost_usd,ended_at);
+ INSERT INTO sessions VALUES('a','example',10,20,0.2,0.9,1780010010);
+ CREATE TABLE messages(id INTEGER PRIMARY KEY,session_id,role,content,tool_calls,tool_call_id,timestamp DEFAULT 1780010000,active DEFAULT 1,compacted DEFAULT 0,_compressed_summary DEFAULT 0);`);
+  for (const m of fixture.messages)
+    db.prepare(
+      "INSERT INTO messages(session_id,role,content,tool_calls,tool_call_id) VALUES('a',?,?,?,?)",
+    ).run(
+      String(m.role),
+      typeof m.content === "string" ? m.content : (JSON.stringify(m.content) ?? null),
+      JSON.stringify(m.tool_calls ?? []),
+      String(m.tool_call_id ?? ""),
+    );
+  db.exec("INSERT INTO messages(session_id,role,content,active) VALUES('a','user','rewound',0)");
+  const read = async () =>
+    (await readAllHarnesses(["hermes"], { home, machine: "desk", env: { HERMES_HOME: home } }))[0]
+      ?.conversations[0];
+  const session = await read();
+  expect(session?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
+  expect(session?.publicUsage).toMatchObject([{ cost_usd: 0.2, input_uncached: 10, output: 20 }]);
+  db.exec(
+    "INSERT INTO messages(session_id,role,content) VALUES('a','user','[librarian:private=on]'),('a','assistant','Example [librarian:private=off]'),('a','user','hidden')",
+  );
+  db.close();
+  const mixed = await read();
+  expect(mixed?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
+  expect(mixed?.publicUsage).toEqual([]);
+});

@@ -1,0 +1,22 @@
+{
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "text", "text": "Test this" },
+        { "type": "file", "text": "hidden CSV" }
+      ]
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [{ "id": "c", "function": { "name": "bash", "arguments": "hidden script" } }]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "c",
+      "content": "{\"exit_code\":1,\"stderr\":\"SQLITE_BUSY: hidden path\"}"
+    },
+    { "role": "assistant", "content": "Failed", "reasoning": "hidden thinking" }
+  ],
+  "expected": ["Test this", "bash() -> error (exit 1) SQLITE_BUSY", "Failed"]
+}

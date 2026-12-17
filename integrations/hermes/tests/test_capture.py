@@ -49,7 +49,7 @@ def test_format_tool_breadcrumb_is_failure_aware_and_redacts_secrets() -> None:
         output="very long file contents...",
     )
     assert ok_bc["tool_ok"] == 1
-    assert ok_bc["text"] == "[tool:read_file(packages/core/src/schema.ts) -> ok]"
+    assert ok_bc["text"] == "read_file() -> ok"
 
     fail_bc = format_tool_breadcrumb(
         "bash",
@@ -59,10 +59,10 @@ def test_format_tool_breadcrumb_is_failure_aware_and_redacts_secrets() -> None:
         stderr=f"Error: SQLITE_BUSY with {secret_val}",
     )
     assert fail_bc["tool_ok"] == 0
-    assert "exit=1" in fail_bc["text"]
+    assert "exit 1" in fail_bc["text"]
     assert "SQLITE_BUSY" in fail_bc["text"]
     assert secret_val not in fail_bc["text"]
-    assert "[REDACTED:secret]" in fail_bc["text"]
+    assert "pnpm test" not in fail_bc["text"]
 
 
 def test_librarianignore_supports_directory_prefixes_negation_dot_and_home_guard(

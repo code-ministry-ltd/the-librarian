@@ -3,7 +3,7 @@
 Maps Hermes ``sync_turn`` exchanges (user + optional tool breadcrumbs + assistant
 + optional token usage) into client-redacted v2 ``/transcript`` deltas with:
 - explicit deterministic ``turn.seq`` for idempotent retries
-- failure-aware ~2 KB tool breadcrumbs
+- minimal failure-aware tool breadcrumbs
 - client-side secret redaction
 - client-side private-mode stripping (prose/tools/project/real session_id dropped;
   anonymous SHA-256 ``priv:<32hex>`` token usage shipped unless disabled by org policy)
@@ -11,6 +11,7 @@ Maps Hermes ``sync_turn`` exchanges (user + optional tool breadcrumbs + assistan
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .privacy import (
@@ -37,6 +38,96 @@ __all__ = [
 
 def _coerce_text(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
+
+
+def _visible(value: Any) -> str:
+    if isinstance(value, list):
+        return "\n".join(
+            _coerce_text(b.get("text"))
+            for b in value
+            if isinstance(b, dict) and b.get("type") in ("text", "input_text", "output_text")
+        ).strip()
+    return _coerce_text(value)
+
+
+def message_turns(messages: list[Any], ts: str | None) -> list[dict[str, Any]]:
+    """Only the current exchange belongs to this sync_turn callback."""
+    start = next(
+        (
+            i
+            for i in reversed(range(len(messages)))
+            if isinstance(messages[i], dict) and messages[i].get("role") == "user"
+        ),
+        None,
+    )
+    if start is None:
+        return []
+    turns = []
+    pending: dict[str, str] = {}
+    for m in messages[start:]:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        if role in ("user", "assistant"):
+            text = _visible(m.get("content"))
+            if text:
+                turns.append({"role": role, "text": text})
+            if role == "assistant" and isinstance(m.get("tool_calls"), list):
+                for call in m["tool_calls"]:
+                    if isinstance(call, dict) and isinstance(call.get("id"), str):
+                        fn = (
+                            call.get("function") if isinstance(call.get("function"), dict) else call
+                        )
+                        pending[call["id"]] = str(fn.get("name") or "tool")
+        elif role == "tool":
+            name = pending.pop(str(m.get("tool_call_id")), "tool")
+            data = m.get("content")
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except ValueError:
+                    data = None
+            if not isinstance(data, dict):
+                data = {}
+            code = data.get("exit_code")
+            error = data.get("error") or m.get("is_error")
+            known = bool(error) or type(code) is int or isinstance(data.get("success"), bool)
+            crumb = format_tool_breadcrumb(
+                name,
+                ok=not error and data.get("success") is not False,
+                exit_code=code if type(code) is int else None,
+                error=str(error),
+                stderr=data.get("stderr"),
+            )
+            if not known:
+                crumb.pop("tool_ok")
+                crumb["text"] = crumb["tool_name"] + "() -> unknown"
+            turns.append({"role": "tool", **crumb})
+    for name in pending.values():
+        safe = format_tool_breadcrumb(name)["tool_name"]
+        turns.append({"role": "tool", "tool_name": safe, "text": safe + "() -> unknown"})
+    if ts:
+        for t in turns:
+            t["ts"] = ts
+    return turns
+
+
+def _control(t: dict[str, Any]) -> bool | None:
+    if t.get("role") not in ("user", "assistant"):
+        return None
+    text = str(t.get("text", "")).strip()
+    if PRIVATE_ON in text:
+        return True
+    if text in (
+        PRIVATE_OFF,
+        f"Back on record {PRIVATE_OFF}",
+        f"Back on the record {PRIVATE_OFF}",
+        f"Private mode → OFF {PRIVATE_OFF}",
+        f"Private mode is OFF. `{PRIVATE_OFF}` — normal automatic "
+        "transcript capture resumed forward-only.",
+    ):
+        return False
+    return None
 
 
 def _non_neg_int(value: Any) -> int:
@@ -160,6 +251,9 @@ def extract_usage_events(
             or completion_details.get("reasoning_tokens")
             or u.get("thoughts_token_count")
         )
+        if "completion_tokens" in u and "reasoning_tokens" in completion_details:
+            reasoning = min(reasoning, output)
+            output -= reasoning
         if (
             input_uncached == 0
             and cache_read == 0
@@ -211,14 +305,10 @@ def filter_private_turns(
     kept: list[dict[str, Any]] = []
     for turn in turns:
         text = str(turn.get("text", ""))
-        has_on = PRIVATE_ON in text
-        has_off = PRIVATE_OFF in text
-        is_marker_turn = has_on or has_off
-        if is_marker_turn:
-            on_at = text.rfind(PRIVATE_ON) if has_on else -1
-            off_at = text.rfind(PRIVATE_OFF) if has_off else -1
-            priv = on_at > off_at
-        if priv or is_marker_turn:
+        marker = _control(turn)
+        if marker is not None:
+            priv = marker
+        if priv or marker is not None:
             continue
         clean, _ = redact_secrets(text)
         if clean:
@@ -258,12 +348,9 @@ def filter_private_exchange(
             "end_turn_seq": turn_seq + len(stamped),
         }
 
-    has_marker = any(
-        PRIVATE_ON in str(t.get("text", "")) or PRIVATE_OFF in str(t.get("text", "")) for t in turns
-    )
-    if has_marker:
-        joined = "\n".join(str(t.get("text", "")) for t in turns)
-        end_private = joined.rfind(PRIVATE_ON) > joined.rfind(PRIVATE_OFF)
+    markers = [marker for turn in turns if (marker := _control(turn)) is not None]
+    if markers:
+        end_private = markers[-1]
         private_usage = [
             {**u, "id": anonymous_usage_id(str(u["id"])), "is_private": True} for u in usage_list
         ]

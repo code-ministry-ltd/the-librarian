@@ -81,6 +81,10 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+function nonNegInt(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+}
+
 function toIso(value: unknown): string | null {
   if (typeof value === "string" && Number.isFinite(Date.parse(value))) {
     return new Date(value).toISOString();
@@ -699,7 +703,10 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
         .all()
         .map((r) => String(r.name)),
     );
-    if (!sessCols.has("id") || !msgCols.has("content") || !msgCols.has("timestamp")) {
+    if (
+      !sessCols.has("id") ||
+      !["id", "role", "session_id", "content", "timestamp"].every((name) => msgCols.has(name))
+    ) {
       return {
         harness: "hermes",
         conversations,
@@ -709,49 +716,228 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
       };
     }
 
-    const repoCol = sessCols.has("git_repo_root") ? "git_repo_root" : "NULL AS git_repo_root";
-    const sessions = db.prepare(`SELECT id, ${repoCol} FROM sessions`).all();
-    const compCol = msgCols.has("_compressed_summary")
-      ? "_compressed_summary"
-      : "0 AS _compressed_summary";
+    // Read a single SQLite snapshot and select only the known columns. Reasoning
+    // text, system prompts and provider-specific API envelopes stay in SQLite.
+    db.prepare("BEGIN").all();
+    const fields = (cols: Set<string>, names: string[]) =>
+      names.filter((name) => cols.has(name)).join(",");
+    const sessions = db
+      .prepare(
+        "SELECT " +
+          fields(sessCols, [
+            "id",
+            "git_repo_root",
+            "cwd",
+            "ended_at",
+            "model",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_write_tokens",
+            "reasoning_tokens",
+            "actual_cost_usd",
+            "billing_provider",
+          ]) +
+          " FROM sessions",
+      )
+      .all();
     const messages = db.prepare(
-      `SELECT role, content, timestamp, ${compCol} FROM messages WHERE session_id = ? AND role IN ('user','assistant') ORDER BY timestamp, id`,
+      "SELECT " +
+        fields(msgCols, [
+          "role",
+          "timestamp",
+          "content",
+          "tool_calls",
+          "tool_call_id",
+          "tool_name",
+          "active",
+          "compacted",
+          "_compressed_summary",
+        ]) +
+        " FROM messages WHERE session_id=? AND role IN ('user','assistant','tool') ORDER BY timestamp,id",
     );
-
     for (const s of sessions) {
       const id = String(s.id);
-      const repoRoot =
-        typeof s.git_repo_root === "string" && s.git_repo_root ? s.git_repo_root : undefined;
-      if (repoRoot && isProjectIgnored(repoRoot, env)) {
-        skippedIgnored += 1;
+      const paths = [s.cwd, s.git_repo_root].filter(
+        (p): p is string => typeof p === "string" && !!p,
+      );
+      if ((paths.length ? paths : [null]).some((p) => isProjectIgnored(p, env))) {
+        skippedIgnored++;
         continue;
       }
       try {
         const events: RawImportEvent[] = [];
-        for (const m of messages.all(id)) {
-          const ts = toIso(m.timestamp) ?? new Date().toISOString();
-          const text = typeof m.content === "string" ? m.content.trim() : "";
-          if (!text) continue;
-          if (m._compressed_summary) {
-            events.push({ kind: "turn", turn: { role: "compaction", text, ts } });
-          } else if (m.role === "user" || m.role === "assistant") {
-            events.push({ kind: "turn", turn: { role: m.role, text, ts } });
+        const pending = new Map<string, { name: string; ts: string }>();
+        let hasPrivate = false;
+        let exchangeStart = 0;
+        let marker: string | undefined;
+        const flush = () => {
+          for (const call of pending.values()) {
+            const safe = formatToolBreadcrumb({ toolName: call.name, ok: true }).toolName;
+            events.push({
+              kind: "turn",
+              turn: { ts: call.ts, role: "tool", tool_name: safe, text: safe + "() -> unknown" },
+            });
           }
+          pending.clear();
+          // Hermes suppresses the whole exchange containing a toggle.
+          if (marker) {
+            events.splice(exchangeStart, events.length - exchangeStart, {
+              kind: "turn",
+              turn: { role: "user", text: marker, ts: events.at(-1)?.turn?.ts ?? "" },
+            });
+            marker = undefined;
+          }
+          exchangeStart = events.length;
+        };
+        for (const m of messages.all(id)) {
+          const ts = toIso(m.timestamp);
+          if (!ts) throw new Error("Invalid timestamp");
+          if (m.role === "user") flush();
+          const content = typeof m.content === "string" ? m.content.trim() : "";
+          if (m.active === 0 && !m.compacted) {
+            if (allowPrivate && m.role !== "tool" && content.includes("[librarian:private=on]")) {
+              hasPrivate = true;
+              marker = "[librarian:private=on]";
+            }
+            continue;
+          }
+          if (m._compressed_summary) {
+            events.push({
+              kind: "turn",
+              turn: { role: "compaction", text: "Context compacted", ts },
+            });
+            continue;
+          }
+          if (m.role === "tool") {
+            const key = String(m.tool_call_id ?? "");
+            const name =
+              pending.get(key)?.name ?? (typeof m.tool_name === "string" ? m.tool_name : "tool");
+            pending.delete(key);
+            let data: Record<string, unknown> = {};
+            try {
+              const parsed: unknown = JSON.parse(content);
+              if (isRecord(parsed)) data = parsed;
+            } catch {
+              /* plain tool output has no reliable outcome */
+            }
+            const code =
+              typeof data.exit_code === "number" && Number.isSafeInteger(data.exit_code)
+                ? data.exit_code
+                : null;
+            const known = !!data.error || code !== null || typeof data.success === "boolean";
+            const bc = formatToolBreadcrumb({
+              toolName: name,
+              ok: !data.error && data.success !== false && !code,
+              exitCode: code,
+              error: typeof data.error === "string" ? data.error : undefined,
+              stderr: typeof data.stderr === "string" ? data.stderr : undefined,
+            });
+            events.push({
+              kind: "turn",
+              turn: {
+                role: "tool",
+                ts,
+                tool_name: bc.toolName,
+                ...(known
+                  ? { tool_ok: bc.toolOk, text: bc.text }
+                  : { text: bc.toolName + "() -> unknown" }),
+              },
+            });
+            continue;
+          }
+          if (m.role !== "user" && m.role !== "assistant") continue;
+          let text = content;
+          if (/^\[\s*\{/.test(content)) {
+            let blocks: unknown;
+            try {
+              blocks = JSON.parse(content);
+            } catch {
+              /* literal pasted example */
+            }
+            if (
+              Array.isArray(blocks) &&
+              blocks.some((b) => isRecord(b) && typeof b.type === "string")
+            ) {
+              text = blocks
+                .filter(
+                  (b) =>
+                    isRecord(b) &&
+                    ["text", "input_text", "output_text"].includes(String(b.type)) &&
+                    typeof b.text === "string",
+                )
+                .map((b: Record<string, unknown>) => String(b.text).trim())
+                .join("\n")
+                .trim();
+            }
+          }
+          if (allowPrivate) {
+            if (text.includes("[librarian:private=on]")) marker = "[librarian:private=on]";
+            else if (
+              [
+                "[librarian:private=off]",
+                "Back on record [librarian:private=off]",
+                "Back on the record [librarian:private=off]",
+                "Private mode → OFF [librarian:private=off]",
+                "Private mode is OFF. `[librarian:private=off]` — normal automatic transcript capture resumed forward-only.",
+              ].includes(text)
+            )
+              marker = "[librarian:private=off]";
+            if (marker) hasPrivate = true;
+          }
+          if (text) events.push({ kind: "turn", turn: { role: m.role, text, ts } });
+          if (m.role === "assistant" && typeof m.tool_calls === "string" && m.tool_calls) {
+            const calls: unknown = JSON.parse(m.tool_calls);
+            if (Array.isArray(calls))
+              for (const call of calls) {
+                if (!isRecord(call) || typeof call.id !== "string") continue;
+                const fn = isRecord(call.function) ? call.function : call;
+                pending.set(call.id, { name: String(fn.name ?? "tool"), ts });
+              }
+          }
+        }
+        flush();
+        const ended = toIso(s.ended_at);
+        // A session total cannot be distributed over a mix of private and public calls.
+        if (
+          ended &&
+          !hasPrivate &&
+          typeof s.model === "string" &&
+          s.model &&
+          events.length &&
+          (s.input_tokens || s.output_tokens || s.cache_read_tokens || s.cache_write_tokens)
+        ) {
+          events.push({
+            kind: "usage",
+            usage: {
+              id: namespaceConvId("hermes", machine, id) + ":session-total",
+              ts: ended,
+              model: s.model,
+              provider: typeof s.billing_provider === "string" ? s.billing_provider : undefined,
+              input_uncached: nonNegInt(s.input_tokens),
+              cache_read: nonNegInt(s.cache_read_tokens),
+              cache_write: nonNegInt(s.cache_write_tokens),
+              output: nonNegInt(s.output_tokens),
+              cost_usd: typeof s.actual_cost_usd === "number" ? s.actual_cost_usd : undefined,
+            },
+          });
         }
         const conv = finishConversation({
           harness: "hermes",
           rawConvId: id,
           machine,
-          projectOverride: repoRoot ? path.basename(repoRoot) : undefined,
+          cwd: paths[0],
           events,
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
         });
-        if (conv) conversations.push(conv);
-      } catch (err) {
-        problems.push(`Hermes session ${id}: ${(err as Error).message}`);
+        if (conv) conversations.push({ ...conv, authoritative: !!ended });
+      } catch {
+        problems.push("Invalid Hermes session. Skipped incomplete snapshot.");
       }
     }
+  } catch {
+    problems.push("Could not read Hermes database snapshot.");
   } finally {
     db.close();
   }
