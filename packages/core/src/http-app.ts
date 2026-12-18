@@ -14,7 +14,13 @@ import {
 } from "./analytics.js";
 import { LATEST_SCHEMA_VERSION } from "./db/migrate.js";
 import type { SqlDb } from "./db/types.js";
-import { BodyTooLargeError, MAX_JSON_BODY_BYTES, readBoundedText } from "./http-body.js";
+import { importVault, InvalidVaultError, MAX_VAULT_ZIP_BYTES } from "./vault-import.js";
+import {
+  readBoundedBytes,
+  BodyTooLargeError,
+  MAX_JSON_BODY_BYTES,
+  readBoundedText,
+} from "./http-body.js";
 import { deleteSession, IngestValidationError } from "./ingest.js";
 import { createCoreToolRegistry, handleMcpRequest, type ToolRegistry } from "./mcp-server.js";
 import { MODEL_PRICING_TABLE, type ModelPrice } from "./model-pricing.js";
@@ -303,6 +309,22 @@ export function createLibrarianApp(
   });
 
   // Dashboard API — Sessions (L2)
+  app.post("/api/import/v1", async (c) => {
+    const auth = c.get("auth");
+    if (auth.role !== "admin" && auth.role !== "owner")
+      return c.json({ error: "FORBIDDEN", message: "Admin or owner role required." }, 403);
+    try {
+      const bytes = await readBoundedBytes(c.req.raw, MAX_VAULT_ZIP_BYTES);
+      return c.json(await importVault(deps.db, bytes, auth.memberId ?? null));
+    } catch (error) {
+      if (error instanceof BodyTooLargeError)
+        return c.json({ error: "TOO_LARGE", message: error.message }, 413);
+      if (error instanceof InvalidVaultError)
+        return c.json({ error: "INVALID_VAULT", message: error.message }, 400);
+      return c.json({ error: "IMPORT_FAILED", message: "Vault import failed." }, 500);
+    }
+  });
+
   app.get("/api/sessions", (c) => {
     const q = c.req.query();
     const res = listSessions(
@@ -314,6 +336,7 @@ export function createLibrarianApp(
         harness: q.harness,
         machine: q.machine,
         member_id: q.member_id,
+        scope: q.scope === "documents" ? "documents" : undefined,
         sort: q.sort === "oldest" ? "oldest" : "newest",
         count_only: parseOptionalBoolParam(q.count_only),
         has_failed_tools: parseOptionalBoolParam(q.has_failed_tools),
@@ -332,7 +355,8 @@ export function createLibrarianApp(
         deps.db,
         {
           query: q.q ?? q.query ?? "",
-          scope: q.scope === "turns" || q.scope === "tools" ? q.scope : "all",
+          scope:
+            q.scope === "turns" || q.scope === "tools" || q.scope === "documents" ? q.scope : "all",
           mode: q.mode === "exact" ? "exact" : "fts",
           session_id: q.session_id,
           from: q.from,

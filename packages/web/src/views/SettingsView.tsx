@@ -8,16 +8,93 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { composePrimer, validatePrimerAddendum } from "@the-librarian/core";
-import type { LibrarianApiClient } from "../lib/api.js";
+import type { AuthMeResponse, LibrarianApiClient } from "../lib/api.js";
 import { formatDateTime } from "../lib/format.js";
 import { CLI_INSTALL_COMMAND } from "../version.js";
 
 interface SettingsViewProps {
   api: LibrarianApiClient;
   mode: "self-hosted" | "cloud";
+  role: AuthMeResponse["role"];
 }
 
-export function SettingsView({ api, mode }: SettingsViewProps) {
+function VaultImport({ api }: { api: LibrarianApiClient }) {
+  const qc = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const vaultImport = useMutation({
+    mutationFn: (zip: File) => api.importV1Vault(zip),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["sessions"] });
+      void qc.invalidateQueries({ queryKey: ["session-facets"] });
+      void qc.invalidateQueries({ queryKey: ["sessions-search"] });
+      void qc.invalidateQueries({ queryKey: ["session-read"] });
+    },
+  });
+
+  return (
+    <section className="rr-section" aria-labelledby="vault-import-heading">
+      <div className="rr-section-head">
+        <h2 id="vault-import-heading" style={{ fontSize: "1.05rem" }}>
+          Import 1.x Vault
+        </h2>
+      </div>
+      <p className="rr-muted" style={{ marginTop: 0 }}>
+        Choose a 1.x vault ZIP (up to 16 MiB, with up to 32 MiB of Markdown). The server discards
+        the ZIP after import and skips unchanged files on repeat uploads. Open Sessions and choose
+        the Documents scope to browse or search your imports.
+      </p>
+      <form
+        className="rr-meta-row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (file) vaultImport.mutate(file);
+        }}
+      >
+        <label className="rr-field">
+          <span className="rr-label">Vault ZIP file</span>
+          <input
+            type="file"
+            className="rr-input"
+            accept=".zip,application/zip"
+            disabled={vaultImport.isPending}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] ?? null);
+              vaultImport.reset();
+            }}
+          />
+        </label>
+        <button
+          type="submit"
+          className="rr-btn rr-btn-primary"
+          style={{ alignSelf: "end" }}
+          disabled={!file || vaultImport.isPending}
+        >
+          {vaultImport.isPending ? "Importing…" : "Import Vault"}
+        </button>
+      </form>
+      {vaultImport.isError ? (
+        <div className="rr-notice rr-notice-danger" role="alert" style={{ marginTop: 12 }}>
+          {vaultImport.error.message}
+        </div>
+      ) : null}
+      <div role="status">
+        {vaultImport.isPending ? (
+          <p className="rr-muted" style={{ marginBottom: 0 }}>
+            Uploading and importing vault…
+          </p>
+        ) : vaultImport.data ? (
+          <p className="rr-muted" style={{ marginBottom: 0 }}>
+            Import complete. {vaultImport.data.imported} imported, {vaultImport.data.skipped}{" "}
+            unchanged. Found {vaultImport.data.collections}{" "}
+            {vaultImport.data.collections === 1 ? "folder" : "folders"} in the ZIP.
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+export function SettingsView({ api, mode, role }: SettingsViewProps) {
   const qc = useQueryClient();
 
   const primerQuery = useQuery({ queryKey: ["primer"], queryFn: () => api.getPrimer() });
@@ -154,6 +231,8 @@ export function SettingsView({ api, mode }: SettingsViewProps) {
           </span>
         </div>
       </header>
+
+      {role === "owner" || role === "admin" ? <VaultImport api={api} /> : null}
 
       <section className="rr-section" aria-labelledby="primer-heading">
         <div className="rr-section-head">

@@ -10,6 +10,7 @@ import {
   createLibrarianApp,
   MAX_JSON_BODY_BYTES,
   MAX_TRANSCRIPT_BODY_BYTES,
+  MAX_VAULT_ZIP_BYTES,
   readBoundedText,
   type AuthContext,
   type LlmClient,
@@ -486,7 +487,10 @@ export async function startLibrarianServer(
       const method = req.method ?? "GET";
       let body: Uint8Array<ArrayBuffer> | undefined;
       if (method !== "GET" && method !== "HEAD") {
-        const buf = await readNodeRequestBody(req, MAX_HTTP_BODY_BYTES);
+        const buf = await readNodeRequestBody(
+          req,
+          url.pathname === "/api/import/v1" ? MAX_VAULT_ZIP_BYTES : MAX_HTTP_BODY_BYTES,
+        );
         const copy = new Uint8Array(buf.byteLength);
         copy.set(buf);
         body = copy;

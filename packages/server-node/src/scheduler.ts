@@ -53,7 +53,7 @@ export async function runMaintenancePass(
   if (settings.retention_days !== null && settings.retention_days >= 1) {
     const retentionCutoffIso = new Date(nowMs - settings.retention_days * 86_400_000).toISOString();
     const deleted = options.db.exec(
-      `DELETE FROM sessions WHERE COALESCE(ended_at, started_at) < ?`,
+      `DELETE FROM sessions WHERE source <> 'document' AND COALESCE(ended_at, started_at) < ?`,
       [retentionCutoffIso],
     );
     prunedSessions = deleted.rowsWritten;

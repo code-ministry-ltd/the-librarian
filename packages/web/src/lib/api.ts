@@ -66,7 +66,14 @@ export interface PairingCodeResponse {
   expires_at: string;
 }
 
+export interface V1VaultImportResponse {
+  imported: number;
+  skipped: number;
+  collections: number;
+}
+
 export interface SessionListParams {
+  scope?: "documents" | undefined;
   from?: string | undefined;
   to?: string | undefined;
   project?: string | undefined;
@@ -80,7 +87,7 @@ export interface SessionListParams {
 
 export interface SessionSearchParams {
   q: string;
-  scope?: "all" | "turns" | "tools" | undefined;
+  scope?: "all" | "turns" | "tools" | "documents" | undefined;
   mode?: "fts" | "exact" | undefined;
   project?: string | undefined;
   harness?: string | undefined;
@@ -147,6 +154,7 @@ export interface LibrarianApiClient {
   getDevices: () => Promise<DevicesResponse>;
   createPairingCode: () => Promise<PairingCodeResponse>;
   revokeDevice: (deviceId: string) => Promise<{ revoked: boolean }>;
+  importV1Vault: (zip: Blob) => Promise<V1VaultImportResponse>;
   exportUrl: (format: "sqlite" | "jsonl") => string;
 }
 
@@ -207,6 +215,7 @@ export function createLibrarianApiClient(
     listSessions: (params = {}) =>
       requestJson<ListSessionsResult>(
         `/api/sessions${buildQuery({
+          scope: params.scope,
           from: params.from,
           to: params.to,
           project: params.project,
@@ -297,6 +306,12 @@ export function createLibrarianApiClient(
     revokeDevice: (deviceId) =>
       requestJson<{ revoked: boolean }>(`/api/devices/${encodeURIComponent(deviceId)}`, {
         method: "DELETE",
+      }),
+    importV1Vault: (zip) =>
+      requestJson<V1VaultImportResponse>("/api/import/v1", {
+        method: "POST",
+        headers: { "content-type": "application/zip" },
+        body: zip,
       }),
     exportUrl: (format) => `${baseUrl}/api/export/${format}`,
   };

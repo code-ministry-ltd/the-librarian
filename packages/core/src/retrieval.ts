@@ -181,6 +181,7 @@ function appendSessionFilters(
 // ---------------------------------------------------------------------------
 
 export interface ListSessionsInput extends CommonSessionFilters {
+  scope?: "documents" | undefined;
   sort?: "newest" | "oldest" | undefined;
   count_only?: boolean | undefined;
   has_failed_tools?: boolean | undefined;
@@ -224,7 +225,9 @@ export function listSessions(
   const sortOrder = input.sort === "oldest" ? "ASC" : "DESC";
   const countOnly = input.count_only === true;
 
-  const where: string[] = [];
+  const where: string[] = [
+    input.scope === "documents" ? "s.source = 'document'" : "s.source <> 'document'",
+  ];
   const params: SqlParam[] = [];
   appendSessionFilters(where, params, input, "s.started_at");
   if (input.has_failed_tools === true) {
@@ -349,7 +352,7 @@ export function listSessions(
 
 export interface SearchSessionsInput extends CommonSessionFilters {
   query: string;
-  scope?: "all" | "turns" | "tools" | undefined;
+  scope?: "all" | "turns" | "tools" | "documents" | undefined;
   mode?: "fts" | "exact" | undefined;
   session_id?: string | undefined;
   tool_ok?: boolean | undefined;
@@ -386,7 +389,7 @@ export interface SearchMatchItem {
 
 export interface SearchSessionsResult {
   mode: "fts" | "exact";
-  scope: "all" | "turns" | "tools";
+  scope: "all" | "turns" | "tools" | "documents";
   total_matches: number;
   returned: number;
   offset: number;
@@ -480,8 +483,10 @@ export function searchSessions(
 ): SearchSessionsResult {
   const startMs = Date.now();
   const mode: "fts" | "exact" = input.mode === "exact" ? "exact" : "fts";
-  const scope: "all" | "turns" | "tools" =
-    input.scope === "turns" || input.scope === "tools" ? input.scope : "all";
+  const scope: "all" | "turns" | "tools" | "documents" =
+    input.scope === "turns" || input.scope === "tools" || input.scope === "documents"
+      ? input.scope
+      : "all";
   const limit = clampInt(input.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT);
   const offset = clampInt(input.offset, 0, 0, 100_000);
   const contextTurns = clampInt(input.context_turns, 1, 0, MAX_CONTEXT_TURNS);
@@ -526,10 +531,12 @@ export function searchSessions(
   const where: string[] = [];
   const filterParams: SqlParam[] = [];
 
-  if (scope === "tools") {
+  if (scope === "documents") {
+    where.push("s.source = 'document'");
+  } else if (scope === "tools") {
     where.push("t.role = 'tool'");
   } else if (scope === "turns") {
-    where.push("t.role IN ('user', 'assistant')");
+    where.push("s.source <> 'document' AND t.role IN ('user', 'assistant')");
   }
   if (input.tool_ok === true) {
     where.push("t.tool_ok = 1");
@@ -647,10 +654,11 @@ export function searchSessions(
 
     // When `scope === "all"` and `tool_ok` is unset, also match session titles & summaries
     // (using non-correlated `NOT IN` when `turnTotal > 0` so FTS5 is evaluated once, not per session).
-    if (scope === "all" && input.tool_ok === undefined) {
+    if ((scope === "all" || scope === "documents") && input.tool_ok === undefined) {
       const metaPred = buildMetaQueryPredicate(query, mode);
       if (metaPred) {
         const metaWhere: string[] = [metaPred.sql];
+        if (scope === "documents") metaWhere.push("s.source = 'document'");
         const metaParams: SqlParam[] = [...metaPred.params];
 
         if (sessionId) {
@@ -1019,7 +1027,12 @@ export function readSession(
   const results: ReadSessionItemResult[] = [];
 
   for (const req of normalizedReads) {
-    const requestedMax = clampInt(req.max_chars, DEFAULT_READ_MAX_CHARS, 500, MAX_READ_ITEM_CHARS);
+    const requestedMax = clampInt(
+      req.max_chars,
+      req.session_id.startsWith("v1-vault:") ? MAX_READ_ITEM_CHARS : DEFAULT_READ_MAX_CHARS,
+      500,
+      MAX_READ_ITEM_CHARS,
+    );
     const itemBudget = Math.min(requestedMax, remainingBatchChars);
 
     const metaQuery = db.queryReadOnly<SessionMetaRow>(

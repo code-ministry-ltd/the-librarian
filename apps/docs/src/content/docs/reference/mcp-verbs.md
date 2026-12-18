@@ -31,7 +31,7 @@ Search across verbatim conversation turns, failure-aware tool-call breadcrumbs, 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `query` | `string` | yes | Search query (FTS5 syntax in mode 'fts'; literal substring in mode 'exact'). |
-| `scope` | `"all"` \| `"turns"` \| `"tools"` | no | Restrict search to turns + tools + titles ('all', default), conversation turns ('turns'), or tool calls ('tools'). |
+| `scope` | `"all"` \| `"turns"` \| `"tools"` \| `"documents"` | no | Search everything ('all', default), conversation turns ('turns'), tool calls ('tools'), or imported documents ('documents'). |
 | `mode` | `"fts"` \| `"exact"` | no | Search engine mode: 'fts' (BM25-ranked FTS5, default) or 'exact' (case-sensitive literal substring via instr()). |
 | `session_id` | `string` | no | Restrict search to a single session ID. |
 | `from` | `string` | no | Start date/timestamp filter (YYYY-MM-DD or ISO-8601 UTC). |

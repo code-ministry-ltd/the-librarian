@@ -145,9 +145,9 @@ export const CORE_MCP_TOOLS: readonly McpToolDefinition[] = [
         },
         scope: {
           type: "string",
-          enum: ["all", "turns", "tools"],
+          enum: ["all", "turns", "tools", "documents"],
           description:
-            "Restrict search to turns + tools + titles ('all', default), conversation turns ('turns'), or tool calls ('tools').",
+            "Search everything ('all', default), conversation turns ('turns'), tool calls ('tools'), or imported documents ('documents').",
         },
         mode: {
           type: "string",

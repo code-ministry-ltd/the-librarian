@@ -5,7 +5,7 @@ import {
   readPricingOverrides,
   writePricingOverrides,
 } from "../src/analytics.js";
-import { migrate } from "../src/db/migrate.js";
+import { migrate, LATEST_SCHEMA_VERSION } from "../src/db/migrate.js";
 import type { SqlDb } from "../src/db/types.js";
 import { createLibrarianApp, MAX_TRANSCRIPT_BODY_BYTES } from "../src/http-app.js";
 import { MAX_JSON_BODY_BYTES } from "../src/http-body.js";
@@ -251,7 +251,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   // Public `GET /healthz` works without auth; non-GET `/healthz` still requires auth.
   const healthRes = await app.fetch(new Request("http://librarian.local/healthz"));
   expect(healthRes.status).toBe(200);
-  expect(await healthRes.json()).toMatchObject({ ok: true, schema_version: 1 });
+  expect(await healthRes.json()).toMatchObject({ ok: true, schema_version: LATEST_SCHEMA_VERSION });
   const healthPost = await app.fetch(
     new Request("http://librarian.local/healthz", { method: "POST" }),
   );
