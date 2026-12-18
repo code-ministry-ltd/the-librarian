@@ -1,3 +1,4 @@
+import { boundaries } from "./privacy-fixture.mjs";
 import {
   mkdtempSync,
   mkdirSync,
@@ -62,7 +63,7 @@ it("Codex live and import agree across mirrors, partial privacy markers and larg
   const append = (...rows) =>
     appendFileSync(
       file,
-      rows.map((row) => JSON.stringify({ ...row, timestamp: "2026-12-10T11:00:00Z" })).join("\n") +
+      rows.map((row) => JSON.stringify({ timestamp: "2026-12-10T11:00:00Z", ...row })).join("\n") +
         "\n",
     );
   writeFileSync(file, "");
@@ -90,17 +91,21 @@ it("Codex live and import agree across mirrors, partial privacy markers and larg
       payload: { type: "custom_tool_call", name: "apply_patch", call_id: "1", input: "patch-body" },
     },
   );
-  const marker = JSON.stringify(prompt("[librarian:private=on]"));
+  boundaries(env, "codex", id, Date.UTC(2026, 11, 10, 11, 1), Date.UTC(2026, 11, 10, 11, 2));
+  const marker = JSON.stringify({
+    ...prompt("[librarian:private=on]"),
+    timestamp: "2026-12-10T11:01:00Z",
+  });
   const split = marker.indexOf("private");
   appendFileSync(file, marker.slice(0, split));
   await hook();
   expect(readFileSync(cursorPath(home, id), "utf8")).not.toContain("patch-body");
   appendFileSync(file, marker.slice(split) + "\n");
   append(
-    reply("hidden"),
-    usage,
-    prompt("[librarian:private=off]"),
-    reply("public"),
+    { ...reply("hidden"), timestamp: "2026-12-10T11:01:00Z" },
+    { ...usage, timestamp: "2026-12-10T11:01:01Z" },
+    { ...prompt("[librarian:private=off]"), timestamp: "2026-12-10T11:02:00Z" },
+    { ...reply("public"), timestamp: "2026-12-10T11:03:00Z" },
     event({ type: "task_complete" }),
   );
   await hook();
@@ -127,7 +132,9 @@ it("Codex live and import agree across mirrors, partial privacy markers and larg
   expect((await history()).conversations).toHaveLength(0);
 });
 
-it("reconstructs privacy before resuming a beta.1 cursor", async ({ onTestFinished }) => {
+it("keeps a beta.1 cursor without privacy history anonymous on resume", async ({
+  onTestFinished,
+}) => {
   const home = mkdtempSync(path.join(os.tmpdir(), "upgrade-"));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   const file = path.join(home, "session.jsonl");

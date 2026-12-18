@@ -128,7 +128,7 @@ def test_filter_private_exchange_strips_prose_and_hashes_private_usage_id() -> N
     )
     filtered = filter_private_exchange(
         turns,
-        start_private=False,
+        start_private=True,
         allow_private_mode=True,
         start_turn_seq=4,
         usage=usage,
@@ -174,11 +174,11 @@ def test_allow_private_mode_false_keeps_turns_for_org_compliance() -> None:
     assert filtered["end_private"] is False
 
 
-def test_private_off_closes_span_for_next_exchange() -> None:
+def test_private_off_text_cannot_close_span() -> None:
     turns = turn_pair_to_turns(f"Back on record {PRIVATE_OFF}", "Resumed.")
     filtered = filter_private_exchange(turns, start_private=True, allow_private_mode=True)
     assert filtered["public_turns"] == []
-    assert filtered["end_private"] is False
+    assert filtered["end_private"] is True
 
 
 def test_reasoning_is_included_in_openai_completion_tokens() -> None:

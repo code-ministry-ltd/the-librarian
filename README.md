@@ -15,9 +15,9 @@
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
 - **Lossless.** Verbatim turns, never summarised away. Failed tool calls keep their arguments and the tail of the error.
-- **Cross-harness.** Start in Claude Code, `/continue` in OpenCode: any agent can resume any session.
+- **Cross-harness.** Start in Claude Code, ask OpenCode to continue: any agent can resume any session.
 - **Read-only for agents.** No write tools and nothing injected unasked. Capture happens in hooks, outside the model.
-- **Private by design.** Secrets are redacted on your machine before upload. `/toggle-private` strips a stretch of conversation on your machine, keeping only anonymous token counts.
+- **Private by design.** Secrets are redacted on your machine before upload. Session privacy strips a stretch of conversation on your machine, keeping only anonymous token counts.
 - **Token analytics.** Monthly and daily spend, per harness and model, cache hit rate and savings, by project, and by member on a team.
 - **Self-hosted or Cloud.** A Node.js service on your machine or tailnet, with no Docker or database to run, or [The Librarian Cloud](https://the-librarian.codeministry.net) for you or your team.
 
@@ -53,13 +53,13 @@ Details: [Install & connect](apps/docs/src/content/docs/start-here/install.md) a
 
 | Harness | Integration | Commands |
 |---|---|---|
-| Claude Code | [`integrations/claude`](./integrations/claude) — MCP config + capture hooks in `~/.claude/settings.json` (also usable as a plugin) | `/continue`, `/toggle-private` |
-| Codex | [`integrations/codex`](./integrations/codex) — MCP config + capture hooks | private-mode marker |
-| OpenCode | [`integrations/opencode`](./integrations/opencode) — MCP config + capture plugin | `/continue`, `/toggle-private` |
-| Pi | [`integrations/pi`](./integrations/pi) — `@the-librarian/pi-extension` | `/continue`, `/toggle-private` |
-| Hermes | [`integrations/hermes`](./integrations/hermes) — Python memory provider (stdlib only) | `/continue`, `/toggle-private` |
-| Google Antigravity | [`integrations/antigravity`](./integrations/antigravity) — plugin with a `Stop` capture hook | `/continue`, `/toggle-private` skills |
-| Aeven, DeepSeek Harness | [`integrations/cordis`](./integrations/cordis) — `@the-librarian/cordis-plugin` | `/continue`, `/toggle-private` |
+| Claude Code | [`integrations/claude`](./integrations/claude) — MCP config + capture hooks in `~/.claude/settings.json` (also usable as a plugin) | `!librarian private` |
+| Codex | [`integrations/codex`](./integrations/codex) — MCP config + capture hooks | `!librarian private` |
+| OpenCode | [`integrations/opencode`](./integrations/opencode) — MCP config + capture plugin | `!librarian private` |
+| Pi | [`integrations/pi`](./integrations/pi) — `@the-librarian/pi-extension` | `!librarian private` |
+| Hermes | [`integrations/hermes`](./integrations/hermes) — Python memory provider (stdlib only) | `/librarian-private` |
+| Google Antigravity | [`integrations/antigravity`](./integrations/antigravity) — plugin with a `Stop` capture hook | `!librarian private` |
+| Aeven, DeepSeek Harness | [`integrations/cordis`](./integrations/cordis) — `@the-librarian/cordis-plugin` | `/librarian-private` |
 
 Every harness gets the same four tools and the same ≤2 KB primer, which teaches agents when to search.
 
@@ -78,7 +78,7 @@ Full parameters: [MCP tools reference](apps/docs/src/content/docs/reference/mcp-
 
 - Secrets are redacted in the capture hook, before upload, and again on the server.
 - A `.librarianignore` file keeps whole repositories out.
-- `/toggle-private` (or `[librarian:private=on]`) strips prose, tool calls, the project name and the real session id on your machine; only anonymous token counts are sent. On a Cloud team shelf, an owner or admin can turn private mode off so every session is recorded. See [Private mode](apps/docs/src/content/docs/guides/private-mode.md).
+- Session privacy strips prose, tool calls, the project name and the real session id on your machine; only anonymous token counts are sent. On a Cloud team shelf, an owner or admin can turn private mode off so every session is recorded. See [Private mode](apps/docs/src/content/docs/guides/private-mode.md).
 - Bearer tokens travel only in headers. The self-hosted server sends no telemetry.
 
 ## Cloud and teams

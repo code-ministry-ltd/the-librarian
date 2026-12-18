@@ -39,6 +39,7 @@ def register(ctx: Any) -> None:
     from .commands import register_commands
     from .provider import LibrarianProvider
 
+    provider = LibrarianProvider(logger=_log)
     if hasattr(ctx, "register_memory_provider"):
-        ctx.register_memory_provider(LibrarianProvider(logger=_log))
-    register_commands(ctx)  # no-op if ctx has no register_command
+        ctx.register_memory_provider(provider)
+    register_commands(ctx, provider)  # no-op if ctx has no register_command

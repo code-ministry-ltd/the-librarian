@@ -4,6 +4,7 @@ import fs from "node:fs";
 import {
   buildV2Deltas,
   createPrivateTracker,
+  privacyHistory,
   defaultStateDir,
   deriveProject,
   deriveServerUrl,
@@ -94,23 +95,21 @@ export async function runCapture(hook, env, deps = {}) {
     const extracted = { ...cursor };
     let nextOffset = cursor.offset;
     const sessionId = codexSessionId(convId, machine);
-    // Beta.1 could advance over an unrecognised UserMessage. Replay the prefix
-    // locally to recover control state without resending acknowledged content.
+    const history = privacyHistory(env, "codex", convId);
+    // Beta.1 could skip a privacy command and had no transition history.
+    // Keep ambiguous tails anonymous. Replay only for usage and mirror state.
     if (cursor.legacy) {
-      const prefix = createPrivateTracker({ allowPrivateMode });
+      if (!history.length) cursor.private = true;
       const state = freshCursor();
       let boundary = 0;
       for (const { entry, end } of readRecords(transcriptPath)) {
         if (end > cursor.offset) break;
         if (!entry || typeof entry.type !== "string") throw new Error("invalid prefix");
-        for (const ev of decodeCodexRecord(entry, end, sessionId, state)) {
-          if (ev.kind === "turn") prefix.observeTurn(ev.turn);
-        }
+        decodeCodexRecord(entry, end, sessionId, state);
         boundary = end;
         if (end === cursor.offset) break;
       }
       if (boundary !== cursor.offset) throw new Error("invalid cursor");
-      cursor.private = cursor.private || prefix.isPrivate();
       Object.assign(extracted, {
         pendingCalls: cursor.private ? {} : state.pendingCalls,
         mirror: state.mirror,
@@ -119,6 +118,8 @@ export async function runCapture(hook, env, deps = {}) {
       });
     }
     const tracker = createPrivateTracker({
+      liveCaptureSince: settings.liveCaptureSince,
+      history,
       startPrivate: cursor.private,
       startTurnSeq: cursor.turnSeq,
       allowPrivateMode,

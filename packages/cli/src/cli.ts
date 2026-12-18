@@ -1,6 +1,7 @@
 // Main CLI command router for `@the-librarian/cli`.
 
 import { ALL_HARNESSES } from "./client-config.js";
+import { runPrivate } from "./commands/private.js";
 import { parseAccess } from "./access.js";
 import { runAdminToken } from "./commands/admin-token.js";
 import { runInstall } from "./commands/install.js";
@@ -68,6 +69,13 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     return 0;
   }
 
+  if (command === "private") {
+    if (argv.length !== 1) {
+      err("Usage: librarian private");
+      return 1;
+    }
+    return runPrivate(deps.env ?? process.env, out, err, deps.fetchImpl);
+  }
   if (command === "install") {
     const portStr = stringFlag(flags, "port");
     const port =
@@ -189,6 +197,7 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     const res = await runImport({
       harnesses: parsed.harnesses ?? undefined,
       since: stringFlag(flags, "since"),
+      includeLegacy: boolFlag(flags, "include-legacy"),
       dryRun: boolFlag(flags, "dry-run"),
       direct: boolFlag(flags, "direct"),
       dataDir: stringFlag(flags, "data-dir"),

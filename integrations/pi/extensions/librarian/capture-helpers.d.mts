@@ -29,6 +29,7 @@ export declare function formatToolBreadcrumb(input: ToolBreadcrumbInput): {
 export declare function deriveProject(cwd: string | null | undefined): string | null;
 /** This machine's Librarian 2.x settings, read from `client.json` (see `loadSettings`). */
 export interface LibrarianSettings {
+  liveCaptureSince?: number | undefined;
   readonly configured: boolean;
   readonly mcpUrl: string;
   readonly token: string;
@@ -92,6 +93,8 @@ export declare function logSidecar(
 ): void;
 
 export interface CapturedTurnInput {
+  /** Internal pairing timestamp. Empty when the corresponding call is missing. */
+  callTs?: string | undefined;
   seq?: number | undefined;
   role: "user" | "assistant" | "tool" | "compaction";
   text: string;
@@ -137,13 +140,26 @@ export interface CapturedUsageOut {
   cost_usd?: number | undefined;
 }
 
+export declare function privacyHistory(
+  env: Readonly<Record<string, string | undefined>>,
+  harness: string,
+  id: string,
+): number[];
+export declare function togglePrivacy(
+  env: Readonly<Record<string, string | undefined>>,
+  harness: string,
+  id: string,
+): boolean;
+export declare function privacyConfirmation(active: boolean): string;
 export declare function createPrivateTracker(opts?: {
+  history?: readonly number[];
+  liveCaptureSince?: number | undefined;
   startPrivate?: boolean | undefined;
   startTurnSeq?: number | undefined;
   allowPrivateMode?: boolean | undefined;
 }): {
   observeTurn(turn: CapturedTurnInput): void;
-  observeUsage(usageEvent: CapturedUsageInput): void;
+  observeUsage(usageEvent: CapturedUsageInput, anonymous?: boolean): void;
   isPrivate(): boolean;
   result(): {
     publicTurns: CapturedTurnOut[];

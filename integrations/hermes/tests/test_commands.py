@@ -1,12 +1,13 @@
-"""Tests for the v2 Hermes slash commands (`/continue` and `/toggle-private`)."""
+"""Tests for the v2 Hermes slash commands (`/librarian-private`)."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from librarian import register
 from librarian.commands import register_commands
-from librarian.privacy import PRIVATE_OFF, PRIVATE_ON
+from tests.test_sync_turn import _make_recording_provider
 
 
 class _RecorderCtx:
@@ -36,35 +37,18 @@ class _RecorderCtx:
         self.providers.append(provider)
 
 
-def test_registers_only_continue_and_toggle_private() -> None:
+def test_registers_only_librarian_private() -> None:
     ctx = _RecorderCtx()
     register_commands(ctx)
-    assert sorted(ctx.commands) == ["continue", "toggle-private"]
+    assert sorted(ctx.commands) == ["librarian-private"]
 
 
-def test_continue_command_guides_list_sessions_and_read_session_resume() -> None:
+def test_toggle_needs_an_explicit_session() -> None:
     ctx = _RecorderCtx()
     register_commands(ctx)
-    handler = ctx.commands["continue"]["handler"]
-
-    base = handler("")
-    assert "list_sessions" in base
-    assert "read_session" in base
-    assert '"mode": "resume"' in base
-
-    with_hint = handler("billing worker")
-    assert "User input: billing worker" in with_hint
-
-
-def test_toggle_private_command_references_v2_client_side_markers() -> None:
-    ctx = _RecorderCtx()
-    register_commands(ctx)
-    text = ctx.commands["toggle-private"]["handler"]("")
-    assert PRIVATE_ON in text
-    assert PRIVATE_OFF in text
-    assert "client-side" in text
-    assert "flag_memory" not in text
-    assert "store_handoff" not in text
+    handler = ctx.commands["librarian-private"]["handler"]
+    assert "not changed" in handler("")
+    assert "Usage" in handler("off")
 
 
 def test_register_guards_both_hermes_loaders() -> None:
@@ -88,4 +72,28 @@ def test_register_guards_both_hermes_loaders() -> None:
 
     gen_ctx = _GeneralOnlyCtx()
     register(gen_ctx)
-    assert sorted(gen_ctx.commands) == ["continue", "toggle-private"]
+    assert sorted(gen_ctx.commands) == ["librarian-private"]
+
+
+def test_native_privacy_dispatch_and_capture(tmp_path: Path) -> None:
+    for allowed in (True, False):
+        ctx = _RecorderCtx()
+        provider, sent = _make_recording_provider(tmp_path, allow_private_mode=allowed)
+        register_commands(ctx, provider)
+        handler = ctx.commands["librarian-private"]["handler"]
+
+        def invoke(handler: Any = handler) -> str:
+            return handler("", session_id="hermes-sess-100")
+
+        if not allowed:
+            assert "not allowed" in invoke()
+            continue
+        assert "now ON" in invoke()
+        provider.sync_turn(
+            "private question", "hidden reply", usage={"model": "test", "input_tokens": 4}
+        )
+        assert sent[0]["payload"]["is_private"] is True
+        assert "hidden reply" not in sent[0]["raw"]
+        assert "now OFF" in invoke()
+        provider.sync_turn("visible", "public")
+        assert "visible" in sent[1]["raw"]

@@ -2,7 +2,7 @@
   "name": "the-librarian",
   "displayName": "The Librarian",
   "version": "2.0.0-beta.2",
-  "description": "Lossless transcript memory and cross-harness session continuation for Google Antigravity, backed by your Librarian 2.0 MCP server: 4 read-only tools, /toggle-private and /continue skills, primer delivery, and automatic client-redacted capture.",
+  "description": "Lossless transcript memory and cross-harness session continuation for Google Antigravity, backed by your Librarian 2.0 MCP server: 4 read-only tools, session privacy, primer delivery, and automatic client-redacted capture.",
   "logo": "assets/logo.svg",
   "author": {
     "name": "Jim Sangwine",

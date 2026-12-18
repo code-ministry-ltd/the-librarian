@@ -66,7 +66,7 @@ When the last person leaves, the team and its shelf are deleted and its subscrip
 
 ### Private mode on a team shelf
 
-By default anyone can use [`/toggle-private`](/guides/private-mode/) to keep a stretch of a conversation off the shelf. An owner or admin can turn private mode **off** for the team shelf so every work session is recorded. Harnesses then refuse `/toggle-private` with *"Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged."*, and the server ignores private markers. If a modified client strips content anyway, the server records a content-free **capture gap** (who, which harness and machine, when) in the **Organisation** tab. See [Private mode → Organisation shelves](/guides/private-mode/#organisation-shelves).
+By default anyone can use [session privacy](/guides/private-mode/) to keep a stretch of a conversation off the shelf. An owner or admin can turn private mode **off** for the team shelf so every work session is recorded. Harnesses then refuse the privacy command with *"Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged."*. If a modified client strips content anyway, the server records a content-free **capture gap** (who, which harness and machine, when) in the **Organisation** tab. See [Private mode → Organisation shelves](/guides/private-mode/#when-privacy-is-disabled).
 
 ## Billing
 

@@ -20,7 +20,7 @@ function trimPendingCalls(raw) {
   const out = {};
   for (const [k, v] of Object.entries(raw).slice(-MAX_PENDING_CALLS)) {
     if (v && typeof v === "object" && typeof v.name === "string") {
-      out[k] = { name: v.name };
+      out[k] = { name: v.name, ts: typeof v.ts === "string" ? v.ts : undefined };
     }
   }
   return out;

@@ -12,7 +12,6 @@ Maps Hermes ``sync_turn`` exchanges (user + optional tool breadcrumbs + assistan
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 from .privacy import (
@@ -111,23 +110,6 @@ def message_turns(messages: list[Any], ts: str | None) -> list[dict[str, Any]]:
         for t in turns:
             t["ts"] = ts
     return turns
-
-
-def _control(t: dict[str, Any]) -> bool | None:
-    if t.get("role") not in ("user", "assistant"):
-        return None
-    text = str(t.get("text", "")).strip()
-    if PRIVATE_ON in text:
-        return True
-    if text in (PRIVATE_OFF, f"Back on record {PRIVATE_OFF}") or re.fullmatch(
-        r"(?:Private mode (?:→|is) OFF[.!]?|Back on the record)\s+"
-        r"(`?)\[librarian:private=off\]\1"
-        r"(?: — normal automatic transcript capture resumed forward-only\.)?",
-        text,
-        re.IGNORECASE,
-    ):
-        return False
-    return None
 
 
 def _non_neg_int(value: Any) -> int:
@@ -305,10 +287,7 @@ def filter_private_turns(
     kept: list[dict[str, Any]] = []
     for turn in turns:
         text = str(turn.get("text", ""))
-        marker = _control(turn)
-        if marker is not None:
-            priv = marker
-        if priv or marker is not None:
+        if priv:
             continue
         clean, _ = redact_secrets(text)
         if clean:
@@ -328,11 +307,8 @@ def filter_private_exchange(
 
     - Redacts secrets client-side on every kept turn.
     - Stamps explicit monotonic ``seq`` onto every public turn for idempotent retries.
-    - When ``allow_private_mode`` is True and the exchange is private (or carries a
-      marker), drops ALL prose/tool turns and routes any ``usage`` events into
-      ``private_usage`` with SHA-256 hashed ``priv:<32hex>`` IDs and ``is_private: True``.
-    - When ``allow_private_mode`` is False (org compliance), private markers do not
-      suppress capture and ``end_private`` stays False.
+    While private, discard all turns and anonymise usage. The native
+    command controls session state independently of the message contents.
     """
     usage_list = list(usage or [])
     turn_seq = max(0, int(start_turn_seq))
@@ -346,20 +322,6 @@ def filter_private_exchange(
             "private_usage": [],
             "end_private": False,
             "end_turn_seq": turn_seq + len(stamped),
-        }
-
-    markers = [marker for turn in turns if (marker := _control(turn)) is not None]
-    if markers:
-        end_private = markers[-1]
-        private_usage = [
-            {**u, "id": anonymous_usage_id(str(u["id"])), "is_private": True} for u in usage_list
-        ]
-        return {
-            "public_turns": [],
-            "public_usage": [],
-            "private_usage": private_usage,
-            "end_private": end_private,
-            "end_turn_seq": turn_seq,
         }
 
     if start_private:

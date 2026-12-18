@@ -8,42 +8,29 @@
 //   - Client-redacted automatic capture (`agent_end`) with Pi token usage,
 //     failure-aware tool breadcrumbs, `.librarianignore`, and client-side
 //     private-mode stripping.
-//   - `/toggle-private` and `/continue` slash commands.
+//   - Session privacy via user_bash.
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCaptureHook, resolveDataDir } from "./capture.js";
 import {
   applyLocalPolicy,
+  togglePrivacy,
+  privacyConfirmation,
+  privateModeRefusal,
   readServerPolicy,
   refreshShelfPolicy,
   withPolicyBanner,
 } from "./capture-helpers.mjs";
-import { registerCommands } from "./commands.js";
+
 import { readConfig } from "./config.js";
 import { createMcpClient } from "./mcp-client.js";
 import { createPrimerSource, registerPrimerHook } from "./primer.js";
 import { registerLibrarianTools } from "./tools.js";
 
-const CONFIG_HINT =
-  "The Librarian is not configured. Run `npx @the-librarian/cli@next install --harnesses pi`.";
-
-const COMMAND_VERBS = ["continue", "toggle-private"] as const;
-
 export default function librarian(pi: ExtensionAPI): void {
   const config = readConfig();
 
-  if (!config) {
-    for (const verb of COMMAND_VERBS) {
-      pi.registerCommand(verb, {
-        description: `${verb} (Librarian not configured)`,
-        handler: async (_args, ctx) => {
-          ctx.ui.notify(CONFIG_HINT, "warning");
-        },
-      });
-    }
-    return;
-  }
-
+  if (!config) return;
   const dataDir = resolveDataDir(process.env);
   // Shelf policy (org admins can disable private mode) — read once per session, fail-soft
   // to the last cached policy.
@@ -57,5 +44,21 @@ export default function librarian(pi: ExtensionAPI): void {
   const getPrimer = createPrimerSource({ endpoint: config.endpoint, token: config.token });
   registerPrimerHook(pi, async () => withPolicyBanner(await getPrimer(), await policyReady));
   registerCaptureHook(pi, dataDir, config.settings);
-  registerCommands(pi, () => policyReady);
+  pi.on("user_bash", async (event, ctx) => {
+    if (event.command.trim() !== "librarian private") return;
+    const result = (output: string, exitCode = 1) => ({
+      result: { output, exitCode, cancelled: false, truncated: false },
+    });
+    try {
+      await policyReady;
+      const policy = applyLocalPolicy(config.settings, readServerPolicy(dataDir));
+      if (!policy.allowPrivateMode) return result(privateModeRefusal(policy));
+      return result(
+        privacyConfirmation(togglePrivacy(process.env, "pi", ctx.sessionManager.getSessionId())),
+        0,
+      );
+    } catch {
+      return result("The Librarian could not change privacy for this session.");
+    }
+  });
 }

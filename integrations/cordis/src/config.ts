@@ -35,7 +35,7 @@ export interface Config {
   injectPrimer: boolean;
   /** Capture completed turns, tool breadcrumbs, and token usage to `POST /transcript` (fail-soft). */
   autoSave: boolean;
-  /** Allow in-conversation private mode (`[librarian:private=on]`). Overridden if server policy sets `allow_private_mode: false`. */
+  /** Allow in-conversation private mode. Overridden if server policy sets `allow_private_mode: false`. */
   allowPrivateMode: boolean;
   /** Sort order for the `the-librarian` section in `ctx.systemPrompt`. */
   sectionOrder: number;

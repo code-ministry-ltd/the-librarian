@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Cordis plugin bundle for Aeven and DeepSeek Harness: native Streamable HTTP MCP wiring, v2 primer delivery, /continue + /toggle-private slash commands, and fail-soft client-redacted transcript capture for The Librarian 2.0.",
+  "description": "Cordis plugin bundle for Aeven and DeepSeek Harness: native Streamable HTTP MCP wiring, v2 primer delivery, session privacy, and fail-soft client-redacted transcript capture for The Librarian 2.0.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

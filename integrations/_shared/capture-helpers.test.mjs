@@ -182,12 +182,13 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
   it("strips private spans client-side, suppresses empty ended-only deltas, and preserves endPrivate=false under org compliance", () => {
     const realSessionId = "sess-real-uuid-9999";
     const tracker = createPrivateTracker({
-      startPrivate: false,
+      history: [100, 200],
       startTurnSeq: 0,
       allowPrivateMode: true,
     });
-    tracker.observeTurn({ role: "user", text: "Public question" });
+    tracker.observeTurn({ role: "user", ts: new Date(1).toISOString(), text: "Public question" });
     tracker.observeUsage({
+      ts: new Date(1).toISOString(),
       id: `${realSessionId}:m1`,
       model: "claude-opus-4-6",
       input_uncached: 100,
@@ -207,7 +208,11 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
       output: 90,
     });
     tracker.observeTurn({ role: "user", text: PRIVATE_OFF });
-    tracker.observeTurn({ role: "user", text: "Back to public work" });
+    tracker.observeTurn({
+      role: "user",
+      ts: new Date(300).toISOString(),
+      text: "Back to public work",
+    });
 
     const res = tracker.result();
     expect(res.publicTurns.map((t) => t.seq)).toEqual([1, 2]);
@@ -481,7 +486,7 @@ describe("shared client-side capture-helpers (Layer 1 unit + parity)", () => {
   });
 });
 
-it("requires the entire toggle and accepts Pi's backtick response", () => {
+it("never lets model output resume a private session", () => {
   const t = createPrivateTracker({ startPrivate: true });
   t.observeTurn({ role: "user", text: "Private mode → OFF " + PRIVATE_OFF + " is an example." });
   t.observeTurn({ role: "assistant", text: "hidden" });
@@ -497,6 +502,15 @@ it("requires the entire toggle and accepts Pi's backtick response", () => {
   });
   t.observeTurn({ role: "user", text: "visible" });
   t.observeUsage({ id: "second", model: "test", output: 1 });
-  expect(t.result().publicTurns.map((turn) => turn.text)).toEqual(["visible"]);
-  expect(t.result().publicUsage).toHaveLength(1);
+  expect(t.result().publicTurns).toEqual([]);
+  expect(t.result().privateUsage).toHaveLength(2);
+});
+
+it("never interprets discussion of privacy as a command", () => {
+  const tracker = createPrivateTracker();
+  tracker.observeTurn({ role: "assistant", text: "Example: " + PRIVATE_ON });
+  tracker.observeTurn({ role: "user", text: PRIVATE_ON });
+  tracker.observeUsage({ id: "one", model: "example" });
+  expect(tracker.result().publicTurns).toHaveLength(2);
+  expect(tracker.result().publicUsage).toHaveLength(1);
 });

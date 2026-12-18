@@ -12,7 +12,7 @@ export function completeLineBytes(buf) {
 
 /**
  * Parse a complete-line JSONL chunk, counting invalid lines so capture can fail
- * closed (hold cursor) rather than skipping a corrupted `[librarian:private=on]` line.
+ * closed (hold cursor) rather than skipping a corrupted transcript line.
  */
 export function parseCompleteEntries(chunk) {
   const entries = [];
@@ -167,10 +167,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
             typeof block.id === "string" &&
             typeof block.name === "string"
           ) {
-            // Only the name is needed to pair the result.
-            pending[block.id] = {
-              name: block.name,
-            };
+            pending[block.id] = { name: block.name, ts };
           }
         }
       }
@@ -222,6 +219,7 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
             turn: {
               role: "tool",
               text: crumb.text,
+              callTs: matched?.ts ?? "",
               tool_name: crumb.toolName,
               tool_ok: crumb.toolOk,
               ...(ts ? { ts } : {}),

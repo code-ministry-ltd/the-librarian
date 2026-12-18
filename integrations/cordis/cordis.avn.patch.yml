@@ -4,7 +4,7 @@
 # read-only search tools (`list_sessions`, `search_sessions`, `read_session`,
 # `query_sessions` — disabled automatically when The Librarian's client.json is missing,
 # and fail-soft on startup outages), plus the shared Cordis plugin for v2
-# awareness/primer injection (zero journal), `/continue` + `/toggle-private`
+# awareness/primer injection (zero journal), `/librarian-private`
 # commands, and client-redacted transcript + token usage capture.
 # The server URL and token come from The Librarian's settings file (written by
 # `librarian install`; LIBRARIAN_CONFIG names another), never from LIBRARIAN_MCP_URL /

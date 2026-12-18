@@ -10,7 +10,7 @@ The Librarian 2.0 is a different product from 1.x, not an update to it. It is in
 | What it keeps | Curated **memories**, handoffs and references in a markdown + git vault | Verbatim **transcripts**: every turn, failure-aware tool breadcrumbs and token usage, in SQLite + FTS5 |
 | Agent tools | 8 verbs, including write tools (`remember`, `store_handoff`, …) | 4 read-only tools: `list_sessions`, `search_sessions`, `read_session`, `query_sessions` |
 | Who writes | A curator LLM files and grooms memories | Nobody: capture hooks upload transcripts, and agents search them directly |
-| Slash commands | `/handoff`, `/takeover`, `/toggle-private` | `/continue`, `/toggle-private` |
+| Slash commands | `/handoff`, `/takeover`, `/toggle-private` | [Session privacy](/guides/private-mode/) and conversational resume |
 | Server | Docker container (MCP on one port, dashboard on `:3042`) | Node.js service (22.16+), no Docker (MCP and dashboard on `:8787`) |
 
 ## Nothing changes for 1.x
@@ -57,7 +57,7 @@ v2 has no memory store; standing instructions belong in the [primer](/reference/
 
 ### What has no v2 equivalent
 
-- **Handoffs.** Use `/continue` instead: it lists recent sessions from any harness and loads the chosen one with `read_session(mode: "resume")`, so the next agent picks up from the actual conversation.
+- **Handoffs.** Ask the agent to continue a Librarian session. It lists recent sessions from any harness and loads the chosen one with `read_session(mode: "resume")`, so the next agent picks up from the actual conversation.
 - **`remember` / `recall`.** Agents search what actually happened with `search_sessions`, and read it with `read_session`.
 - **References and the journal.** `search_sessions` and `list_sessions` cover past conversations.
 - **The curator.** There is nothing to curate: v2 stores transcripts verbatim.

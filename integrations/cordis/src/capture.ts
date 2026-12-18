@@ -152,9 +152,6 @@ export function createCaptureController(
     }
 
     const tracked = tracker.result();
-    if (allowPrivate) {
-      privateMode.set(sessionId, tracked.endPrivate);
-    }
 
     const built = buildV2Deltas({
       convId:
@@ -236,7 +233,6 @@ export function createCaptureController(
         flushItems(state, session.id, [], false, true);
       }
       sessions.delete(session.id);
-      privateMode.delete(session.id);
     } catch {
       // Fail-soft.
     }

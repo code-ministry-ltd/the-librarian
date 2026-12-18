@@ -11,7 +11,7 @@ Google Antigravity connects to The Librarian 2.0 via `mcp_config.json` and the f
 npx @the-librarian/cli@next install --harnesses antigravity
 ```
 
-This configures `mcpServers.librarian` in `~/.gemini/antigravity-cli/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) with `Authorization: Bearer <token>` and `X-Librarian-Harness: antigravity`, and writes `/continue` + `/toggle-private` global workflows.
+This configures `mcpServers.librarian` in `~/.gemini/antigravity-cli/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) with `Authorization: Bearer <token>` and `X-Librarian-Harness: antigravity`.
 
 The installer puts a capture plugin in `~/.gemini/config/plugins/librarian-capture`. Restart Antigravity and check the plugin list. Remove the plugin folder to disable capture. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
@@ -20,3 +20,7 @@ The installer puts a capture plugin in `~/.gemini/config/plugins/librarian-captu
 ```sh
 librarian import --harness antigravity
 ```
+
+## Session controls
+
+Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

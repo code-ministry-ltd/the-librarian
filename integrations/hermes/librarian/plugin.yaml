@@ -12,7 +12,7 @@ tags:
   - mcp
   - transcripts
   - analytics
-description: Lossless transcript archive and token-analytics provider backed by The Librarian 2.0 — 4 read-only search tools (list_sessions, search_sessions, read_session, query_sessions), v2 primer delivery, /continue + /toggle-private commands, and client-redacted auto-capture.
+description: Lossless transcript archive and token-analytics provider backed by The Librarian 2.0 — 4 read-only search tools (list_sessions, search_sessions, read_session, query_sessions), v2 primer delivery, session privacy, and client-redacted auto-capture.
 # kind: standalone is REQUIRED so both the memory-provider loader and the general
-# plugin loader (for /continue + /toggle-private) activate this plugin.
+# plugin loader (for session privacy) activate this plugin.
 kind: standalone

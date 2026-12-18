@@ -3,6 +3,7 @@
 import {
   buildV2Deltas,
   createPrivateTracker,
+  privacyHistory,
   deriveProject,
   deriveServerUrl,
   isProjectIgnored,
@@ -72,6 +73,8 @@ export async function runCapture(
 
     const allowPrivateMode = resolveAllowPrivateMode(settings, serverAllowPrivateMode);
     const tracker = createPrivateTracker({
+      liveCaptureSince: settings.liveCaptureSince,
+      history: privacyHistory(env, "opencode", convId),
       startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
       allowPrivateMode,

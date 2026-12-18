@@ -8,7 +8,7 @@ from typing import Any
 
 from librarian.capture_state import read_capture_state
 from librarian.client import LibrarianClient
-from librarian.privacy import PRIVATE_OFF, PRIVATE_ON
+from librarian.privacy import PRIVATE_OFF, PRIVATE_ON, toggle_privacy
 from librarian.provider import LibrarianConfig, LibrarianProvider
 from tests._helpers import ENDPOINT, TOKEN
 
@@ -89,6 +89,7 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
     assert secret_val not in sent[0]["raw"]
     assert "[REDACTED:" in p1["turns"][0]["text"]
 
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     # Turn 2: private mode ON -> prose stripped on wire, anonymous SHA-256 usage shipped.
     provider.sync_turn(
         f"{PRIVATE_ON} private HR note",
@@ -116,7 +117,7 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
     assert priv_id_2 != priv_id_1
 
     # Turn 4: private OFF -> transition turn skipped, next turn resumes public capture!
-    provider.sync_turn(f"Back on record {PRIVATE_OFF}", "Ok.")
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     provider.sync_turn("Public follow-up", "Public reply")
     assert len(sent) == 4
     assert [t["seq"] for t in sent[3]["payload"]["turns"]] == [4, 5]
@@ -133,6 +134,7 @@ def test_never_ships_ended_for_private_only_session(tmp_path: Path, monkeypatch:
     monkeypatch.chdir(repo)
 
     provider, sent = _make_recording_provider(tmp_path)
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     provider.sync_turn(f"{PRIVATE_ON} secret", "secret reply")
     provider.on_session_end()
     assert sent == []
@@ -181,6 +183,7 @@ def test_private_on_with_usage_fails_closed_across_http_503_and_network_errors(
     repo.mkdir()
     monkeypatch.chdir(repo)
 
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     # First POST (private usage) hits HTTP 503 -> must still persist private:True fail-closed!
     provider, sent = _make_recording_provider(tmp_path, fail_statuses=[503, 200])
     provider.sync_turn(
@@ -217,10 +220,10 @@ def test_messages_current_exchange_only(tmp_path: Path) -> None:
     provider.sync_turn(PRIVATE_ON, "private")
     provider.sync_turn("Example " + PRIVATE_OFF, "private")
     provider.sync_turn("private", "private")
-    assert len(sent) == 1
+    assert len(sent) == 4
 
 
-def test_messages_unquoted_resume_only_applies_to_next_exchange(tmp_path: Path) -> None:
+def test_only_explicit_toggle_resumes_capture(tmp_path: Path) -> None:
     provider, sent = _make_recording_provider(tmp_path)
     off = (
         f"Private mode is OFF. {PRIVATE_OFF} — normal automatic "
@@ -237,10 +240,12 @@ def test_messages_unquoted_resume_only_applies_to_next_exchange(tmp_path: Path) 
             ],
         )
 
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     exchange("hidden", PRIVATE_ON)
     exchange(off + " is an example", "hidden")
     exchange("hidden", "hidden")
     exchange(off, "hidden")
     assert not sent
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     exchange("public", "visible")
     assert [t["text"] for t in sent[0]["payload"]["turns"]] == ["public", "visible"]

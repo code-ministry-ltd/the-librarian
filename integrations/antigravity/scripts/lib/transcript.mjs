@@ -174,7 +174,7 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
           const id = tc.id || tc.call_id;
           const name = tc.name || tc.tool_name;
           if (typeof id === "string" && typeof name === "string") {
-            pending[id] = { name };
+            pending[id] = { name, ts };
           } else if (typeof name === "string") {
             const safe = formatToolBreadcrumb({ toolName: name, ok: true }).toolName;
             events.push({
@@ -229,6 +229,7 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
         turn: {
           role: "tool",
           text: crumb.text,
+          callTs: matched?.ts ?? "",
           tool_name: crumb.toolName,
           tool_ok: crumb.toolOk,
           ...(ts ? { ts } : {}),
