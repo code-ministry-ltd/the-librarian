@@ -165,8 +165,10 @@ export async function runDoctor(opts: {
       if (open) {
         present =
           lib &&
-          fs.existsSync(path.join(dir, "librarian-capture.ts")) &&
-          fs.readFileSync(entry, "utf8").includes("../librarian-capture/librarian-capture.ts");
+          ((fs.existsSync(path.join(dir, "librarian-capture.ts")) && fs.existsSync(entry)) ||
+            ["server.ts", "tui.ts"].every((name) =>
+              fs.existsSync(path.join(path.dirname(entry), "librarian-capture", name)),
+            ));
       } else {
         const registration = agy ? path.resolve(dir, "../hooks.json") : files[1]!;
         const config = JSON.parse(fs.readFileSync(registration, "utf8")) as Record<
@@ -176,17 +178,24 @@ export async function runDoctor(opts: {
         const hooks = config[agy ? "librarian" : "hooks"];
         present =
           lib &&
-          ["Stop", "SessionStart"].every((event) => {
-            const script = event === "Stop" ? "on-stop.mjs" : "on-session-start.mjs";
-            return (
-              fs.existsSync(path.join(dir, script)) &&
-              hooks?.[event]?.some((group) =>
-                agy
-                  ? group.command === "node ./scripts/" + script
-                  : group.hooks?.some((h) => h.command.includes(name + "-hooks/" + script)),
-              )
-            );
-          });
+          (agy ? ["Stop", "SessionStart", "PreInvocation"] : ["Stop", "SessionStart"]).every(
+            (event) => {
+              const script =
+                event === "Stop"
+                  ? "on-stop.mjs"
+                  : event === "PreInvocation"
+                    ? "on-private.mjs"
+                    : "on-session-start.mjs";
+              return (
+                fs.existsSync(path.join(dir, script)) &&
+                hooks?.[event]?.some((group) =>
+                  agy
+                    ? group.command === "node ./scripts/" + script
+                    : group.hooks?.some((h) => h.command.includes(name + "-hooks/" + script)),
+                )
+              );
+            },
+          );
       }
     } catch {
       present = false;

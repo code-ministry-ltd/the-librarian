@@ -7,6 +7,7 @@
 // - No environment variables: every 2.x plugin reads client.json (see client-config.ts).
 // - Fail closed when an existing JSON config cannot be parsed (never clobber user config!).
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -461,6 +462,7 @@ export function wireHarness(
   if (harness === "opencode") {
     const pluginDir = path.join(xdgConfig, "opencode", "plugins");
     const entry = path.join(pluginDir, "librarian-capture.ts");
+    const modernDir = path.join(pluginDir, "librarian-capture");
     const ocFile = path.join(xdgConfig, "opencode", "opencode.json");
     const cmdDir = path.join(xdgConfig, "opencode", "commands");
     const files = [ocFile, entry];
@@ -489,9 +491,45 @@ export function wireHarness(
           files: [],
           note: "Existing OpenCode capture plugin left in place. Remove the manual plugin and reinstall.",
         };
+      const bin = path.join(home, ".opencode", "bin", "opencode");
+      const version = spawnSync(fs.existsSync(bin) ? bin : "opencode", ["--version"], {
+        env,
+        encoding: "utf8",
+        timeout: 3_000,
+      }).stdout?.trim();
+      const modern = !/^v?1\./.test(version ?? "");
+      const modernEntries = (
+        [
+          ["server.ts", "librarian-capture-v2.mjs"],
+          ["tui.ts", "privacy-tui.mjs"],
+        ] as const
+      ).map(([name, module]) => ({
+        file: path.join(modernDir, name),
+        content: `export { default } from "../../librarian-capture/${module}";\n`,
+      }));
+      if (
+        modernEntries.some(
+          ({ file, content }) => fs.existsSync(file) && fs.readFileSync(file, "utf8") !== content,
+        )
+      )
+        return {
+          harness,
+          wired: false,
+          files: [],
+          note: "Existing OpenCode plugin left in place.",
+        };
       fs.cpSync(bundle, path.join(xdgConfig, "opencode", "librarian-capture"), { recursive: true });
-      fs.mkdirSync(pluginDir, { recursive: true });
-      fs.writeFileSync(entry, wrapper);
+      if (modern) {
+        fs.rmSync(entry, { force: true });
+        fs.mkdirSync(modernDir, { recursive: true });
+        for (const { file, content } of modernEntries) fs.writeFileSync(file, content);
+      } else {
+        for (const { file } of modernEntries) fs.rmSync(file, { force: true });
+        if (fs.existsSync(modernDir) && fs.readdirSync(modernDir).length === 0)
+          fs.rmdirSync(modernDir);
+        fs.mkdirSync(pluginDir, { recursive: true });
+        fs.writeFileSync(entry, wrapper);
+      }
       writeJsonAtomic(ocFile, { ...cfg, mcp }, 0o600);
       fs.mkdirSync(cmdDir, { recursive: true, mode: 0o700 });
       retireCommands(cmdDir);
@@ -499,7 +537,7 @@ export function wireHarness(
     return {
       harness,
       wired: true,
-      files,
+      files: [...files, modernDir],
       note: dry
         ? "[dry-run] Would install the OpenCode capture plugin and update the MCP entry in opencode.json."
         : "Wired OpenCode capture and remote MCP.",
