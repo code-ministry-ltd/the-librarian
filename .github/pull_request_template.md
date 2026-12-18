@@ -17,5 +17,5 @@
 
 <!-- Required per docs/engineering/review.md (`pnpm review:prompts`). -->
 
-- **Reviewer 1 (Functionality & Scope):** `PASS` — <!-- summary of any findings addressed -->
-- **Reviewer 2 (Code Quality, Security & Tests):** `PASS` — <!-- summary of any findings addressed -->
+- Initial review — <!-- verdict, fixes and verification -->
+- Optional re-review — <!-- omit this line if unnecessary. Never exceed two reviews total. -->

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Mechanically assembles the two verbatim blind-reviewer prompts defined in
+// Mechanically assembles the combined blind review prompt defined in
 // docs/engineering/review.md so the builder agent never ad-libs review framing
 // or leaks conversation rationale into either reviewer.
 
@@ -65,8 +65,8 @@ function collectBoundedDiff(base, cwd, maxChars) {
 }
 
 /**
- * Assemble both blind reviewer packets from the repository's verbatim prompt
- * templates, the raw task requirement, `docs/engineering/testing.md`, and the
+ * Assemble one blind review packet from the repository's verbatim prompt
+ * template, the raw task requirement, `docs/engineering/testing.md`, and the
  * git diff relative to `base`.
  */
 export function buildReviewPrompts(options) {
@@ -96,17 +96,9 @@ export function buildReviewPrompts(options) {
     );
   }
 
-  const funcTemplatePath = path.join(
-    cwd,
-    "docs",
-    "engineering",
-    "prompts",
-    "review-functionality.md",
-  );
   const qualityTemplatePath = path.join(cwd, "docs", "engineering", "prompts", "review-quality.md");
   const testingStandardsPath = path.join(cwd, "docs", "engineering", "testing.md");
 
-  const funcTemplate = fs.readFileSync(funcTemplatePath, "utf8");
   const qualityTemplate = fs.readFileSync(qualityTemplatePath, "utf8");
   const testingStandards = fs.readFileSync(testingStandardsPath, "utf8").trim();
 
@@ -120,31 +112,17 @@ export function buildReviewPrompts(options) {
     : diffStat;
   const gitDiff = collectBoundedDiff(baseCommit, cwd, maxDiffChars);
 
-  const functionalityPrompt = replaceAllTokens(funcTemplate, {
+  const prompt = replaceAllTokens(qualityTemplate, {
     "{{TASK_REQUIREMENT}}": taskRequirement,
-    "{{DIFF_STAT}}": diffStatWithUntracked,
-    "{{GIT_DIFF}}": gitDiff,
-  });
-
-  const qualityPrompt = replaceAllTokens(qualityTemplate, {
     "{{TESTING_STANDARDS}}": testingStandards,
     "{{DIFF_STAT}}": diffStatWithUntracked,
     "{{GIT_DIFF}}": gitDiff,
   });
 
   fs.mkdirSync(outDir, { recursive: true });
-  const functionalityPath = path.join(outDir, "reviewer-1-functionality.md");
-  const qualityPath = path.join(outDir, "reviewer-2-quality.md");
-  fs.writeFileSync(functionalityPath, functionalityPrompt, "utf8");
-  fs.writeFileSync(qualityPath, qualityPrompt, "utf8");
-
-  return {
-    base: requestedBase,
-    functionalityPath,
-    qualityPath,
-    functionalityPrompt,
-    qualityPrompt,
-  };
+  const promptPath = path.join(outDir, "review.md");
+  fs.writeFileSync(promptPath, prompt, "utf8");
+  return { base: requestedBase, promptPath, prompt };
 }
 
 function parseCliArgs(argv) {
@@ -183,9 +161,9 @@ function main() {
       return;
     }
     const result = buildReviewPrompts(args);
-    console.log(`Generated blind review packets against base '${result.base}':`);
-    console.log(`  Reviewer 1 (Functionality & Scope): ${result.functionalityPath}`);
-    console.log(`  Reviewer 2 (Quality, Security & Tests): ${result.qualityPath}`);
+    console.log(
+      `Generated blind review packet against base '${result.base}' at ${result.promptPath}`,
+    );
   } catch (error) {
     console.error(`[review:prompts] ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

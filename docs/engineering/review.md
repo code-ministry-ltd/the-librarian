@@ -1,27 +1,10 @@
-# Two-Blind-Reviewer Protocol
+# Review protocol
 
-Every task requires **two independent, blind fresh-context reviews** before opening a PR or marking the task done. Neither reviewer receives the builder's conversation history, commit messages, or design rationale.
+Use one reviewer and one review by default. The hard limit is two reviews total for the same change, including any re-review. Parallel reviewers, fresh contexts, follow-up commits and CI retries all count toward the same limit if they trigger a review.
 
-## How to run
-
-1. Ensure all local checks pass (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`, `pnpm test`, plus `pnpm test:hermes` / `pnpm check:docs` / Playwright smoke as applicable).
-2. Generate the two verbatim blind review packets:
-   ```sh
-   pnpm review:prompts --base <base-branch> --task-file <path-to-task-or-spec-excerpt>
-   # or:
-   pnpm review:prompts --base <base-branch> --task "<raw task text from plan>"
-   ```
-   This writes two self-contained prompt files under `.tmp/review/`:
-   - `.tmp/review/reviewer-1-functionality.md`
-   - `.tmp/review/reviewer-2-quality.md`
-3. Spawn **two fresh-context read-only subagents in parallel**, passing each its generated prompt file **verbatim** with zero extra commentary or framing from the builder.
-4. **Resolve all `BLOCK` findings:**
-   - Fix every blocking issue.
-   - Re-run verification checks.
-   - Re-run `pnpm review:prompts` and re-invoke the blocking reviewer(s) fresh until both return `VERDICT: PASS`.
-5. Record both verdicts (and any blocking findings resolved) in the PR description's `## Blind Review Verdicts` section.
-
-## Reviewer roles
-
-- **Reviewer 1 — Functionality & Scope (`prompts/review-functionality.md`):** Verifies the raw task requirement was faithfully implemented end-to-end and flags extraneous work outside scope. Small supporting changes clearly necessary for the requirement are acceptable; speculative features or unrelated refactors are blocked.
-- **Reviewer 2 — Code Quality, Pragmatism, Security & Test Pyramid (`prompts/review-quality.md`):** Reviews maintainability and simplicity, checks for obvious security/privacy issues (extra depth on `sql-guard`, auth, redaction, private mode, DO isolation), verifies functional/behavioural tests cover the change, and enforces the strict test pyramid (flagging unjustified Playwright E2E tests).
+1. Run the relevant checks from `AGENTS.md` and stage the intended changes.
+2. Generate one packet with `pnpm review:prompts --base <base-branch> --task "<requirement>"` or use `--task-file <path>`. Give only the generated `.tmp/review/review.md` to one independent, fresh-context, read-only reviewer.
+3. Stop on a pass. If there are blockers, assess them against the requirement and address confirmed problems in one round of fixes. Run targeted checks. When those checks establish the fixes, finish without another review.
+4. Only if material uncertainty remains, request one focused re-review. Supply the original blockers, the fixes and the relevant test results. Limit it to those fixes and regressions they introduce.
+5. Stop after the second review. If blockers remain, report them to the maintainer and pause the merge. Never start another review cycle for the same change.
+6. Record the actual verdicts, fixes and verification in the PR’s `## Blind Review Verdicts` section. Keep unrelated improvements in the backlog.
