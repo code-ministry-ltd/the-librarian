@@ -1,10 +1,11 @@
-import { serverTRPC } from "@/lib/trpc-server";
+import { createServerTRPC } from "@/lib/trpc-server";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
   try {
-    const zip = await serverTRPC.vault.download.query();
+    // A batch carries one identity. Never share this client between requests.
+    const zip = await createServerTRPC().vault.download.query();
     return new Response(Buffer.from(zip, "base64"), {
       headers: {
         "content-type": "application/zip",
