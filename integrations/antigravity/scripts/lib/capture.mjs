@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   buildV2Deltas,
   createPrivateTracker,
+  privacyHistory,
   defaultStateDir,
   deriveProject,
   deriveServerUrl,
@@ -138,6 +139,8 @@ export async function runCapture(hook, env, deps = {}) {
       });
 
       const tracker = createPrivateTracker({
+        liveCaptureSince: settings.liveCaptureSince,
+        history: privacyHistory(env, "antigravity", conversationId),
         startPrivate: cursor.private,
         startTurnSeq: cursor.turnSeq,
         allowPrivateMode,

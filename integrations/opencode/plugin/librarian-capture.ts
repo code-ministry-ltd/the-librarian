@@ -54,6 +54,9 @@ export const LibrarianCapture: Plugin = async ({ client, directory }) => {
   }
 
   return {
+    "shell.env": async (input, output) => {
+      if (input.sessionID) output.env.LIBRARIAN_OPENCODE_SESSION_ID = input.sessionID;
+    },
     "chat.message": async (input) => {
       const sessionID = typeof input?.sessionID === "string" ? input.sessionID : "";
       await captureSerialized(sessionID, false);

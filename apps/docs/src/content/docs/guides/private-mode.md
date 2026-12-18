@@ -1,26 +1,31 @@
 ---
 title: Private mode
-description: Keep a stretch of a conversation off your shelf with /toggle-private, and how organisation shelves can disable it.
+description: Pause Librarian capture for the current conversation and resume it later.
 ---
 
-Private mode keeps part of a conversation off your Librarian shelf. Run `/toggle-private` (or include `[librarian:private=on]` in a message) and, from that turn on, your harness's capture hook strips **all prose, tool calls, the project name, and the real session ID on your machine**, before anything is uploaded. Only anonymous token counts (model, tokens, cost) are sent, so your Usage & Spend charts stay accurate. Run `/toggle-private` again (or send `[librarian:private=off]`) to resume normal capture. Turns skipped while private are never uploaded later.
+Wait for the current turn to finish, then enter the command in the conversation.
 
-Mentioning the literal `[librarian:private=on]` marker anywhere in a turn switches private mode on, even when you are only talking about it.
+| Harness | Command |
+| --- | --- |
+| Claude Code, Codex CLI, OpenCode, Pi, Antigravity CLI | `!librarian private` |
+| Hermes, Æven, DeepSeek Harness | `/librarian-private` |
 
-To turn capture off entirely on one machine, add `"autoSave": false` to its [settings file](/reference/settings/). To make a machine refuse private mode, add `"allowPrivateMode": false`: `/toggle-private` then replies that private mode is disabled on this machine.
+Wait for **The Librarian — Privacy is now ON.** before sharing anything private. Run the same command again for **Privacy is now OFF.** Only this conversation changes. A resumed session keeps its setting. A new session starts with capture enabled. Quoting a command in a message has no effect.
 
-## Organisation shelves
+While private, The Librarian removes the conversation text, tool calls, project and session ID before upload. Anonymous token counts can still contribute to Usage & Spend. Your harness still sends prompts to its model and may keep its own transcript on disk.
 
-On Librarian Cloud, each account has exactly one shelf. A personal account has its own shelf. A team member's account captures to the organisation's shared shelf. An organisation owner or admin can turn private mode off for that shelf (`allow_private_mode: false`) so that every work session is recorded.
+## If the command is unavailable
 
-When private mode is off for your shelf:
+Run the shell command inside the harness. The CLI refuses to guess the session from the working directory or the most recent transcript. If the shell doesn't supply a unique session ID, privacy stays unchanged. On Unix, check that `~/.local/bin` is on PATH and `librarian --version` reports 2.x. Pi handles the command directly. Hermes requires the general plugin loader in addition to the memory provider. Æven and DeepSeek require a front end with the command registry enabled.
 
-- At session start your harness reads the shelf's policy from `GET /shelf/policy` and tells the agent that private mode is disabled by your organisation.
-- `/toggle-private` is refused with: *"Sorry, your organisation owner has not allowed private mode for this shelf. This session will continue to be logged."* Nothing is stripped, and you can decide whether to carry on.
-- Capture hooks ignore the private-mode marker, and the server stores every turn in full even if a marker slips through.
-- Every harness caches the policy on disk. If the server can't be reached at session start, the harness uses the last policy it saw for your account.
-- `librarian import` reads the same policy and imports past private-mode stretches in full.
+## Historical imports
 
-A modified client could still strip content before uploading. If an already-stripped private delta reaches such a shelf, the server keeps what it received (the token counts) and records a content-free **capture gap**: who, which harness and machine, and when. Owners and admins can see it. The server never rejects the upload.
+Keep the privacy records in `~/.local/state/the-librarian/<harness>/privacy/` (or under `$XDG_STATE_HOME`) with the transcripts. These local timestamps let `librarian import` skip private intervals after normal capture resumes. If you copy transcripts without those records, the importer cannot reconstruct the intervals. When you upgrade from an earlier beta, automatic transcript replay skips messages from before the upgrade. Earlier betas only recorded privacy in conversation text. After upgrading, import skips sessions that may predate these records. Exclude any previously private histories without local records before using `librarian import --include-legacy`.
 
-Self-hosted servers are always personal shelves, and private mode is always allowed there.
+## When privacy is disabled
+
+A team administrator can disable privacy for the shelf. A local `allowPrivateMode: false` setting also disables it. The command then refuses the change and the client captures all turns, including on import. To stop automatic capture, set `autoSave` to `false` in [client settings](/reference/settings/).
+
+## Continue a conversation
+
+Ask your agent “Continue a session from The Librarian.” Give a hint such as a project, date or harness to narrow the list. The agent can load a clear match directly or let you choose from recent sessions.

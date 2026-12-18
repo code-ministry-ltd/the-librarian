@@ -7,7 +7,7 @@ The Librarian 2.0 serves the **Reading Room** web dashboard directly from `@the-
 
 ## Sessions & Search
 
-Search verbatim transcripts across every connected harness with SQLite FTS5 or literal exact matching, filter by project, harness, machine, date range, or failed tool calls, and inspect full turn-by-turn history or `/continue` resume payloads in the right-hand inspector.
+Search verbatim transcripts across every connected harness with SQLite FTS5 or literal exact matching, filter by project, harness, machine, date range, or failed tool calls, and inspect full turn-by-turn history or session resume payloads in the right-hand inspector.
 
 ![Reading Room Sessions view in Manuscript light theme](../../../assets/screenshots/v2/sessions-light.png)
 

@@ -1,3 +1,4 @@
+import { boundaries } from "./privacy-fixture.js";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -31,8 +32,13 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
     );
   db.exec("INSERT INTO messages(session_id,role,content,active) VALUES('a','user','rewound',0)");
   const read = async () =>
-    (await readAllHarnesses(["hermes"], { home, machine: "desk", env: { HERMES_HOME: home } }))[0]
-      ?.conversations[0];
+    (
+      await readAllHarnesses(["hermes"], {
+        home,
+        machine: "desk",
+        env: { HOME: home, HERMES_HOME: home },
+      })
+    )[0]?.conversations[0];
   const session = await read();
   expect(session?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
   expect(session?.publicUsage).toMatchObject([{ cost_usd: 0.2, input_uncached: 10, output: 20 }]);
@@ -40,6 +46,8 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
     "INSERT INTO messages(session_id,role,content) VALUES('a','user','[librarian:private=on]'),('a','assistant','Example [librarian:private=off]'),('a','user','hidden')",
   );
 
+  boundaries({ HOME: home }, "hermes", "a", 1780010001000, 1780010002000);
+  db.exec("UPDATE messages SET timestamp=1780010001 WHERE id>(select max(id)-3 from messages)");
   const mixed = await read();
   expect(mixed?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
   expect(mixed?.publicUsage).toEqual([]);
@@ -50,6 +58,7 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
       ('a','user','Private mode is OFF. [librarian:private=off] — normal automatic transcript capture resumed forward-only.',1,0,0),
       ('a','assistant','hidden same exchange',1,0,0),
       ('a','user','visible',1,0,0);`);
+  db.exec("UPDATE messages SET timestamp=1780010001 WHERE id IN(3,4)");
   const offOnly = await read();
   expect(offOnly?.publicTurns.map((t) => [t.role, t.text])).toEqual([
     ["user", "retained"],
@@ -57,7 +66,16 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
     ["user", "visible"],
   ]);
   expect(offOnly?.publicUsage).toEqual([]);
-  expect(offOnly?.privateUsage).toEqual([]);
+  expect(offOnly?.privateUsage).toMatchObject([
+    { is_private: true, input_uncached: 10, output: 20 },
+  ]);
+  db.exec("UPDATE messages SET timestamp=1780010001");
+  const entirelyPrivate = await read();
+  expect(entirelyPrivate?.publicTurns).toEqual([]);
+  expect(entirelyPrivate?.privateUsage).toMatchObject([
+    { is_private: true, id: expect.stringMatching(/^priv:/) },
+  ]);
+  db.exec("UPDATE messages SET timestamp=1780010000 WHERE id NOT IN (3,4)");
   db.exec(`INSERT INTO messages(session_id,role,content,active) VALUES
       ('a','user','[librarian:private=on]',0),
       ('a','user','hidden',1),
@@ -65,6 +83,7 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
       ('a','user','Private mode is OFF. [librarian:private=off] — normal automatic transcript capture resumed forward-only.',1),
       ('a','assistant','hidden same exchange',1),
       ('a','user','resumed',1);`);
+  db.exec("UPDATE messages SET timestamp=1780010001 WHERE id BETWEEN 6 AND 10");
   db.close();
   expect((await read())?.publicTurns.map((t) => t.text)).toEqual([
     "retained",

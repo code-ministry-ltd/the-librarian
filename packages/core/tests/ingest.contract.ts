@@ -374,10 +374,11 @@ export function runIngestContract(createDb: () => SqlDb): void {
     0,
   );
 
-  //    (b) All turns dropped by inline private markers + `ended: true` + usage[] creates ZERO session row
+  //    (b) An explicitly private delta + `ended: true` + usage[] creates ZERO session row
   //        and records usage anonymously.
   const allPrivBackstop = ingestTranscriptDelta(db, {
     conv_id: "never-create-all-private",
+    is_private: true,
     harness: "codex",
     project: "private-repo",
     ended: true,
@@ -409,7 +410,7 @@ export function runIngestContract(createDb: () => SqlDb): void {
   expect(bareEnded.sessionId).toBeNull();
   expect(db.exec(`SELECT id FROM sessions WHERE id = 'phantom-ended-only'`).rows).toHaveLength(0);
 
-  //    (d) Inline private-marker spans + standalone cross-delta `PRIVATE_OFF_MARKER` boundary turn dropped.
+  //    (d) Discussion of privacy never changes what the server stores.
   const backstopRes = ingestTranscriptDelta(db, {
     conv_id: "conv-backstop",
     harness: "codex",
@@ -428,15 +429,11 @@ export function runIngestContract(createDb: () => SqlDb): void {
       { seq: 7, role: "user", text: "public resumed question" },
     ],
   });
-  expect(backstopRes.turnsInserted).toBe(2);
-  expect(backstopRes.droppedPrivateTurns).toBe(5);
+  expect(backstopRes.turnsInserted).toBe(7);
+  expect(backstopRes.droppedPrivateTurns).toBe(0);
   expect(
-    db
-      .exec<{ text: string }>(
-        `SELECT text FROM turns WHERE session_id = 'conv-backstop' ORDER BY seq`,
-      )
-      .rows.map((r) => r.text),
-  ).toEqual(["public opening question", "public resumed question"]);
+    db.exec("SELECT text FROM turns WHERE session_id='conv-backstop' ORDER BY seq").rows,
+  ).toHaveLength(7);
 
   // 5. Teams org-admin policy (`allowPrivateMode: false`):
   //    (a) Inline marker AND `is_private: true` with turns/conv_id are STILL captured.

@@ -48,8 +48,8 @@ export function makePrimerInjector({
     },
 
     async allowPrivateMode() {
-      const policy = await getPolicy();
-      return policy.allowPrivateMode !== false;
+      await getPolicy();
+      return applyLocalPolicy(loadSettings(env), readServerPolicy(dataDir)).allowPrivateMode;
     },
   };
 }

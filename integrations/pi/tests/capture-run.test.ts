@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+import { boundaries } from "../../_shared/privacy-fixture.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +27,7 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
   }
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     while (servers.length > 0) await servers.pop()!.close();
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
@@ -58,7 +61,8 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
         ctx,
       );
     await compact("2026-12-16T10:00:00Z");
-    await callbacks.get("agent_end")!({ messages: [{ role: "user", content: PRIVATE_ON }] }, ctx);
+    vi.stubEnv("XDG_STATE_HOME", home);
+    boundaries(process.env, "pi", "pi-boundary", 1);
     await compact("2026-12-16T11:00:00Z");
     expect(srv.sqlite.db.exec("SELECT role,text FROM turns").rows).toEqual([
       { role: "compaction", text: "Session compacted" },
@@ -124,6 +128,7 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
       ...configEnv({ mcpUrl: `${srv.url}/mcp`, token: adminToken, machine: "marvin" }),
     };
 
+    boundaries(env, "pi", convId, tsBase + 2000, tsBase + 4000);
     // First attempt fails on the second (private usage) POST -> cursor held.
     const r1 = await runCapture(
       { convId, messages, env, cwd: repoDir, ended: true },
@@ -190,6 +195,7 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
       return { ok: status >= 200 && status < 300, status, body: null };
     };
 
+    boundaries(env, "pi", "priv-outage-sess", 1);
     // 1. Turn 1 enters private mode WITH usage and hits HTTP 503 -> must persist private:true fail-closed!
     const rFail = await runCapture(
       {

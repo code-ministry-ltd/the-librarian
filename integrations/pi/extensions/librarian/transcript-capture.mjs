@@ -81,9 +81,7 @@ export function decodePiMessages(messages, opts) {
               validCalls = false;
               continue;
             }
-            pendingCalls.set(block.id, {
-              name: block.name,
-            });
+            pendingCalls.set(block.id, { ts, name: block.name });
           }
         }
       }
@@ -159,6 +157,7 @@ export function decodePiMessages(messages, opts) {
         turn: {
           role: "tool",
           text: crumb.text,
+          callTs: matched?.ts ?? "",
           tool_name: crumb.toolName,
           tool_ok: crumb.toolOk,
           ...(ts ? { ts } : {}),

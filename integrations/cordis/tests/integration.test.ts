@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCaptureController, extractProse } from "../src/capture.js";
 import { Config, resolveRuntimeConfig } from "../src/config.js";
 import * as cordisPlugin from "../src/index.js";
-import { PRIVATE_OFF_MARKER, PRIVATE_ON_MARKER, PrivateModeRegistry } from "../src/private-mode.js";
+import { PrivateModeRegistry } from "../src/private-mode.js";
 import type {
   CordisAgent,
   CordisCommandDefinition,
@@ -19,6 +19,8 @@ import type {
   CordisSessionEvent,
   CordisSystemPromptService,
 } from "../src/types.js";
+const PRIVATE_OFF_MARKER = "[librarian:private=off]",
+  PRIVATE_ON_MARKER = "[librarian:private=on]";
 import { configEnv } from "./config-env.js";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,6 +41,7 @@ const cleanupDirs: string[] = [];
 const runningServers: RunningLibrarianServer[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (runningServers.length > 0) {
     const srv = runningServers.pop();
     if (srv) await srv.close();
@@ -57,6 +60,7 @@ async function startLocalLibrarian(): Promise<{
 }> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-cordis-v2-"));
   cleanupDirs.push(dataDir);
+  vi.stubEnv("XDG_STATE_HOME", dataDir);
   const server = await startLibrarianServer({
     dataDir,
     host: "127.0.0.1",
@@ -359,8 +363,8 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
     expect(toolRow?.tool_ok).toBe(0);
     expect(toolRow?.text).toContain("SQLITE_BUSY");
 
-    // Toggle private mode ON via /toggle-private -> Turn 2 prose stripped, anonymous usage captured.
-    const toggleCmd = commands.get("toggle-private");
+    // Toggle private mode ON via /librarian-private -> Turn 2 prose stripped, anonymous usage captured.
+    const toggleCmd = commands.get("librarian-private");
     expect(toggleCmd).toBeDefined();
     await toggleCmd!.handler({
       commandId: "cmd-priv-on",
@@ -400,7 +404,7 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
       data: { turn: 2, reason: { kind: "complete" } },
     });
 
-    // Inline marker off + Turn 3 resumes public capture without leaking Turn 2.
+    // Even a literal marker cannot change private mode.
     emitSessionEvent(session, { seq: 11, type: "turn/start", data: { turn: 3 } });
     emitSessionEvent(session, {
       seq: 12,
@@ -414,6 +418,13 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
     });
     emitSessionEvent(session, { seq: 13, type: "turn/end", data: { turn: 3 } });
 
+    await toggleCmd!.handler({
+      commandId: "off",
+      agent,
+      rawInput: "",
+      attachments: [],
+      signal: new AbortController().signal,
+    });
     emitSessionEvent(session, { seq: 14, type: "turn/start", data: { turn: 4 } });
     emitSessionEvent(session, {
       seq: 15,
@@ -504,6 +515,8 @@ describe("Cordis plugin live integration against real v2 server-node (Layer 3)",
 
     // 2. Private-only session -> wire payload contains ONLY anonymous usage, zero session_id or prose.
     const privSession: CordisSession = { id: "ultra-secret-session-id-99" };
+    vi.stubEnv("XDG_STATE_HOME", workDir);
+    priv.toggle(privSession.id);
     ctrl.onSessionEvent(privSession, { seq: 0, type: "turn/start" });
     ctrl.onSessionEvent(privSession, {
       seq: 1,

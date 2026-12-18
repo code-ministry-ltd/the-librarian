@@ -1,6 +1,6 @@
 {
   "name": "the-librarian",
-  "description": "Lossless transcript memory and token analytics for Claude Code, backed by your Librarian 2.0 MCP server: 4 read-only search/SQL tools, primer delivery, automatic client-redacted transcript and token capture, and /toggle-private + /continue commands.",
+  "description": "Lossless transcript memory and token analytics for Claude Code, backed by your Librarian 2.0 MCP server: 4 read-only search/SQL tools, primer delivery, automatic client-redacted transcript and token capture, and session privacy.",
   "author": {
     "name": "Jim Sangwine",
     "email": "jim@sangwine.net"

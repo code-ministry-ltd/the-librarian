@@ -19,10 +19,14 @@ The installer merges capture commands into `~/.codex/hooks.json`. Restart Codex,
 
 - User prompts, assistant output, failure-aware tool breadcrumbs, and `context_compacted` markers.
 - OpenAI `last_token_usage` deltas (`input_uncached = input_tokens - cached_input_tokens`, `cache_read`, `output`, `reasoning`) attributed to the active model from `turn_context` / `session_meta`.
-- Client-side secret redaction, `.librarianignore`, and client-side private-mode stripping (`[librarian:private=on|off]`).
+- Client-side secret redaction, `.librarianignore`, and client-side private-mode stripping (`!librarian private`).
 
 ## Backfill existing rollouts
 
 ```sh
 librarian import --harness codex
 ```
+
+## Session controls
+
+Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

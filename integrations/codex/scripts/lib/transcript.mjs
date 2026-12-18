@@ -273,7 +273,7 @@ export function decodeCodexRecord(entry, end, convId, state) {
         typeof payload.call_id === "string" &&
         typeof payload.name === "string"
       ) {
-        pending[payload.call_id] = { name: payload.name };
+        pending[payload.call_id] = { name: payload.name, ts };
         state.mirror = null;
         return;
       }
@@ -320,6 +320,7 @@ export function decodeCodexRecord(entry, end, convId, state) {
           turn: {
             role: "tool",
             text: crumb.text,
+            callTs: matched?.ts ?? "",
             tool_name: crumb.toolName,
             tool_ok: crumb.toolOk,
             ...(ts ? { ts } : {}),
@@ -338,8 +339,6 @@ export function decodeCodexRecord(entry, end, convId, state) {
     state.mirror = null;
   state.lastModel = currentModel;
   state.lastTotalUsage = prevTotals;
-  state.pendingCalls = events.some((ev) => ev.turn?.text.includes("[librarian:private="))
-    ? {}
-    : Object.fromEntries(Object.entries(pending).slice(-32));
+  state.pendingCalls = Object.fromEntries(Object.entries(pending).slice(-32));
   return events;
 }

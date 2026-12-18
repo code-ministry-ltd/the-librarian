@@ -1,9 +1,9 @@
 ---
 title: Pi
-description: Connect Pi coding agent to The Librarian 2.0 (@the-librarian/pi-extension with 4 read-only MCP tools, /continue + /toggle-private, and cost analytics).
+description: Connect Pi coding agent to The Librarian 2.0 (@the-librarian/pi-extension with 4 read-only MCP tools, session privacy, and cost analytics).
 ---
 
-Pi connects to The Librarian 2.0 via `@the-librarian/pi-extension`, which exposes the 4 read-only v2 search tools (`list_sessions`, `search_sessions`, `read_session`, `query_sessions`), injects the authenticated `/primer.md` (zero unsolicited journal injection), registers `/continue` and `/toggle-private`, and captures turns, tool breadcrumbs, compaction summaries, and `usage`/`cost.total` telemetry.
+Pi connects to The Librarian 2.0 via `@the-librarian/pi-extension`, which exposes the 4 read-only v2 search tools (`list_sessions`, `search_sessions`, `read_session`, `query_sessions`), injects the authenticated `/primer.md` (zero unsolicited journal injection), registers `!librarian private`, and captures turns, tool breadcrumbs, compaction summaries, and `usage`/`cost.total` telemetry.
 
 ## Automatic setup (recommended)
 
@@ -18,3 +18,7 @@ The installer registers `npm:@the-librarian/pi-extension@next` (the 2.0 beta) in
 ```sh
 librarian import --harness pi
 ```
+
+## Session controls
+
+Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

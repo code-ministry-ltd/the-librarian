@@ -6,6 +6,7 @@
 // Auto-detects and wires all 8 supported agent harnesses cleanly.
 
 import path from "node:path";
+import { installLauncher } from "./private.js";
 import { fileURLToPath } from "node:url";
 import { assertNotV1DataDir, openConfigStore } from "@the-librarian/server-node/config";
 import {
@@ -479,12 +480,14 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     // Keep the machine's privacy opt-outs (from client.json, or once from the shell).
     ...carried.optOuts,
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
+    liveCaptureSince: previous ? (previous.liveCaptureSince ?? Date.now()) : 0,
     updatedAt: new Date().toISOString(),
   };
 
   if (!dry) {
     const cfgFile = writeClientConfig(config, env);
     removeLegacyEnvSnippet(env);
+    installLauncher(env, out);
     out("");
     out(`Saved settings (0600): ${cfgFile}`);
     for (const line of carried.fromShell) out(`Kept your shell's opt-out in that file: ${line}`);

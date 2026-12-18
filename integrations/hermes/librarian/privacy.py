@@ -8,9 +8,11 @@ Pure Python stdlib only — zero external dependencies. Mirrors the exact rules 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import socket
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -46,10 +48,7 @@ def private_mode_banner(
     """Session-context banner shown only when private mode is disabled (org policy or local)."""
     if allow_private_mode:
         return ""
-    refusal = (
-        "If the user runs /toggle-private or asks to go private or off the record, do not emit "
-        f'the private-mode marker. Reply exactly: "{private_mode_refusal(source)}"'
-    )
+    refusal = private_mode_refusal(source)
     if source == "local":
         return (
             "Librarian: private mode is disabled on this machine "
@@ -493,3 +492,50 @@ def anonymous_usage_id(raw_id: str) -> str:
     machine during private mode while preserving deterministic dedup on retries."""
     digest = hashlib.sha256(str(raw_id).encode("utf-8")).hexdigest()[:32]
     return f"priv:{digest}"
+
+
+def _ledger(session_id: str, env: Mapping[str, str] | None = None) -> Path:
+    if not session_id.strip():
+        raise ValueError("Missing session")
+    env = os.environ if env is None else env
+    root = env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "state"
+    key = hashlib.sha256(session_id.encode()).hexdigest()
+    return Path(root) / "the-librarian" / "hermes" / "privacy" / (key + ".json")
+
+
+def privacy_history(session_id: str, env: Mapping[str, str] | None = None) -> list[int]:
+    try:
+        times = json.loads(_ledger(session_id, env).read_text())
+    except FileNotFoundError:
+        return []
+    if (
+        not isinstance(times, list)
+        or not times
+        or any(type(n) is not int or n <= 0 for n in times)
+        or times != sorted(times)
+    ):
+        raise ValueError("Invalid privacy history")
+    return times
+
+
+def toggle_privacy(session_id: str, env: Mapping[str, str] | None = None) -> bool:
+    """Same atomic, per-session UTC millisecond boundaries as the JS importer."""
+    file = _ledger(session_id, env)
+    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock = Path(str(file) + ".lock")
+    fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as writer:
+            times = privacy_history(session_id, env)
+            now = time.time_ns() // 1_000_000
+            if times and now < times[-1]:
+                raise ValueError("Check system clock")
+            times.append(now)
+            json.dump(times, writer)
+            writer.flush()
+            os.fsync(writer.fileno())
+        lock.replace(file)
+    except Exception:
+        lock.unlink(missing_ok=True)
+        raise
+    return bool(len(times) % 2)

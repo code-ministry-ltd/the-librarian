@@ -6,9 +6,7 @@ Cordis plugin bundle for **Aeven** (`avn`) and **DeepSeek Harness** (`dsh`) conn
 
 - **Native Streamable HTTP MCP wiring** (`cordis.avn.patch.yml` / `cordis.dsh.patch.yml`, which read the server and token from The Librarian's settings file) exposing the 4 read-only v2 search tools (`list_sessions`, `search_sessions`, `read_session`, `query_sessions`) with `X-Librarian-Harness` attribution.
 - **v2 Primer & awareness injection** (`ctx.systemPrompt`, `interpolate: false`) via authenticated `GET /primer.md` with fail-soft fallback. Zero unsolicited session-start journal injection.
-- **Slash commands** (`ctx.commands`):
-  - `/continue [session_id or hint]` — list recent sessions via `list_sessions` and resume via `read_session(mode: "resume")`.
-  - `/toggle-private` — toggle client-side private mode (`[librarian:private=on|off]`).
+- **Session privacy**: `/librarian-private` toggles capture for this session. Ask the agent to continue a previous Librarian session.
 - **Fail-soft in-process capture** (`session/event` & `session/disposed`):
   - Captures prose turns, failure-aware ~2 KB tool breadcrumbs, compaction markers, and token usage (`input_uncached`, `cache_read`, `cache_write`, `output`, `reasoning`, `cost_usd`).
   - Redacts secrets client-side before upload and honours `.librarianignore`.

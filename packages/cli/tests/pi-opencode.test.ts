@@ -1,3 +1,4 @@
+import { boundaries } from "./privacy-fixture.js";
 import { it, expect } from "vitest";
 import { utimesSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ it("imports OpenCode 2.5 rows in sequence order without files, reasoning or synt
 }) => {
   const home = mkdtempSync(path.join(tmpdir(), "oc-v2-"));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  boundaries({ HOME: home }, "opencode", "oc", 4000);
   const dir = path.join(home, "opencode");
   mkdirSync(dir);
   const db = new DatabaseSync(path.join(dir, "opencode.db"));

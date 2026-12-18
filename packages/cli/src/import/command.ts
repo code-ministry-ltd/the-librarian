@@ -21,6 +21,7 @@ const HTTP_TIMEOUT_MS = 30_000;
 
 export interface ImportOptions {
   readonly harnesses?: readonly HarnessId[] | undefined;
+  readonly includeLegacy?: boolean;
   readonly since?: string | undefined;
   readonly dryRun?: boolean | undefined;
   readonly direct?: boolean | undefined;
@@ -228,7 +229,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     sinceIso = new Date(parsed).toISOString();
   }
 
-  // Private-mode markers in historical transcripts are honoured only when the shelf allows
+  // Local privacy records are honoured only when the shelf allows
   // private mode: an org shelf whose admin disabled it captures everything, and so does a
   // machine whose client.json sets `allowPrivateMode: false`.
   let shelfAllows = true;
@@ -252,9 +253,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   }
   const allowPrivateMode = shelfAllows && readClientConfig(env)?.allowPrivateMode !== false;
   if (!allowPrivateMode) {
-    out(
-      "Private mode is disabled for this shelf: private-mode markers are ignored and everything is imported.",
-    );
+    out("Private mode is disabled for this shelf: all conversations are imported.");
   }
 
   const results = await readAllHarnesses(harnesses, {
@@ -271,6 +270,8 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   let usageImported = 0;
   let privateUsageImported = 0;
   let skippedIgnored = 0;
+  let legacy = 0;
+  const cutoff = readClientConfig(env)?.liveCaptureSince ?? 0;
 
   let directSqlite: {
     db: Parameters<typeof ingestTranscriptDelta>[0];
@@ -292,6 +293,16 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
       sessionsScanned += r.conversations.length;
 
       for (const conv of r.conversations) {
+        if (
+          cutoff &&
+          !opts.includeLegacy &&
+          (conv.missingEventTime ||
+            conv.publicTurns.some((t) => !(Date.parse(t.ts ?? "") >= cutoff)) ||
+            conv.publicUsage.some((u) => !(Date.parse(u.ts ?? "") >= cutoff)))
+        ) {
+          legacy++;
+          continue;
+        }
         const deltas = buildConversationDeltas(conv);
         if (opts.dryRun) {
           turnsImported += conv.publicTurns.length;
@@ -351,6 +362,12 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   }
 
   const modeLabel = opts.dryRun ? "[dry-run] " : opts.direct ? "[direct] " : "";
+  if (legacy)
+    out(
+      "Skipped " +
+        legacy +
+        " session(s) that may predate privacy records. Use --include-legacy only if you have excluded any earlier private sessions.",
+    );
   out(
     `${modeLabel}Import complete: ${sessionsScanned} session(s) scanned, ` +
       `${opts.dryRun ? 0 : sessionsImported} imported, ` +

@@ -2,6 +2,7 @@
 // re-wires every configured harness in one command.
 
 import path from "node:path";
+import { installLauncher } from "./private.js";
 import { fileURLToPath } from "node:url";
 import { assertNotV1DataDir, openConfigStore } from "@the-librarian/server-node/config";
 import {
@@ -85,6 +86,7 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
   }
 
   let harnessFailed = false;
+  if (!opts.dryRun) installLauncher(env, out);
   for (const h of cfg.wiredHarnesses) {
     const res = wireHarness(
       h,
@@ -97,7 +99,13 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
 
   if (!dry) {
     const carried = carryOptOuts(cfg, env);
-    const next = { ...cfg, token, ...carried.optOuts, updatedAt: new Date().toISOString() };
+    const next = {
+      ...cfg,
+      liveCaptureSince: cfg.liveCaptureSince ?? Date.now(),
+      token,
+      ...carried.optOuts,
+      updatedAt: new Date().toISOString(),
+    };
     writeClientConfig(next, env);
     for (const line of carried.fromShell) out(`Kept your shell's opt-out in client.json: ${line}`);
     removeLegacyEnvSnippet(env);

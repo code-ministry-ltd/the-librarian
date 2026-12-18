@@ -771,6 +771,18 @@ class LibrarianProvider(_Base):
             return False
         return self._config is None or self._config.allow_private_mode
 
+    def toggle_session_privacy(self, session_id: str) -> str:
+        if not self._config:
+            self.initialize(session_id, hermes_home=self._resolve_hermes_home())
+        if not self._config:
+            return "The Librarian is not configured."
+        if not self._allow_private_mode():
+            return _privacy.private_mode_refusal(
+                "org" if self._server_allow_private_mode is False else "local"
+            )
+        active = _privacy.toggle_privacy(session_id, self._env)
+        return "The Librarian — Privacy is now " + ("ON." if active else "OFF.")
+
     def sync_turn(
         self,
         user_content: str,
@@ -847,23 +859,14 @@ class LibrarianProvider(_Base):
                 tool_calls=tool_calls if isinstance(tool_calls, list) else None,
             )
         )
-        # An incomplete message list must never hide an ON in the callback itself.
-        if (
-            messages
-            and any(
-                _privacy.PRIVATE_ON in value
-                for value in (user_content, assistant_content)
-                if isinstance(value, str)
-            )
-            and not any(_privacy.PRIVATE_ON in t["text"] for t in turns)
-        ):
-            turns.append({"role": "user", "text": _privacy.PRIVATE_ON})
+        history = _privacy.privacy_history(conv_id, self._env)
+        active = bool(len(history) % 2) if history else prior_private
         usage_events = _capture.extract_usage_events(
             usage_raw, conv_id=conv_id, seq=next_seq, ts=ts
         )
         filtered = _capture.filter_private_exchange(
             turns,
-            start_private=prior_private,
+            start_private=active,
             allow_private_mode=allow_private,
             start_turn_seq=prior_turn_seq,
             usage=usage_events,
@@ -910,7 +913,7 @@ class LibrarianProvider(_Base):
 
         def _persist_private_fail_closed() -> None:
             # Fail closed on privacy: sync_turn receives only the current exchange,
-            # so `[librarian:private=on]` will NOT be re-sent on the next turn.
+            # so preserve private state across delivery failures.
             if allow_private and end_private and not prior_private:
                 _capture_state.write_capture_state(
                     home,

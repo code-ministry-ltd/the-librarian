@@ -123,6 +123,45 @@ async function main() {
   if (!installOut.includes(`MCP server URL:  http://127.0.0.1:${PORT}/mcp`)) {
     throw new Error(`librarian install did not print the MCP server URL:\n${installOut}`);
   }
+  if (process.platform !== "win32") {
+    const launcher = path.join(home, ".local", "bin", "librarian");
+    if (run(launcher, ["--version"], { env }).trim() !== expected)
+      throw new Error("Installed launcher has the wrong version");
+    // Run the client upgrade without installing a host service.
+    const clientHome = path.join(work, "upgrade");
+    const commands = path.join(clientHome, ".claude", "commands");
+    const localBin = path.join(clientHome, ".local", "bin");
+    const config = ".config/the-librarian/client.json";
+    for (const dir of [commands, localBin, path.dirname(path.join(clientHome, config))])
+      fs.mkdirSync(dir, { recursive: true });
+    const client = JSON.parse(fs.readFileSync(path.join(home, config), "utf8"));
+    fs.writeFileSync(
+      path.join(clientHome, config),
+      JSON.stringify({ ...client, mode: "remote", wiredHarnesses: ["claude"] }),
+      { mode: 0o600 },
+    );
+    const unrelated = path.join(localBin, "librarian");
+    fs.writeFileSync(unrelated, "#!/bin/sh\necho original\n", { mode: 0o700 });
+    const legacyContinue = [
+      "---",
+      'description: "Pick up a recent session from this or another harness via read_session(mode=resume)"',
+      "---",
+      "",
+      'Call `list_sessions` with `limit: 10` and `sort: "newest"` (or filter by the user\'s hint), present a numbered list with title/summary, harness, project, machine, date, and turn count — never auto-select unless unambiguous — then call `read_session` with `{ "reads": [{ "session_id": "<chosen>", "mode": "resume" }] }` and summarize where the work left off.',
+      "",
+    ].join("\n");
+    const old = path.join(commands, "continue.md");
+    const custom = path.join(commands, "toggle-private.md");
+    fs.writeFileSync(old, legacyContinue);
+    fs.writeFileSync(custom, "custom");
+    run(bin, ["update"], { cwd: app, env: { ...env, HOME: clientHome } });
+    if (
+      fs.existsSync(old) ||
+      fs.readFileSync(custom, "utf8") !== "custom" ||
+      run(unrelated, [], { env }).trim() !== "original"
+    )
+      throw new Error("Upgrade failed to distinguish managed commands from user files");
+  }
   const { token } = JSON.parse(
     fs.readFileSync(path.join(home, ".config", "the-librarian", "client.json"), "utf8"),
   );

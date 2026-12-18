@@ -163,8 +163,8 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
     };
     expect(claudeJson.mcpServers.librarian.url).toBe("http://100.64.1.5:8787/mcp");
     expect(claudeJson.mcpServers.librarian.headers["X-Librarian-Harness"]).toBe("claude");
-    expect(fs.existsSync(path.join(home, ".claude", "commands", "continue.md"))).toBe(true);
-    expect(fs.existsSync(path.join(home, ".claude", "commands", "toggle-private.md"))).toBe(true);
+    expect(fs.existsSync(path.join(home, ".claude", "commands", "continue.md"))).toBe(false);
+    expect(fs.existsSync(path.join(home, ".claude", "commands", "toggle-private.md"))).toBe(false);
     expect(fs.existsSync(path.join(home, ".claude", "commands", "handoff.md"))).toBe(false);
     expect(fs.existsSync(path.join(home, ".claude", "commands", "takeover.md"))).toBe(false);
 
@@ -177,7 +177,7 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
       fs.existsSync(
         path.join(home, ".gemini", "antigravity-cli", "global_workflows", "continue.md"),
       ),
-    ).toBe(true);
+    ).toBe(false);
     // Hermes reads client.json itself: nothing (no token) is written into Hermes's files.
     expect(fs.existsSync(path.join(home, ".hermes", ".env"))).toBe(false);
     // ...but the installer says when Hermes's own settings name another server (those win).

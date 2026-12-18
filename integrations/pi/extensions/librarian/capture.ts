@@ -4,6 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   buildV2Deltas,
   createPrivateTracker,
+  privacyHistory,
   defaultStateDir,
   deriveProject,
   deriveServerUrl,
@@ -87,6 +88,8 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
     const serverPolicy = readServerPolicy(dataDir);
     const allowPrivateMode = resolveAllowPrivateMode(settings, serverPolicy.allowPrivateMode);
     const tracker = createPrivateTracker({
+      liveCaptureSince: settings.liveCaptureSince,
+      history: privacyHistory(env, "pi", convId),
       startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
       allowPrivateMode,
@@ -126,7 +129,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
 
     const persistPrivateFailClosed = (): void => {
       // Fail closed on privacy: Pi's agent_end only passes the current turn's
-      // messages, so a `[librarian:private=on]` marker will NOT reappear on the
+      // messages. Preserve privacy across delivery failures on the
       // next turn. Even if the usage POST fails transiently, persist `private: true`
       // so subsequent private turns can never upload in plaintext.
       if (allowPrivateMode && endPrivate && !prior.private) {

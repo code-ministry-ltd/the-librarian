@@ -79,7 +79,7 @@ export interface IngestOptions {
   assembled?: boolean;
   /** Authoritative member ID from `AuthContext` (overrides payload `member_id` when set). */
   memberId?: string | null | undefined;
-  /** Org policy toggle; when `false`, inline private-mode markers do not suppress capture. */
+  /** Org policy toggle; when `false`, explicitly flagged turns still count toward capture. */
   allowPrivateMode?: boolean | undefined;
   /** Deterministic UTC ISO timestamp override for testing. */
   nowIso?: string | undefined;
@@ -203,7 +203,6 @@ function normalizeToolOk(value: unknown, role: TurnRole): number | null {
 function prepareTurns(
   rawTurns: readonly unknown[],
   deltaIsPrivate: boolean,
-  allowPrivateMode: boolean,
   nowIso: string,
 ): { preparedTurns: PreparedTurn[]; droppedPrivateTurns: number; redactedSecrets: number } {
   if (deltaIsPrivate) {
@@ -211,9 +210,8 @@ function prepareTurns(
   }
 
   const preparedTurns: PreparedTurn[] = [];
-  let droppedPrivateTurns = 0;
+
   let redactedSecrets = 0;
-  let inPrivateSpan = false;
 
   for (const rawItem of rawTurns) {
     if (!isPlainObject(rawItem)) {
@@ -226,24 +224,6 @@ function prepareTurns(
     const text = rawItem.text;
     if (typeof text !== "string") {
       throw new IngestValidationError("INVALID_TURN_TEXT", "Turn text must be a string.");
-    }
-
-    if (allowPrivateMode) {
-      const hasOn = text.includes(PRIVATE_ON_MARKER);
-      const hasOff = text.includes(PRIVATE_OFF_MARKER);
-      if (hasOn) {
-        droppedPrivateTurns += 1;
-        inPrivateSpan =
-          !hasOff || text.lastIndexOf(PRIVATE_ON_MARKER) > text.lastIndexOf(PRIVATE_OFF_MARKER);
-        continue;
-      }
-      // Drop turns inside a private span as well as standalone `[librarian:private=off]`
-      // boundary turns crossing from a previous delta.
-      if (inPrivateSpan || hasOff) {
-        droppedPrivateTurns += 1;
-        if (hasOff) inPrivateSpan = false;
-        continue;
-      }
     }
 
     let explicitSeq: number | null = null;
@@ -275,14 +255,14 @@ function prepareTurns(
     });
   }
 
-  return { preparedTurns, droppedPrivateTurns, redactedSecrets };
+  return { preparedTurns, droppedPrivateTurns: 0, redactedSecrets };
 }
 
 function prepareUsage(
   rawUsage: readonly unknown[],
   deltaIsPrivate: boolean,
   allowPrivateMode: boolean,
-  allTurnsDroppedPrivate: boolean,
+
   nowIso: string,
 ): PreparedUsage[] {
   const prepared: PreparedUsage[] = [];
@@ -306,10 +286,7 @@ function prepareUsage(
       nowIso,
     );
     const eventPrivate: 0 | 1 =
-      deltaIsPrivate ||
-      (allowPrivateMode && (rawItem.is_private === true || allTurnsDroppedPrivate))
-        ? 1
-        : 0;
+      deltaIsPrivate || (allowPrivateMode && rawItem.is_private === true) ? 1 : 0;
 
     prepared.push({
       id,
@@ -642,24 +619,20 @@ export function ingestTranscriptDelta(
   const { preparedTurns, droppedPrivateTurns, redactedSecrets } = prepareTurns(
     rawTurns,
     deltaIsPrivate,
-    allowPrivateMode,
     nowIso,
   );
-  const allTurnsDroppedPrivate =
-    !deltaIsPrivate && rawTurns.length > 0 && preparedTurns.length === 0 && droppedPrivateTurns > 0;
-
   const preparedUsage = prepareUsage(
     rawUsage,
     deltaIsPrivate,
     allowPrivateMode,
-    allTurnsDroppedPrivate,
+
     nowIso,
   );
 
   const hasNonPrivateUsage = preparedUsage.some((u) => u.isPrivate === 0);
   const hasPublicPayload = preparedTurns.length > 0 || hasNonPrivateUsage;
 
-  if (!deltaIsPrivate && !allTurnsDroppedPrivate && hasPublicPayload && !sessionId) {
+  if (!deltaIsPrivate && hasPublicPayload && !sessionId) {
     throw new IngestValidationError(
       "MISSING_CONV_ID",
       "conv_id is required for non-private transcript turns or non-private usage events.",
@@ -667,10 +640,7 @@ export function ingestTranscriptDelta(
   }
 
   const shouldTouchSession =
-    !deltaIsPrivate &&
-    !allTurnsDroppedPrivate &&
-    sessionId !== null &&
-    (hasPublicPayload || delta.ended === true);
+    !deltaIsPrivate && sessionId !== null && (hasPublicPayload || delta.ended === true);
 
   let sessionTouched = false;
   let turnsInserted = 0;

@@ -141,7 +141,8 @@ export function decodeOpenCodeMessage(info, parts, convId, fallbackId) {
             text: crumb.text,
             tool_name: crumb.toolName,
             tool_ok: crumb.toolOk,
-            ...(ts ? { ts } : {}),
+            callTs: toIso(state.time?.start) ?? ts ?? "",
+            ts: toIso(state.time?.end) ?? ts,
           },
         });
       }

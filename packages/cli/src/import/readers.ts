@@ -9,13 +9,18 @@ import { extractClaudeEvents } from "./claude.mjs";
 // - Client-side secret redaction via the live capture tracker.
 // - Client-side `.librarianignore` filtering.
 // - Client-side private-mode stripping: prose, tool breadcrumbs, project, and real
-//   session_id are dropped inside `[librarian:private=on]` spans; anonymous SHA-256
+//   session_id are dropped during recorded private intervals; anonymous SHA-256
 //   `priv:<32hex>` usage events are preserved for token analytics.
 // - Non-UUID session IDs are namespaced `<harness>:<machine>:<rawId>` so multi-machine
 //   historical imports never collide, while UUID IDs stay canonical for idempotent merge.
 // - Fail-soft: corrupt files or missing databases are recorded in `problems[]` and skipped.
 
-import { readRecords, formatToolBreadcrumb, createPrivateTracker } from "./capture-helpers.mjs";
+import {
+  readRecords,
+  formatToolBreadcrumb,
+  privacyHistory,
+  createPrivateTracker,
+} from "./capture-helpers.mjs";
 import type { CaptureEvent } from "./capture-helpers.mjs";
 import { decodePiMessages } from "./pi.mjs";
 import { decodeOpenCodeMessage } from "./opencode.mjs";
@@ -42,6 +47,7 @@ interface RawImportEvent {
     readonly role: "user" | "assistant" | "tool" | "compaction";
     readonly text: string;
     readonly ts: string;
+    readonly callTs?: string | undefined;
     readonly tool_name?: string | undefined;
     readonly tool_ok?: 0 | 1 | undefined;
     readonly truncated?: boolean | undefined;
@@ -51,6 +57,7 @@ interface RawImportEvent {
 
 export interface ImportedConversation {
   readonly authoritative?: boolean;
+  readonly missingEventTime?: boolean;
   readonly harness: HarnessId;
   readonly convId: string;
   readonly machine: string;
@@ -122,6 +129,7 @@ function listFiles(dir: string, match: (name: string) => boolean): string[] {
 }
 
 function finishConversation(opts: {
+  env: NodeJS.ProcessEnv;
   readonly harness: HarnessId;
   readonly rawConvId: string;
   readonly machine: string;
@@ -134,7 +142,11 @@ function finishConversation(opts: {
   const convId = namespaceConvId(opts.harness, opts.machine, opts.rawConvId);
   const project = opts.projectOverride ?? deriveProject(opts.cwd) ?? undefined;
 
-  const tracker = createPrivateTracker({ allowPrivateMode: opts.allowPrivateMode });
+  const history = privacyHistory(opts.env, opts.harness, opts.rawConvId);
+  const tracker = createPrivateTracker({
+    history,
+    allowPrivateMode: opts.allowPrivateMode,
+  });
   let maxTs = "";
   for (const ev of opts.events) {
     if (ev.kind === "turn" && ev.turn) {
@@ -142,7 +154,12 @@ function finishConversation(opts: {
       tracker.observeTurn(ev.turn);
     } else if (ev.kind === "usage" && ev.usage) {
       if (ev.usage.ts && ev.usage.ts > maxTs) maxTs = ev.usage.ts;
-      tracker.observeUsage({ ...ev.usage, provider: ev.usage.provider ?? undefined });
+      // Hermes reports only a session total. Attribute the entire total anonymously
+      // when some or all of the session was private.
+      tracker.observeUsage(
+        { ...ev.usage, provider: ev.usage.provider ?? undefined },
+        opts.harness === "hermes" && history.length > 0,
+      );
     }
   }
   const { publicTurns, publicUsage, privateUsage } = tracker.result();
@@ -205,9 +222,7 @@ function readHookSnapshot(
       ? extractClaudeEvents(records, { sessionId: id })
       : extractAntigravityEvents(records, { conversationId: id });
   const events: RawImportEvent[] = decoded.events.map((ev) =>
-    ev.kind === "usage"
-      ? ev
-      : { kind: "turn", turn: { ...ev.turn, ts: ev.turn.ts ?? before.mtime.toISOString() } },
+    ev.kind === "usage" ? ev : { kind: "turn", turn: { ...ev.turn, ts: ev.turn.ts ?? "" } },
   );
   return {
     events,
@@ -249,6 +264,7 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
         }
         const { events, cwd } = source;
         const conv = finishConversation({
+          env,
           harness: "claude",
           rawConvId,
           machine,
@@ -329,7 +345,7 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
             complete = false;
             events.push({
               kind: "turn",
-              turn: { ...ev.turn, ts: toIso(ev.turn.ts) ?? before.mtime.toISOString() },
+              turn: { ...ev.turn, ts: toIso(ev.turn.ts) ?? "" },
             });
           } else events.push(ev);
         }
@@ -344,6 +360,7 @@ function readCodexHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
       )
         throw new Error("Incomplete Codex snapshot");
       const conv = finishConversation({
+        env,
         harness: "codex",
         rawConvId: convId,
         machine,
@@ -427,6 +444,7 @@ function readPiHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
       const decoded = decodePiMessages(messages, { convId, deltaSeq: 1 });
       const events = decoded.events.map(importCaptureEvent);
       const conv = finishConversation({
+        env,
         harness: "pi",
         rawConvId: convId,
         machine,
@@ -457,6 +475,7 @@ function importCaptureEvent(event: CaptureEvent): RawImportEvent {
       role,
       text,
       ts: ts ?? "",
+      callTs: event.turn.callTs,
       tool_name,
       tool_ok: tool_ok == null ? undefined : tool_ok ? 1 : 0,
     },
@@ -584,7 +603,10 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
               kind: "turn",
               turn: {
                 role: "tool",
-                ts: toIso(created) ?? "",
+                ts:
+                  typeof created === "number"
+                    ? new Date(created).toISOString()
+                    : (toIso(created) ?? ""),
                 text: crumb.text,
                 tool_name: crumb.toolName,
                 tool_ok: crumb.toolOk,
@@ -619,7 +641,14 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
             if (data.text)
               events.push({
                 kind: "turn",
-                turn: { role: "user", text: data.text, ts: toIso(created) ?? "" },
+                turn: {
+                  role: "user",
+                  text: data.text,
+                  ts:
+                    typeof created === "number"
+                      ? new Date(created).toISOString()
+                      : (toIso(created) ?? ""),
+                },
               });
           } else {
             if (
@@ -634,6 +663,7 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
         }
         if (partsByMsg.size) throw new Error("Orphan parts");
         const conv = finishConversation({
+          env,
           harness: "opencode",
           rawConvId: id,
           machine,
@@ -768,9 +798,7 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
       try {
         const events: RawImportEvent[] = [];
         const pending = new Map<string, { name: string; ts: string }>();
-        let hasPrivate = false;
-        let exchangeStart = 0;
-        let marker: string | undefined;
+
         const flush = () => {
           for (const call of pending.values()) {
             const safe = formatToolBreadcrumb({ toolName: call.name, ok: true }).toolName;
@@ -780,28 +808,13 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
             });
           }
           pending.clear();
-          // Hermes suppresses the whole exchange containing a toggle.
-          if (marker) {
-            events.splice(exchangeStart, events.length - exchangeStart, {
-              kind: "turn",
-              turn: { role: "user", text: marker, ts: events.at(-1)?.turn?.ts ?? "" },
-            });
-            marker = undefined;
-          }
-          exchangeStart = events.length;
         };
         for (const m of messages.all(id)) {
           const ts = toIso(m.timestamp);
           if (!ts) throw new Error("Invalid timestamp");
           if (m.role === "user") flush();
           const content = typeof m.content === "string" ? m.content.trim() : "";
-          if (m.active === 0 && !m.compacted) {
-            if (allowPrivate && m.role !== "tool" && content.includes("[librarian:private=on]")) {
-              hasPrivate = true;
-              marker = "[librarian:private=on]";
-            }
-            continue;
-          }
+          if (m.active === 0 && !m.compacted) continue;
           if (m._compressed_summary) {
             events.push({
               kind: "turn",
@@ -811,6 +824,7 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
           }
           if (m.role === "tool") {
             const key = String(m.tool_call_id ?? "");
+            const callTs = pending.get(key)?.ts ?? "";
             const name =
               pending.get(key)?.name ?? (typeof m.tool_name === "string" ? m.tool_name : "tool");
             pending.delete(key);
@@ -839,6 +853,7 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
                 role: "tool",
                 ts,
                 tool_name: bc.toolName,
+                callTs,
                 ...(known
                   ? { tool_ok: bc.toolOk, text: bc.text }
                   : { text: bc.toolName + "() -> unknown" }),
@@ -871,19 +886,6 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
                 .trim();
             }
           }
-          if (allowPrivate) {
-            if (text.includes("[librarian:private=on]")) marker = "[librarian:private=on]";
-            else if (text.toLowerCase().includes("[librarian:private=off]")) {
-              // Ask the same tracker that will consume the filtered exchange.
-              // Hermes also used a shorter response in older callbacks.
-              const probe = createPrivateTracker({ startPrivate: true });
-              probe.observeTurn({ role: m.role, text });
-              if (!probe.isPrivate() || text === "Back on record [librarian:private=off]") {
-                marker = "[librarian:private=off]";
-              }
-            }
-            if (marker) hasPrivate = true;
-          }
           if (text) events.push({ kind: "turn", turn: { role: m.role, text, ts } });
           if (m.role === "assistant" && typeof m.tool_calls === "string" && m.tool_calls) {
             const calls: unknown = JSON.parse(m.tool_calls);
@@ -900,7 +902,6 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
         // A session total cannot be distributed over a mix of private and public calls.
         if (
           ended &&
-          !hasPrivate &&
           typeof s.model === "string" &&
           s.model &&
           events.length &&
@@ -922,6 +923,7 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
           });
         }
         const conv = finishConversation({
+          env,
           harness: "hermes",
           rawConvId: id,
           machine,
@@ -998,6 +1000,7 @@ function readAntigravityHistory(opts: ReadHarnessOptions = {}): HarnessReadResul
         const { events, cwd } = source;
         if (!source.explicit) continue;
         const conv = finishConversation({
+          env,
           harness: "antigravity",
           rawConvId: dirent.name,
           cwd,
@@ -1085,7 +1088,10 @@ async function readCordisFamily(
       let cwd: string | undefined;
       const decoder = createCordisDecoder(convId);
       const events: RawImportEvent[] = [];
-      const fallback = before.mtime.toISOString();
+      let missingEventTime = false;
+      const fallback = privacyHistory(env, harness, convId).length
+        ? ""
+        : before.mtime.toISOString();
       let ignored = isProjectIgnored(undefined, env);
       if (ignored) {
         skippedIgnored++;
@@ -1105,9 +1111,12 @@ async function readCordisFamily(
             break;
           }
         }
+        // File modification time dates the copy, never the original conversation.
+        const timestamp = toIso(row.time ?? row.timestamp);
+        if (!timestamp) missingEventTime = true;
         decoder.push(
           { type, data, ...(typeof row.seq === "number" ? { seq: row.seq } : {}) },
-          toIso(row.time ?? row.timestamp) ?? fallback,
+          timestamp ?? fallback,
         );
       }
       if (ignored) {
@@ -1130,12 +1139,14 @@ async function readCordisFamily(
               role: ev.turn.role,
               text: ev.turn.text,
               tool_name: ev.turn.tool_name,
+              callTs: ev.turn.callTs,
               tool_ok: ev.turn.tool_ok === 1 ? 1 : ev.turn.tool_ok === 0 ? 0 : undefined,
               ts: ev.turn.ts ?? fallback,
             },
           });
       }
       const conv = finishConversation({
+        env,
         harness,
         rawConvId: convId,
         machine,
@@ -1147,6 +1158,7 @@ async function readCordisFamily(
       if (conv)
         conversations.push({
           ...conv,
+          missingEventTime,
           authoritative: Date.now() - before.mtimeMs > 300000 && /\.(?:gz|zstd)$/.test(file),
         });
     } catch {

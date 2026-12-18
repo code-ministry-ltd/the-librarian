@@ -1,10 +1,12 @@
+import { boundaries } from "./privacy-fixture.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { afterEach, describe, expect, it } from "vitest";
-import { runImport, writeClientConfig } from "../src/index.js";
+import { privacyHistory } from "../src/import/capture-helpers.mjs";
+import { runCli, runImport, writeClientConfig } from "../src/index.js";
 
 describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (Layer 3)", () => {
   const tempDirs: string[] = [];
@@ -21,6 +23,101 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
 
+  it("only toggles the identified shell session and rejects ambiguous or argument-based requests", async () => {
+    const home = makeTempDir("lib-shell-");
+    const srv = await startLibrarianServer({
+      dataDir: makeTempDir("lib-server-"),
+      host: "127.0.0.1",
+      port: 0,
+      maintenanceIntervalMs: 0,
+    });
+    servers.push(srv);
+    const env = { HOME: home };
+    writeClientConfig(
+      {
+        version: 2,
+        mode: "remote",
+        mcpUrl: srv.url + "/mcp",
+        token: srv.configStore.getConfig().adminToken,
+        machine: "test",
+        wiredHarnesses: [],
+        updatedAt: new Date().toISOString(),
+      },
+      env,
+    );
+    const lines: string[] = [];
+    const run = (bindings: NodeJS.ProcessEnv, args = ["private"]) =>
+      runCli(args, {
+        env: { ...env, ...bindings },
+        writeOut: (s) => lines.push(s),
+        writeErr: (s) => lines.push(s),
+      });
+    expect(await run({})).toBe(1);
+    expect(
+      await run({ OPENCODE_SESSION_ID: "first", LIBRARIAN_OPENCODE_SESSION_ID: "other" }),
+    ).toBe(1);
+    expect(await run({ OPENCODE_SESSION_ID: "native" })).toBe(0);
+    expect(privacyHistory(env, "opencode", "native")).toHaveLength(1);
+    expect(await run({ CODEX_THREAD_ID: "one", CLAUDE_CODE_SESSION_ID: "two" })).toBe(1);
+    expect(await run({ CODEX_THREAD_ID: "one" }, ["private", "on"])).toBe(1);
+    for (const [h, key] of [
+      ["codex", "CODEX_THREAD_ID"],
+      ["claude", "CLAUDE_CODE_SESSION_ID"],
+      ["antigravity", "ANTIGRAVITY_CONVERSATION_ID"],
+      ["opencode", "LIBRARIAN_OPENCODE_SESSION_ID"],
+    ] as const) {
+      expect(await run({ [key]: "one" })).toBe(0);
+      expect(lines.at(-1)).toContain("now ON");
+      expect(privacyHistory(env, h, "one")).toHaveLength(1);
+      expect(privacyHistory(env, h, "two")).toEqual([]);
+      expect(await run({ [key]: "one" })).toBe(0);
+      expect(lines.at(-1)).toContain("now OFF");
+      expect(privacyHistory(env, h, "one")).toHaveLength(2);
+    }
+  });
+  it("requires explicit consent for sessions predating privacy records", async () => {
+    const env = { HOME: makeTempDir("legacy-") };
+    const srv = await startLibrarianServer({
+      dataDir: makeTempDir("legacy-server-"),
+      host: "127.0.0.1",
+      port: 0,
+      maintenanceIntervalMs: 0,
+    });
+    servers.push(srv);
+    writeClientConfig(
+      {
+        version: 2,
+        mode: "remote",
+        mcpUrl: srv.url + "/mcp",
+        token: srv.configStore.getConfig().adminToken,
+        machine: "test",
+        wiredHarnesses: ["claude"],
+        updatedAt: new Date().toISOString(),
+        liveCaptureSince: 5000,
+      },
+      env,
+    );
+    const dir = path.join(env.HOME, ".claude", "projects", "repo");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "legacy.jsonl"),
+      ["[librarian:private=on]", "hidden"]
+        .map((content, i) =>
+          JSON.stringify({
+            sessionId: "legacy",
+            type: "user",
+            timestamp: new Date(1000 + i).toISOString(),
+            message: { role: "user", content },
+          }),
+        )
+        .join("\n") + "\n",
+    );
+    const args = ["import", "--harness", "claude"];
+    expect(await runCli(args, { env })).toBe(0);
+    expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(0);
+    expect(await runCli([...args, "--include-legacy"], { env })).toBe(0);
+    expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(2);
+  });
   it("imports turns, failed tool breadcrumbs, compaction markers, and historical usage across all 8 harnesses idempotently while enforcing redaction, privacy, and .librarianignore", async () => {
     const srvDir = makeTempDir("librarian-imp-srv-");
     const srv = await startLibrarianServer({
@@ -63,6 +160,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
     const fakeSecret = ["sk", "proj", "importtest9876543210abcdef"].join("-");
     const claudeUuid = "11111111-2222-4333-8444-555555555555";
 
+    boundaries(env, "claude", claudeUuid, Date.UTC(2026, 11, 10, 9, 2));
     // 1. Claude Code (UUID preserved, Anthropic usage, failed tool, compaction, secret, private span + ignored repo).
     const claudeProj = path.join(home, ".claude", "projects", "alpha-app");
     fs.mkdirSync(claudeProj, { recursive: true });
@@ -395,6 +493,13 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
     const repo = path.join(home, "work", "edge-repo");
     fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
 
+    boundaries(
+      env,
+      "claude",
+      "33333333-2222-4333-8444-555555555555",
+      Date.UTC(2026, 11, 11, 10),
+      Date.UTC(2026, 11, 11, 10, 0, 2),
+    );
     // Claude session: same-message `[librarian:private=on]` + tool_result (tool MUST NOT leak!),
     // then `[librarian:private=off]` resuming public, plus >500 turns to exercise chunking!
     const claudeProj = path.join(home, ".claude", "projects", "edge");
@@ -542,7 +647,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
           type: "USER_INPUT",
           source: "USER_EXPLICIT",
           created_at: "2026-12-01T08:00:10Z",
-          content: "AFTER_TRUNCATION_MUST_BE_DROPPED",
+          content: "AFTER_TRUNCATION_STAYS_PUBLIC",
         }),
       ].join("\n") + "\n",
     );
@@ -598,7 +703,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
     const dbHandle = openNodeSqliteDb(path.join(directDataDir, "librarian.sqlite"));
     try {
       const leaked = dbHandle.db.exec(
-        "SELECT COUNT(*) AS c FROM turns WHERE text LIKE '%SUPER_PRIVATE_TOOL_OUT%' OR text LIKE '%AFTER_TRUNCATION_MUST_BE_DROPPED%'",
+        "SELECT COUNT(*) AS c FROM turns WHERE text LIKE '%SUPER_PRIVATE_TOOL_OUT%' OR text LIKE '%Truncated...%'",
       );
       expect(Number(leaked.rows[0]?.c ?? 0)).toBe(0);
       const bigCount = dbHandle.db.exec(
@@ -688,6 +793,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
       ].join("\n") + "\n",
     );
 
+    boundaries(env, "claude", "44444444-2222-4333-8444-555555555555", 1);
     const run = async (allow: boolean) => {
       const bodies: string[] = [];
       const res = await runImport({

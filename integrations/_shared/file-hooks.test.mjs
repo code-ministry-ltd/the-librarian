@@ -1,4 +1,4 @@
-import { createPrivateTracker, PRIVATE_ON } from "./capture-helpers.mjs";
+import { createPrivateTracker } from "./capture-helpers.mjs";
 import { it, expect } from "vitest";
 import { extractClaudeEvents } from "../claude/scripts/lib/transcript.mjs";
 import { extractAntigravityEvents } from "../antigravity/scripts/lib/transcript.mjs";
@@ -51,16 +51,12 @@ it("retains flat agy usage and anonymous outcomes without guessing a parallel ca
   expect(JSON.stringify(events)).not.toContain("hidden");
 });
 
-it("keeps usage anonymous when truncation could hide a toggle or a planner turns privacy on", () => {
+it("keeps usage anonymous on truncated records", () => {
   const planner = { type: "PLANNER_RESPONSE", model: "test", reasoning_tokens: 3, input_tokens: 4 };
   for (const events of [
     extractAntigravityEvents([{ ...planner, truncated_fields: ["content"] }], {
       conversationId: "a",
     }).events,
-    extractAntigravityEvents(
-      [{ ...planner, content: PRIVATE_ON, tool_calls: [{ name: "hidden" }] }],
-      { conversationId: "a" },
-    ).events,
     extractClaudeEvents(
       [
         {
@@ -76,8 +72,9 @@ it("keeps usage anonymous when truncation could hide a toggle or a planner turns
     for (const e of events)
       if (e.kind === "turn") tracker.observeTurn(e.turn);
       else tracker.observeUsage(e.usage);
-    tracker.observeTurn({ role: "user", text: "hidden" });
-    expect(tracker.result().publicTurns).toEqual([]);
+    tracker.observeTurn({ role: "user", text: "visible" });
+    expect(tracker.result().publicTurns).toMatchObject([{ text: "visible" }]);
+    expect(tracker.result().endPrivate).toBe(false);
     expect(tracker.result().privateUsage).toMatchObject([{ reasoning: 3, is_private: true }]);
   }
 });

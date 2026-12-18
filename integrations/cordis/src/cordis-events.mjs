@@ -109,6 +109,7 @@ export function createCordisDecoder(sessionId) {
           turn: {
             role: "tool",
             tool_name: toolName,
+            callTs: pending?.ts ?? "",
             tool_ok: item.ok,
             text: toolName + item.suffix,
             ts,
@@ -189,13 +190,6 @@ export function createCordisDecoder(sessionId) {
         const source = message.source ?? data.source;
         const text = extractProse(message.content);
         if (!source || source.kind === "user" || source === "user") turn("user", text);
-        else if (
-          source.kind === "plugin" &&
-          source.plugin === "the-librarian" &&
-          source.form === "notice" &&
-          text.startsWith("Private mode is ")
-        )
-          turn("user", text);
         if (source && source.kind !== "user" && source !== "user") return;
         break;
       }

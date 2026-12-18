@@ -4,8 +4,7 @@
 # Librarian's 4 read-only search tools (`list_sessions`, `search_sessions`,
 # `read_session`, `query_sessions` — disabled automatically when
 # The Librarian's client.json is missing, and fail-soft on startup outages), plus the
-# shared Cordis plugin for v2 awareness injection (zero journal), `/continue` +
-# `/toggle-private` commands, and client-redacted transcript + token usage
+# shared Cordis plugin for v2 awareness injection (zero journal), `/librarian-private`, and client-redacted transcript + token usage
 # capture. dsh-mcp-client injects MCP initialize.instructions natively, so
 # injectPrimer defaults to false here.
 # The server URL and token come from The Librarian's settings file (written by
