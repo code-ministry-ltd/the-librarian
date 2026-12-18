@@ -15,6 +15,10 @@ changes from this point forward are catalogued here.
 
 - Download the Markdown vault as a ZIP from **Vault → Download vault** or run `librarian export --vault` on the Docker host. Both keep folder paths and frontmatter.
 
+### Security
+
+- Require Vite 8.3.7 or later for the dashboard and documentation builds.
+
 ## [1.54.9] — 2026-12-13
 
 ### Fixed
