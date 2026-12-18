@@ -9,8 +9,8 @@ import { extractClaudeEvents } from "./claude.mjs";
 // - Client-side secret redaction via the live capture tracker.
 // - Client-side `.librarianignore` filtering.
 // - Client-side private-mode stripping: prose, tool breadcrumbs, project, and real
-//   session_id are dropped during recorded private intervals; anonymous SHA-256
-//   `priv:<32hex>` usage events are preserved for token analytics.
+//   session_id are dropped during recorded private intervals and legacy v1 marker spans;
+//   anonymous SHA-256 `priv:<32hex>` usage events are preserved for token analytics.
 // - Non-UUID session IDs are namespaced `<harness>:<machine>:<rawId>` so multi-machine
 //   historical imports never collide, while UUID IDs stay canonical for idempotent merge.
 // - Fail-soft: corrupt files or missing databases are recorded in `problems[]` and skipped.
@@ -20,6 +20,8 @@ import {
   formatToolBreadcrumb,
   privacyHistory,
   createPrivateTracker,
+  PRIVATE_ON,
+  PRIVATE_OFF,
 } from "./capture-helpers.mjs";
 import type { CaptureEvent } from "./capture-helpers.mjs";
 import { decodePiMessages } from "./pi.mjs";
@@ -151,22 +153,39 @@ function finishConversation(opts: {
         : history,
     allowPrivateMode: opts.allowPrivateMode,
   });
+  let legacyPrivate = false;
+  let legacyMarkersSeen = false;
   let maxTs = "";
   for (const ev of opts.events) {
     if (ev.kind === "turn" && ev.turn) {
       if (ev.turn.ts > maxTs) maxTs = ev.turn.ts;
+      const onAt = opts.allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_ON) : -1;
+      const offAt = opts.allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_OFF) : -1;
+      if (onAt >= 0 || offAt >= 0) {
+        legacyMarkersSeen = true;
+        legacyPrivate = onAt > offAt;
+        continue;
+      }
+      if (legacyPrivate) {
+        continue;
+      }
       tracker.observeTurn(ev.turn);
     } else if (ev.kind === "usage" && ev.usage) {
       if (ev.usage.ts && ev.usage.ts > maxTs) maxTs = ev.usage.ts;
       // Hermes reports only a session total. Attribute the entire total anonymously
-      // when some or all of the session was private.
+      // when some or all of the session was private. Historical v1 marker spans also
+      // keep private usage anonymous before any transcript text reaches the server.
       tracker.observeUsage(
         { ...ev.usage, provider: ev.usage.provider ?? undefined },
-        opts.harness === "hermes" && history.length > 0,
+        (opts.harness === "hermes" && (history.length > 0 || legacyMarkersSeen)) || legacyPrivate,
       );
     }
   }
-  const { publicTurns, publicUsage, privateUsage } = tracker.result();
+  const tracked = tracker.result();
+  // Private spans leave gaps in source sequence numbers. Imports contain no external
+  // references to those numbers, so close the gaps before sending a complete snapshot.
+  const publicTurns = tracked.publicTurns.map((turn, index) => ({ ...turn, seq: index + 1 }));
+  const { publicUsage, privateUsage } = tracked;
 
   if (publicTurns.length === 0 && publicUsage.length === 0 && privateUsage.length === 0) {
     return null;
