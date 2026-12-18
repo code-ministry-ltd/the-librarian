@@ -46,8 +46,12 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
     "INSERT INTO messages(session_id,role,content) VALUES('a','user','[librarian:private=on]'),('a','assistant','Example [librarian:private=off]'),('a','user','hidden')",
   );
 
-  boundaries({ HOME: home }, "hermes", "a", 1780010001000, 1780010002000);
+  boundaries({ HOME: home }, "hermes", "a", 1780010001500, 1780010002000);
   db.exec("UPDATE messages SET timestamp=1780010001 WHERE id>(select max(id)-3 from messages)");
+  db.exec(`INSERT INTO messages(session_id,role,content,tool_calls,timestamp)
+   VALUES('a','assistant','', '[{"id":"later","function":{"name":"private_lookup"}}]',1780010001);
+   INSERT INTO messages(session_id,role,content,tool_call_id,timestamp)
+   VALUES('a','tool','{"exit_code":0}','later',1780010003);`);
   const mixed = await read();
   expect(mixed?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
   expect(mixed?.publicUsage).toEqual([]);

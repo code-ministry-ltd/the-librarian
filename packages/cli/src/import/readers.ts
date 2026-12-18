@@ -143,8 +143,13 @@ function finishConversation(opts: {
   const project = opts.projectOverride ?? deriveProject(opts.cwd) ?? undefined;
 
   const history = privacyHistory(opts.env, opts.harness, opts.rawConvId);
+  // Hermes stores whole seconds. The second containing an ON boundary may
+  // include private prose or calls even when their result arrived later.
   const tracker = createPrivateTracker({
-    history,
+    history:
+      opts.harness === "hermes"
+        ? history.map((time, index) => (index % 2 === 0 ? Math.floor(time / 1000) * 1000 : time))
+        : history,
     allowPrivateMode: opts.allowPrivateMode,
   });
   let maxTs = "";
