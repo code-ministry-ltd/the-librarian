@@ -17,11 +17,7 @@ function makeTempRepo(branch = "v2") {
   execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir, stdio: "ignore" });
 
   fs.mkdirSync(path.join(dir, "docs", "engineering", "prompts"), { recursive: true });
-  for (const rel of [
-    "docs/engineering/testing.md",
-    "docs/engineering/prompts/review-functionality.md",
-    "docs/engineering/prompts/review-quality.md",
-  ]) {
+  for (const rel of ["docs/engineering/testing.md", "docs/engineering/prompts/review-quality.md"]) {
     fs.copyFileSync(path.join(REPO_ROOT, rel), path.join(dir, rel));
   }
   fs.writeFileSync(path.join(dir, "hello.txt"), "initial\n", "utf8");
@@ -37,7 +33,7 @@ afterEach(() => {
 });
 
 describe("buildReviewPrompts", () => {
-  it("assembles both blind packets in a single pass without expanding literal tokens or $& patterns", () => {
+  it("assembles one combined packet in a single pass without expanding literal tokens or $& patterns", () => {
     const repo = makeTempRepo();
     fs.writeFileSync(
       path.join(repo, "hello.txt"),
@@ -52,19 +48,14 @@ describe("buildReviewPrompts", () => {
       task: "Handle literal {{GIT_DIFF}} token safely",
     });
 
-    const r1 = fs.readFileSync(result.functionalityPath, "utf8");
-    const r2 = fs.readFileSync(result.qualityPath, "utf8");
-
-    expect(r1).toContain("Handle literal {{GIT_DIFF}} token safely");
-    expect(r1).toContain("+updated with $& special token");
-    expect(r1).toContain("Untracked files (not yet staged):");
-    expect(r1).toContain("untracked.txt");
-    expect(r1).not.toContain("{{TASK_REQUIREMENT}}");
-
-    expect(r2).toContain("The Test Pyramid");
-    expect(r2).toContain("+updated with $& special token");
-    expect(r2).not.toContain("Handle literal {{GIT_DIFF}} token safely");
-    expect(r2).not.toContain("{{TESTING_STANDARDS}}");
+    const packet = fs.readFileSync(result.promptPath, "utf8");
+    expect(packet).toContain("Handle literal {{GIT_DIFF}} token safely");
+    expect(packet.split("+updated with $& special token")).toHaveLength(2);
+    expect(packet).toContain("Untracked files (not yet staged):");
+    expect(packet).toContain("untracked.txt");
+    expect(packet).toContain("The Test Pyramid");
+    expect(packet).not.toContain("{{TASK_REQUIREMENT}}");
+    expect(packet).not.toContain("{{TESTING_STANDARDS}}");
   });
 
   it("supports --task-file, falls back from v2 to main to HEAD, and rejects empty requirements", () => {
@@ -72,7 +63,7 @@ describe("buildReviewPrompts", () => {
     fs.writeFileSync(path.join(mainRepo, "task.txt"), "Requirement from file", "utf8");
     const mainRes = buildReviewPrompts({ cwd: mainRepo, taskFile: "task.txt" });
     expect(mainRes.base).toBe("main");
-    expect(mainRes.functionalityPrompt).toContain("Requirement from file");
+    expect(mainRes.prompt).toContain("Requirement from file");
 
     const topicRepo = makeTempRepo("topic");
     const topicRes = buildReviewPrompts({ cwd: topicRepo, task: "Topic task" });
@@ -100,9 +91,9 @@ describe("buildReviewPrompts", () => {
       task: "Clean up big-deleted.txt",
       maxDiffChars: 650,
     });
-    expect(omittedOnly.functionalityPrompt).toContain("1 deleted file(s) omitted from inline diff");
-    expect(omittedOnly.functionalityPrompt).not.toContain("changed: true");
-    expect(omittedOnly.functionalityPrompt).not.toContain("diff truncated at");
+    expect(omittedOnly.prompt).toContain("1 deleted file(s) omitted from inline diff");
+    expect(omittedOnly.prompt).not.toContain("changed: true");
+    expect(omittedOnly.prompt).not.toContain("diff truncated at");
 
     const truncated = buildReviewPrompts({
       cwd: repo,
@@ -110,7 +101,7 @@ describe("buildReviewPrompts", () => {
       task: "Clean up big-deleted.txt",
       maxDiffChars: 200,
     });
-    expect(truncated.functionalityPrompt).toContain("diff truncated at 200 chars");
+    expect(truncated.prompt).toContain("diff truncated at 200 chars");
   });
 
   it("parses CLI flags (--base, --task, --out) and exits non-zero on unknown flags", () => {
@@ -121,10 +112,8 @@ describe("buildReviewPrompts", () => {
       [SCRIPT_PATH, "--base", "v2", "--task", "CLI flag test", "--out", outDir],
       { cwd: repo, encoding: "utf8" },
     );
-    expect(stdout).toContain("Generated blind review packets against base 'v2'");
-    expect(fs.existsSync(path.join(outDir, "reviewer-1-functionality.md"))).toBe(true);
-    expect(fs.existsSync(path.join(outDir, "reviewer-2-quality.md"))).toBe(true);
-
+    expect(stdout).toContain("Generated blind review packet against base 'v2'");
+    expect(fs.readdirSync(outDir)).toEqual(["review.md"]);
     expect(() =>
       execFileSync(process.execPath, [SCRIPT_PATH, "--unknown-flag"], {
         cwd: repo,

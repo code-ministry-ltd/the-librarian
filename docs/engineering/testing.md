@@ -11,7 +11,7 @@
 ## Testing philosophy
 
 - **Test behaviour, not implementation.** Every piece of functionality must be verified from a functional perspective (inputs -> observable state/outputs). Do not assert internal call sequences or private helper shapes that break on valid refactors.
-- **No numeric coverage percentage gates.** Coverage numbers incentivize shallow getter tests. Instead, Reviewer 2 verifies that all new/changed behaviour has meaningful functional tests at the right layer of the pyramid.
+- **No numeric coverage percentage gates.** Coverage numbers incentivize shallow getter tests. Instead, the reviewer verifies that all new/changed behaviour has meaningful functional tests at the right layer of the pyramid.
 - **Real implementations over mocks.**
   - Never mock SQLite, FTS5, Hono routing, or the MCP protocol layer.
   - Only fake external third-party/network vendors (Workers AI via `fake-ai.mjs`, `send_email`, Paddle webhooks/API).
@@ -38,5 +38,5 @@ Push every test as far down the pyramid as it can go without losing realism:
 4. **End-to-End Browser & CLI Smoke (Playwright — VERY SPARING)**
    - Browser tests are slow, expensive, and brittle. Keep Playwright strictly limited to **a small set of thin primary-flow smoke tests** proving the full stack holds together (app boots, primary views render and wire to the real API, light/dark themes + `axe-core` WCAG 2.1 AA on docs/app).
    - **Never** add a Playwright test for validation branches, edge cases, filtering permutations, or backend logic that can be tested in Layers 1–3.
-   - Adding a non-smoke Playwright test is permitted **only** for a critical requirement that genuinely cannot be verified without a real browser, and the PR must explicitly justify why. Reviewer 2 enforces this rule.
+   - Adding a non-smoke Playwright test is permitted **only** for a critical requirement that genuinely cannot be verified without a real browser, and the PR must explicitly justify why. The reviewer enforces this rule.
    - Clean temp `$HOME` CLI smoke tests cover `install`, `import`, and `update`.

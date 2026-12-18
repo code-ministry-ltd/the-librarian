@@ -69,6 +69,6 @@ Tests follow [docs/engineering/testing.md](./docs/engineering/testing.md): behav
 
 - Branch from `v2` (or `main` once 2.0 has shipped); never push to `main`.
 - Conventional Commit titles (`feat(core): …`, `fix(cli): …`). Don't bump versions or edit `CHANGELOG.md`: release-please does that ([releases.md](./docs/engineering/releases.md)).
-- Run the two blind reviews from [docs/engineering/review.md](./docs/engineering/review.md) and record both verdicts in the PR body.
+- Follow the [review protocol](./docs/engineering/review.md). Record one review and, only if needed, one focused re-review in the PR body.
 - User-facing changes update the docs in the same PR.
 - Never commit transcripts, secrets or secret-shaped literals; build test secrets at runtime from short parts.

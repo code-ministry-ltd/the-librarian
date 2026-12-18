@@ -2,7 +2,7 @@
 
 ## Normal PRs
 
-- Branch off `main` (or `v2` during pre-release), open a PR, and merge once CI and both blind reviews pass.
+- Branch off `main` (or `v2` during pre-release), open a PR, and merge once CI passes, the review is complete and all blockers are resolved.
 - Use clear, user-facing **Conventional Commit** PR titles (`feat(cli): ...`, `fix(core): ...`, `docs: ...`, `refactor: ...`).
 - Do **not** manually edit root `package.json` versions or `CHANGELOG.md` on normal PRs.
 
