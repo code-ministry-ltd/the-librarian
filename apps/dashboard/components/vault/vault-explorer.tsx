@@ -155,6 +155,9 @@ export function VaultExplorer({
         <Link href="/activity" className="text-sm underline">
           Activity
         </Link>
+        <a className="text-sm underline" href="/vault/download" download>
+          Download vault
+        </a>
         {treeError ? (
           <p className="text-sm text-destructive">{treeError}</p>
         ) : (

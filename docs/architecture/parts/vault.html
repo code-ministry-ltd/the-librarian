@@ -170,6 +170,21 @@
         <code>packages/core/src/store/markdown/markdown-handoff-store.ts:107</code>.
       </p>
 
+      <h2>Download the current Markdown</h2>
+      <p>
+        The dashboard’s Download vault link calls the internal admin procedure
+        <code>vault.download</code>. On the Docker host, <code>librarian export --vault</code> runs
+        the container CLI through Docker. Both use <code>packages/core/src/vault-export.ts</code> to
+        package the explorer’s Markdown files into one ZIP.
+      </p>
+      <details>
+        <summary>Why use the explorer?</summary>
+        <p>
+          Its path checks exclude symlinks, Git internals and the intake queue. Each file keeps its
+          vault path and frontmatter. The ZIP contains the current files only. Use Git backup for
+          history.
+        </p>
+      </details>
       <h2>Known limits</h2>
       <p class="note">
         Sidecar logs and settings are not in the vault, so they are not in the git backup. By

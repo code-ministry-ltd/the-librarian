@@ -78,6 +78,12 @@ rollbacks. An image-only Compose file and protected env-file template are in
 [`docker/`](./docker); see [Manual deployment](apps/docs/src/content/docs/deploy-and-operate/manual-install.md)
 for the two-command lifecycle.
 
+## Download your vault
+
+Choose **Download vault** on the dashboard’s **Vault** page. On the Docker host you can also run `librarian export --vault` with the CLI and server at 1.54.10 or later. It writes `librarian-vault.zip` in the current directory and refuses to overwrite an existing file.
+
+The ZIP contains the current Markdown files visible in the vault explorer, including their folder paths and frontmatter. It excludes Git history, settings, credentials stored outside the vault, and the intake queue. Keep the ZIP private. It is unencrypted and can include sensitive text you saved in notes. Use the backup feature if you need version history.
+
 ## Install on any harness
 
 Once your server is running, the `librarian` CLI wires The Librarian into your

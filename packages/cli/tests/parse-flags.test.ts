@@ -174,7 +174,7 @@ describe("parseFlags — known boolean flags never swallow the next argument", (
     });
   });
 
-  it.each(["force", "admin", "json", "include-claimed", "print-setup-link", "move"])(
+  it.each(["force", "admin", "json", "include-claimed", "print-setup-link", "move", "vault"])(
     "treats --%s as boolean wherever it appears",
     (name) => {
       const before = parseFlags([`--${name}`, "positional"]);

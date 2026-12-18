@@ -9,6 +9,12 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [1.54.10] — 2026-12-18
+
+### Added
+
+- Download the Markdown vault as a ZIP from **Vault → Download vault** or run `librarian export --vault` on the Docker host. Both keep folder paths and frontmatter.
+
 ## [1.54.9] — 2026-12-13
 
 ### Fixed
@@ -5744,6 +5750,7 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
+[1.54.10]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.9...v1.54.10
 [1.54.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.8...v1.54.9
 [1.54.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.7...v1.54.8
 [1.54.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.6...v1.54.7
