@@ -21,6 +21,7 @@ import { detectShell, type Shell } from "./env.js";
 import { allHarnesses } from "./harnesses/index.js";
 import { flagBool, flagString, parseArgs, type FlagMap } from "./parse-args.js";
 import { createPrompter, MissingValueError, type Prompter } from "./prompt.js";
+import { downloadVault } from "./server/export.js";
 import { runAdmin } from "./server/admin.js";
 import {
   autoUpdateStatus,
@@ -130,6 +131,10 @@ async function dispatch(argv: string[], options: RuntimeOptions): Promise<CliRes
 
   if (command === "server") {
     return runServerCommand(rest, options);
+  }
+  if (command === "export") {
+    if (rest.length !== 1 || rest[0] !== "--vault") return err("Usage: librarian export --vault");
+    return ok("Saved the Markdown vault to " + (await downloadVault()));
   }
   if (command === "import") {
     return runImportCommand(rest, options);
@@ -557,6 +562,7 @@ export function usage(): string {
     "  doctor                 Diagnose token, server reachability, harness CLIs",
     "  config                 Show or set MCP URL, token, server URL",
     "  server                 Self-host the Librarian server (run `server` for its commands)",
+    "  export --vault         Save librarian-vault.zip on the Docker host",
     "  import                 Import past conversations into memories and the journal",
     "  self-update            Update the librarian CLI itself",
     "  report                 Push this machine's state to the server",

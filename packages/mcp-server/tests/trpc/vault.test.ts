@@ -124,6 +124,18 @@ describe("tRPC vault explorer/editor (rethink T18/T19, spec §8)", () => {
     cleanupTempDir(dataDir);
   });
 
+  it("serves a vault ZIP through the internal admin listener", async () => {
+    seedFixtureVault(dataDir);
+    const server = await startHttpServer({ dataDir });
+    try {
+      const zip = Buffer.from(await trpcGet<string>(server, "vault.download"), "base64");
+      expect(zip.subarray(0, 4)).toEqual(Buffer.from([80, 75, 3, 4]));
+      expect(zip.includes(Buffer.from("references/schedule.md"))).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("every procedure is unreachable from the public (network) listener (ADR 0008 P3)", async () => {
     const server = await startHttpServer({ dataDir });
     try {
@@ -136,6 +148,7 @@ describe("tRPC vault explorer/editor (rethink T18/T19, spec §8)", () => {
       ]) {
         const tree = await fetch(`${server.url}/trpc/vault.tree`, { headers });
         expect(tree.status).toBe(404);
+        expect((await fetch(`${server.url}/trpc/vault.download`, { headers })).status).toBe(404);
         const write = await fetch(`${server.url}/trpc/vault.write`, {
           method: "POST",
           headers: { "content-type": "application/json", ...headers },

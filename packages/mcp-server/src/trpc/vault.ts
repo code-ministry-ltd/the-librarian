@@ -13,6 +13,7 @@
 //   stale-hash save, create-over-existing → CONFLICT
 
 import {
+  exportVaultZip,
   GitHashError,
   VaultFileExistsError,
   VaultFileNotFoundError,
@@ -110,6 +111,10 @@ function rethrow(error: unknown): never {
 }
 
 export const vaultRouter = router({
+  download: adminProcedure.query(({ ctx }) =>
+    Buffer.from(exportVaultZip(ctx.store.vaultFiles)).toString("base64"),
+  ),
+
   /**
    * The narrow capability bit the shared dashboard detail view needs to choose
    * direct move versus proposal copy. It discloses no role names or shelf

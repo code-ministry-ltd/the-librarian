@@ -44,6 +44,7 @@ export const BOOLEAN_FLAGS: ReadonlySet<string> = new Set([
   "json",
   "move",
   "print-setup-link",
+  "vault",
 ]);
 
 /**
