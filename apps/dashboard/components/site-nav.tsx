@@ -121,7 +121,7 @@ export function SiteNav({ signedIn = false }: { signedIn?: boolean }) {
           })}
           <SettingsMenu pathname={pathname} />
         </div>
-        <span className="ml-auto flex items-center gap-1.5">
+        <span className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           <VersionBadge />
           {/* Not gated on signedIn: a dashboard without enforced sign-in has no session but
               still makes admin calls. The bell hides itself until the list loads. */}
