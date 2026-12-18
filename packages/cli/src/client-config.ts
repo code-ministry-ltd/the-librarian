@@ -103,7 +103,7 @@ export function normalizeMcpUrl(raw: string): string | null {
     if (parsed.pathname === "/" || parsed.pathname === "") {
       return `${parsed.origin}/mcp`;
     }
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+    return `${parsed.origin}${parsed.pathname.replace(/(^|[^/])\/+$/, "$1")}`;
   } catch {
     return null;
   }
@@ -248,7 +248,7 @@ function matchIgnoreRules(
   targetPath: string,
   projectName: string | null,
 ): boolean {
-  const normPath = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normPath = targetPath.replace(/\\/g, "/").replace(/(^|[^/])\/+$/, "$1");
   const segments = normPath ? normPath.split("/").filter(Boolean) : [];
   let ignored = false;
   for (const raw of rules) {
@@ -258,7 +258,7 @@ function matchIgnoreRules(
     const body = (negated ? trimmed.slice(1) : trimmed)
       .trim()
       .replace(/\\/g, "/")
-      .replace(/\/+$/, "");
+      .replace(/(^|[^/])\/+$/, "$1");
     if (!body) continue;
     let matched: boolean;
     if (body === "*" || body === "**" || body === ".") {

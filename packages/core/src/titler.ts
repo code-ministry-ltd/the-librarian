@@ -231,8 +231,9 @@ export function parseTitlerResponse(rawText: string): { title: string; summary: 
   if (!trimmed) return null;
 
   // Extract JSON object even if wrapped in ```json ... ``` fences.
-  const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
-  const candidate = (fenceMatch ? fenceMatch[1]! : trimmed).trim();
+  const fenceStart = trimmed.indexOf("```");
+  const fenceEnd = fenceStart < 0 ? -1 : trimmed.indexOf("```", fenceStart + 3);
+  const candidate = fenceEnd < 0 ? trimmed : trimmed.slice(fenceStart + 3, fenceEnd);
   const start = candidate.indexOf("{");
   const end = candidate.lastIndexOf("}");
   if (start === -1 || end <= start) return null;

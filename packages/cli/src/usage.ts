@@ -2,7 +2,7 @@
 
 export const CLI_VERSION = "2.0.0-beta.3"; // x-release-please-version
 /** A pre-release (`2.0.0-beta.N`) is a 2.0 beta, published to npm `next`. */
-export const IS_PRERELEASE = CLI_VERSION.includes("-");
+const IS_PRERELEASE = CLI_VERSION.includes("-");
 /** 1.x uses npm latest. 2.x uses next for betas and stable for releases. */
 const releaseTag = IS_PRERELEASE ? "next" : "stable";
 export const CLI_PACKAGE = `@the-librarian/cli@${releaseTag}`;

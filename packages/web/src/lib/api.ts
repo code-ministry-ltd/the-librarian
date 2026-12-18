@@ -164,7 +164,7 @@ export function createLibrarianApiClient(
     fetchImpl?: typeof fetch | undefined;
   } = {},
 ): LibrarianApiClient {
-  const baseUrl = (options.baseUrl ?? "").replace(/\/+$/, "");
+  const baseUrl = (options.baseUrl ?? "").replace(/(^|[^/])\/+$/, "$1");
   const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
 
   async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {

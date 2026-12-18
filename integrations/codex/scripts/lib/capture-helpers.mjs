@@ -369,7 +369,7 @@ function globToRegExp(pattern, allowSubdirPrefix = false) {
 }
 
 function matchIgnoreRules(rules, targetPath, projectName) {
-  const normPath = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normPath = targetPath.replace(/\\/g, "/").replace(/(^|[^/])\/+$/, "$1");
   const segments = normPath.split("/").filter(Boolean);
   let ignored = false;
 
@@ -380,7 +380,7 @@ function matchIgnoreRules(rules, targetPath, projectName) {
     const body = (negated ? trimmed.slice(1) : trimmed)
       .trim()
       .replace(/\\/g, "/")
-      .replace(/\/+$/, "");
+      .replace(/(^|[^/])\/+$/, "$1");
     if (!body) continue;
 
     let matched;

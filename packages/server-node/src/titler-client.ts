@@ -14,7 +14,7 @@ export function createOpenAiCompatibleLlmClient(
     fetchImpl?: typeof fetch | undefined;
   } = {},
 ): LlmClient {
-  const endpoint = `${config.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const endpoint = `${config.baseUrl.replace(/(^|[^/])\/+$/, "$1")}/chat/completions`;
   const timeoutMs = options.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
 

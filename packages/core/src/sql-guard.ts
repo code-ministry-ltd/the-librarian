@@ -1235,13 +1235,15 @@ export function assertSafeQueryPlan(
       );
     }
 
-    const opMatch = /^(SCAN|SEARCH)\s+([^\s]+)(?:\s+AS\s+([^\s]+))?(.*)$/i.exec(detail);
+    const opMatch = /^(SCAN|SEARCH)\s+(\S+)/i.exec(detail);
     if (!opMatch) continue;
 
+    const remainder = detail.slice(opMatch[0].length).trimStart();
+    const aliasMatch = /^AS\s+(\S+)/i.exec(remainder);
     const op = opMatch[1]!.toUpperCase();
     const scannedTable = opMatch[2]!.replace(/^["'`[]|["'`\]]$/g, "").toLowerCase();
-    const scannedAlias = opMatch[3]?.replace(/^["'`[]|["'`\]]$/g, "").toLowerCase();
-    const tail = (opMatch[4] ?? "").trim();
+    const scannedAlias = aliasMatch?.[1]?.replace(/^["'`[]|["'`\]]$/g, "").toLowerCase();
+    const tail = remainder.slice(aliasMatch?.[0].length ?? 0).trim();
 
     const isAutomaticIndex = /\bUSING\s+AUTOMATIC\b/i.test(tail);
     const usesRealIndex =

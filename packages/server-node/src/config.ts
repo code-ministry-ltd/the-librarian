@@ -111,7 +111,7 @@ function validateLlmConfig(input: unknown): ServerLlmConfig | null {
   const apiKey =
     typeof obj.apiKey === "string" && obj.apiKey.trim().length > 0 ? obj.apiKey.trim() : undefined;
   return {
-    baseUrl: baseUrl.replace(/\/+$/, ""),
+    baseUrl: baseUrl.replace(/(^|[^/])\/+$/, "$1"),
     model,
     ...(apiKey !== undefined ? { apiKey } : {}),
   };
