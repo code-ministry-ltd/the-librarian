@@ -614,6 +614,12 @@ export function ingestTranscriptDelta(
     delta.is_private === true &&
     (allowPrivateMode || (!normalizeOptionalString(delta.conv_id) && rawTurns.length === 0));
   const sessionId = deltaIsPrivate ? null : normalizeOptionalString(delta.conv_id);
+  if (sessionId?.startsWith("v1-vault:")) {
+    throw new IngestValidationError(
+      "RESERVED_CONV_ID",
+      "That ID is reserved for imported documents.",
+    );
+  }
   const project = deltaIsPrivate ? null : normalizeOptionalString(delta.project);
 
   const { preparedTurns, droppedPrivateTurns, redactedSecrets } = prepareTurns(

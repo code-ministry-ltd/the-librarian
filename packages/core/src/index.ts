@@ -110,6 +110,7 @@ export {
   writePrimerAddendum,
   type PrimerValidationResult,
 } from "./primer.js";
+export { MAX_VAULT_ZIP_BYTES } from "./vault-import.js";
 export { isSecretKeyName, redactSecrets, type RedactionResult } from "./redact.js";
 export {
   DEFAULT_AROUND_WINDOW,

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionTurnRecord } from "@the-librarian/core";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { EmptyState } from "../components/EmptyState.js";
-import type { LibrarianApiClient } from "../lib/api.js";
+import type { LibrarianApiClient, SessionSearchParams } from "../lib/api.js";
 import { formatDateTime, formatShortDate, formatTokens } from "../lib/format.js";
 import type { ColorScheme } from "../lib/theme.js";
 
@@ -71,7 +71,7 @@ export function SessionsView({
   const [queryInput, setQueryInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
   const [mode, setMode] = useState<"fts" | "exact">("fts");
-  const [scope, setScope] = useState<"all" | "turns" | "tools">("all");
+  const [scope, setScope] = useState<NonNullable<SessionSearchParams["scope"]>>("all");
   const [failedToolsOnly, setFailedToolsOnly] = useState(false);
   const [project, setProject] = useState("");
   const [harness, setHarness] = useState("");
@@ -90,6 +90,8 @@ export function SessionsView({
 
   const selectedId = selectedSessionId;
   const selectSession = onSelectSession;
+  const browseDocuments = scope === "documents";
+  const listScope = browseDocuments ? "documents" : undefined;
 
   const activeWindowHistory = windowPaging.sessionId === selectedId ? windowPaging.history : [1];
   const currentFromSeq = activeWindowHistory[activeWindowHistory.length - 1] ?? 1;
@@ -103,8 +105,8 @@ export function SessionsView({
   });
 
   const sessionFacetsQuery = useQuery({
-    queryKey: ["session-facets"],
-    queryFn: () => api.listSessions({ limit: 100 }),
+    queryKey: ["session-facets", listScope],
+    queryFn: () => api.listSessions({ scope: listScope, limit: 100 }),
     staleTime: 60_000,
   });
 
@@ -113,10 +115,11 @@ export function SessionsView({
   const listQuery = useQuery({
     queryKey: [
       "sessions",
-      { project, harness, machine, fromDate, toDate, failedToolsOnly, listOffset },
+      { project, harness, machine, fromDate, toDate, failedToolsOnly, listOffset, listScope },
     ],
     queryFn: () =>
       api.listSessions({
+        scope: listScope,
         project: project || undefined,
         harness: harness || undefined,
         machine: machine || undefined,
@@ -220,7 +223,7 @@ export function SessionsView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [visibleSessionIds, selectedId, selectSession]);
 
-  const usageFacets = facetsQuery.data?.facets;
+  const usageFacets = browseDocuments ? undefined : facetsQuery.data?.facets;
   const sessionListForFacets = sessionFacetsQuery.data?.sessions;
   const projectOptions = useMemo(
     () =>
@@ -320,12 +323,22 @@ export function SessionsView({
             disabled={failedToolsOnly}
             onChange={(e) => {
               const v = e.target.value;
-              setScope(v === "turns" || v === "tools" ? v : "all");
+              const nextScope = v === "turns" || v === "tools" || v === "documents" ? v : "all";
+              if ((nextScope === "documents") !== browseDocuments) {
+                setProject("");
+                setHarness("");
+                setMachine("");
+                setListOffset(0);
+                selectSession(null);
+                setReadMode("window");
+              }
+              setScope(nextScope);
             }}
           >
             <option value="all">All</option>
             <option value="turns">Turns</option>
             <option value="tools">Tool calls</option>
+            <option value="documents">Documents</option>
           </select>
         </label>
 
@@ -416,6 +429,7 @@ export function SessionsView({
           <input
             type="checkbox"
             checked={failedToolsOnly}
+            disabled={browseDocuments}
             onChange={(e) => {
               setFailedToolsOnly(e.target.checked);
               setListOffset(0);
@@ -478,8 +492,12 @@ export function SessionsView({
       (listQuery.data?.sessions.length ?? 0) === 0 ? (
         <EmptyState
           theme={theme}
-          title="The archive is quiet"
-          body="No captured sessions match these filters yet. Wire a coding harness or run `librarian import` to populate your Reading Room."
+          title={browseDocuments ? "No document collections" : "The archive is quiet"}
+          body={
+            browseDocuments
+              ? "No document collections match these filters. Import a 1.x vault ZIP in Settings & Connect to add documents."
+              : "No captured sessions match these filters yet. Wire a coding harness or run `librarian import` to populate your Reading Room."
+          }
         />
       ) : (
         <div className="rr-split">
@@ -506,7 +524,15 @@ export function SessionsView({
                     type="button"
                     className="rr-session-row"
                     aria-current={selectedId === m.session_id ? "true" : undefined}
-                    onClick={() => selectSession(m.session_id)}
+                    onClick={() => {
+                      const seq = Math.max(1, m.seq ?? 1);
+                      setReadMode("window");
+                      setWindowPaging({
+                        sessionId: m.session_id,
+                        history: seq > 1 ? [1, seq] : [1],
+                      });
+                      selectSession(m.session_id);
+                    }}
                   >
                     <div className="rr-meta-row">
                       <span className="rr-pill rr-pill-copper">{m.harness}</span>
@@ -538,7 +564,7 @@ export function SessionsView({
                   <span className="rr-label">
                     {listQuery.isLoading
                       ? "Consulting archive…"
-                      : `${listQuery.data?.total_count ?? 0} sessions${failedToolsOnly ? " (with failed tools)" : ""}`}
+                      : `${listQuery.data?.total_count ?? 0} ${browseDocuments ? "collections" : "sessions"}${failedToolsOnly ? " (with failed tools)" : ""}`}
                   </span>
                   {listOffset > 0 || listQuery.data?.has_more ? (
                     <div className="rr-meta-row">
@@ -574,9 +600,11 @@ export function SessionsView({
                       {s.project ? <span className="rr-pill">{s.project}</span> : null}
                       {s.machine ? <span className="rr-pill">{s.machine}</span> : null}
                       <span className="rr-mono rr-muted">{formatShortDate(s.started_at)}</span>
-                      <span className="rr-mono rr-muted" style={{ marginLeft: "auto" }}>
-                        {s.turn_count} turns · {formatTokens(s.total_tokens)} tok
-                      </span>
+                      {browseDocuments ? null : (
+                        <span className="rr-mono rr-muted" style={{ marginLeft: "auto" }}>
+                          {s.turn_count} turns · {formatTokens(s.total_tokens)} tok
+                        </span>
+                      )}
                     </div>
                     <div className="rr-session-title">{s.title ?? s.session_id}</div>
                     {s.summary ? <div className="rr-session-summary">{s.summary}</div> : null}
@@ -590,7 +618,11 @@ export function SessionsView({
             {!selectedId ? (
               <div className="rr-muted" style={{ padding: "24px 8px" }}>
                 <span className="rr-label">Reading Inspector</span>
-                <p>Select a session on the left to inspect verbatim turns and tool calls.</p>
+                <p>
+                  {browseDocuments
+                    ? "Select a result on the left to read the imported Markdown."
+                    : "Select a session on the left to inspect verbatim turns and tool calls."}
+                </p>
               </div>
             ) : readQuery.isLoading ? (
               <p className="rr-muted">Consulting session…</p>
@@ -693,7 +725,7 @@ export function SessionsView({
                 {readMode === "window" && (readQuery.data.truncated || readQuery.data.has_more) ? (
                   <div className="rr-notice" style={{ marginBottom: 0 }}>
                     Showing turns starting at <span className="rr-mono">#{currentFromSeq}</span>{" "}
-                    (window capped at ~25 KB). Use Next Window to read further turns.
+                    (window size limited). Use Next Window to read further turns.
                   </div>
                 ) : null}
 

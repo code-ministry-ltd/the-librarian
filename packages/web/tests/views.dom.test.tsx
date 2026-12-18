@@ -30,7 +30,11 @@ function createNodeSessionFetch() {
     if (activeBearer && !headers.authorization) {
       headers.authorization = `Bearer ${activeBearer}`;
     }
-    const bodyStr = typeof init.body === "string" ? init.body : undefined;
+    const body = init.body;
+    const bodyStr = typeof body === "string" ? body : undefined;
+    const bodyBytes = body instanceof Blob ? Buffer.from(await body.arrayBuffer()) : undefined;
+    const requestBody = bodyBytes ?? bodyStr;
+    if (bodyBytes) headers["content-length"] = String(bodyBytes.length);
     return new Promise<Response>((resolve, reject) => {
       const req = http.request(
         {
@@ -73,7 +77,7 @@ function createNodeSessionFetch() {
         },
       );
       req.on("error", reject);
-      if (bodyStr !== undefined) req.write(bodyStr);
+      if (requestBody !== undefined) req.write(requestBody);
       req.end();
     });
   };
@@ -336,6 +340,41 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     // 8. Sign Out clears session and returns to LoginGate.
     fireEvent.click(screen.getByRole("button", { name: /sign out/i }));
     expect(await screen.findByLabelText(/access token/i)).toBeTruthy();
+  });
+
+  it("imports a vault from Settings and browses and searches its documents in Sessions", async () => {
+    const { api, adminToken } = await bootSeededServer();
+    await api.loginWithToken(adminToken);
+    window.history.replaceState(null, "", "/settings");
+    render(<LibrarianApp apiClient={api} />);
+
+    // Two synthetic Markdown files that cannot fit together in one window.
+    const zip = Buffer.from(
+      "UEsDBBQAAAAIAKJckl3WUaPfNAAAALiIAAAOAAAAbm90ZXMvaW50cm8ubWTtwQENAAAAwqCs71/CHG5AAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC8GUEsDBBQAAAAIAKJckl2ZSx18XAAAAFx1AAAUAAAAbm90ZXMvZmllbGQtZ3VpZGUubWTt3bEJhEAQAMD8qlgw/y7eyCbUUxGPXxDt/wNbMJxpZLro96XV2O69LqUMmUesecac09iuT5kAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAF7y/dXI9elU/1BLAQIUAxQAAAAIAKJckl3WUaPfNAAAALiIAAAOAAAAAAAAAAAAAACAAQAAAABub3Rlcy9pbnRyby5tZFBLAQIUAxQAAAAIAKJckl2ZSx18XAAAAFx1AAAUAAAAAAAAAAAAAACAAWAAAABub3Rlcy9maWVsZC1ndWlkZS5tZFBLBQYAAAAAAgACAH4AAADuAAAAAAA=",
+      "base64",
+    );
+    const fileInput = await screen.findByLabelText(/vault zip file/i);
+    fireEvent.change(fileInput, {
+      target: {
+        files: [new File([new Uint8Array(zip)], "vault.zip", { type: "application/zip" })],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^import vault$/i }));
+    expect(await screen.findByText(/2 imported, 0 unchanged\. Found 1 folder/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^sessions$/i }));
+    expect(await screen.findByText("Fix SQLite backup test.")).toBeTruthy();
+    expect(screen.queryByText(/1\.x vault: notes/i)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/^scope$/i), { target: { value: "documents" } });
+    expect(await screen.findByRole("button", { name: /1\.x vault: notes/i })).toBeTruthy();
+    expect(screen.queryByText("Fix SQLite backup test.")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(/search query/i), { target: { value: "cobalt" } });
+    fireEvent.click(screen.getByRole("button", { name: /^search$/i }));
+    expect(await screen.findByText(/1 matches \(fts\)/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /1\.x vault: notes.*cobalt/i }));
+    expect(await screen.findByText(/End of guide$/)).toBeTruthy();
   });
 
   it("supports Cloud extension tabs, custom renderAuthGate, mode=cloud panel hiding, and non-401 error state", async () => {

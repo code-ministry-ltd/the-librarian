@@ -14,7 +14,10 @@ export interface MigrateOptions {
  * Forward-only numbered schema migrations.
  * Append new entries at the end; never mutate a shipped migration.
  */
-export const MIGRATIONS: readonly Migration[] = [MIGRATION_0001_STATEMENTS];
+export const MIGRATIONS: readonly Migration[] = [
+  MIGRATION_0001_STATEMENTS,
+  ["ALTER TABLE turns ADD COLUMN document_key TEXT"],
+];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;
 

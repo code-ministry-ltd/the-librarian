@@ -14,10 +14,14 @@ export class BodyTooLargeError extends Error {
 }
 
 /**
- * Read a Fetch `Request` body as UTF-8 text while enforcing a hard byte limit
+ * Read a Fetch `Request` body as bytes while enforcing a hard byte limit
  * during streaming (works identically on Node and Cloudflare `workerd`).
  */
 export async function readBoundedText(request: Request, maxBytes: number): Promise<string> {
+  return new TextDecoder().decode(await readBoundedBytes(request, maxBytes));
+}
+
+export async function readBoundedBytes(request: Request, maxBytes: number): Promise<Uint8Array> {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null) {
     const declared = Number(contentLengthHeader);
@@ -27,7 +31,7 @@ export async function readBoundedText(request: Request, maxBytes: number): Promi
   }
 
   if (!request.body) {
-    return "";
+    return new Uint8Array();
   }
 
   const reader = request.body.getReader();
@@ -54,9 +58,9 @@ export async function readBoundedText(request: Request, maxBytes: number): Promi
     reader.releaseLock();
   }
 
-  if (chunks.length === 0) return "";
+  if (chunks.length === 0) return new Uint8Array();
   if (chunks.length === 1) {
-    return new TextDecoder("utf-8").decode(chunks[0]);
+    return chunks[0]!;
   }
   const merged = new Uint8Array(totalBytes);
   let offset = 0;
@@ -64,5 +68,5 @@ export async function readBoundedText(request: Request, maxBytes: number): Promi
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder("utf-8").decode(merged);
+  return merged;
 }

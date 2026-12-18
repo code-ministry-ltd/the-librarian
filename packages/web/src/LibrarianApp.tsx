@@ -311,7 +311,7 @@ function LibrarianAppInner({
         ) : activeTab === "tools" ? (
           <McpAnalyticsView api={api} theme={theme} />
         ) : activeTab === "settings" ? (
-          <SettingsView api={api} mode={resolvedMode} />
+          <SettingsView api={api} mode={resolvedMode} role={authQuery.data.role} />
         ) : activeExt ? (
           activeExt.render({ api, theme })
         ) : null}

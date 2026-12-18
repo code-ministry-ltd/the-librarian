@@ -107,10 +107,18 @@ export function librarianToolSpecs(): LibrarianToolSpec[] {
               "Search query (FTS5 syntax in mode 'fts'; literal substring in mode 'exact').",
           }),
           scope: Type.Optional(
-            Type.Union([Type.Literal("all"), Type.Literal("turns"), Type.Literal("tools")], {
-              description:
-                "Restrict search to turns + tools + titles ('all', default), conversation turns ('turns'), or tool calls ('tools').",
-            }),
+            Type.Union(
+              [
+                Type.Literal("all"),
+                Type.Literal("turns"),
+                Type.Literal("tools"),
+                Type.Literal("documents"),
+              ],
+              {
+                description:
+                  "Search everything ('all', default), conversation turns ('turns'), tool calls ('tools'), or imported documents ('documents').",
+              },
+            ),
           ),
           mode: Type.Optional(
             Type.Union([Type.Literal("fts"), Type.Literal("exact")], {

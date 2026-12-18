@@ -30,7 +30,9 @@ export function runSchemaContract(db: SqlDb): void {
   const { rows: migRows } = db.queryReadOnly<{ version: number; applied_at: string }>(
     "SELECT version, applied_at FROM schema_migrations ORDER BY version",
   );
-  expect(migRows).toEqual([{ version: 1, applied_at: "2026-12-13T18:00:00.000Z" }]);
+  expect(migRows).toEqual(
+    MIGRATIONS.map((_, i) => ({ version: i + 1, applied_at: "2026-12-13T18:00:00.000Z" })),
+  );
 
   // 2. All 7 spec §4 tables and all 12 indexes exist.
   const { rows: tables } = db.queryReadOnly<{ name: string }>(
@@ -305,7 +307,7 @@ export function runSchemaContract(db: SqlDb): void {
   expect(() => migrate(db, { migrations: failingMigrations })).toThrow(
     "simulated migration failure",
   );
-  expect(getSchemaVersion(db)).toBe(1);
+  expect(getSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION);
   expect(db.queryReadOnly("SELECT value FROM meta WHERE key = ?", ["partial_v2"]).rows).toEqual([]);
 
   // 8. Incremental v1 -> v2 function migration succeeds and advances schema_migrations to 2.
@@ -315,14 +317,16 @@ export function runSchemaContract(db: SqlDb): void {
       txDb.exec("INSERT INTO meta (key, value) VALUES (?, ?)", ["v2_repair", "applied"]);
     },
   ];
-  expect(migrate(db, { migrations: v2Migrations, now: () => "2026-12-13T18:10:00.000Z" })).toBe(2);
-  expect(getSchemaVersion(db)).toBe(2);
+  expect(migrate(db, { migrations: v2Migrations, now: () => "2026-12-13T18:10:00.000Z" })).toBe(
+    LATEST_SCHEMA_VERSION + 1,
+  );
+  expect(getSchemaVersion(db)).toBe(LATEST_SCHEMA_VERSION + 1);
   expect(
     db.queryReadOnly<{ value: string }>("SELECT value FROM meta WHERE key = ?", ["v2_repair"]).rows,
   ).toEqual([{ value: "applied" }]);
 
   // 9. Opening a v2 DB with an older v1 migration list throws an incompatible-version error.
   expect(() => migrate(db, { migrations: MIGRATIONS })).toThrow(
-    /schema version 2 is newer than supported version 1/i,
+    /schema version \d+ is newer than supported version \d+/i,
   );
 }

@@ -23,6 +23,7 @@ export {
   type SessionListParams,
   type SessionSearchParams,
   type UsageParams,
+  type V1VaultImportResponse,
 } from "./lib/api.js";
 export {
   formatDateTime,

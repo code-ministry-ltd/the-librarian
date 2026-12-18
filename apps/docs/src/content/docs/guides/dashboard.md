@@ -34,3 +34,13 @@ Inspect content-free MCP telemetry from `mcp_events`: calls per tool, caller har
 Edit your ≤2 KB Global `AGENTS.md` primer addendum with a live `/primer.md` preview, configure optional bounded session titling, control retention and tool breadcrumbs, download SQLite or NDJSON exports, and generate single-use Tailscale pairing codes for additional machines.
 
 ![Reading Room Settings and Connect view](../../../assets/screenshots/v2/settings-light.png)
+
+### Import a Librarian 1.x vault
+
+1. Export the vault as a ZIP in Librarian 1.x. Leave the ZIP compressed.
+2. As an owner or admin, open **Settings & Connect → Import 1.x Vault**, choose the ZIP and select **Import Vault**. The limit is 16 MiB compressed and 32 MiB of Markdown. Each file must fit in a single reading window (59,936 characters).
+3. Open **Sessions** and choose **Documents** to browse the folders. A search with **All** also finds these memories alongside conversations.
+
+Each folder becomes a collection. Each Markdown file becomes one memory, including its tags and dates. The server redacts recognised secrets and discards the ZIP. Transcript retention settings leave these collections intact.
+
+Uploading again skips unchanged files and updates changed files at the same path. Missing files stay in the collection. A renamed file counts as a new memory. This import is separate from the CLI transcript import.
