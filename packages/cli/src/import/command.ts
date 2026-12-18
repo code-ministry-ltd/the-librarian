@@ -156,7 +156,8 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   const out = opts.writeOut ?? ((s) => process.stdout.write(`${s}\n`));
   const err = opts.writeErr ?? ((s) => process.stderr.write(`${s}\n`));
   const harnesses = opts.harnesses && opts.harnesses.length > 0 ? opts.harnesses : ALL_HARNESSES;
-  const machine = resolveMachine(opts.machine ?? readClientConfig(env)?.machine);
+  const config = readClientConfig(env);
+  const machine = resolveMachine(opts.machine ?? config?.machine);
 
   // Only require Node's built-in `node:sqlite` when --direct is used OR when a
   // SQLite-backed harness DB actually exists on disk (lets JSONL-only machines run on Node 22).
@@ -188,7 +189,7 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   let origin: string | null = null;
   let token: string | null = null;
   if (!opts.dryRun && !opts.direct) {
-    const cfg = readClientConfig(env);
+    const cfg = config;
     const mcpUrl = cfg?.mcpUrl ?? "";
     token = cfg?.token ?? null;
     origin = mcpUrl ? deriveServerOrigin(mcpUrl) : null;
@@ -251,9 +252,9 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     }
     shelfAllows = policy.allowPrivateMode;
   }
-  const allowPrivateMode = shelfAllows && readClientConfig(env)?.allowPrivateMode !== false;
+  const allowPrivateMode = shelfAllows && config?.allowPrivateMode !== false;
   if (!allowPrivateMode) {
-    out("Private mode is disabled for this shelf: all conversations are imported.");
+    out("Private mode is disabled for this shelf.");
   }
 
   const results = await readAllHarnesses(harnesses, {
@@ -271,7 +272,9 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   let privateUsageImported = 0;
   let skippedIgnored = 0;
   let legacy = 0;
-  const cutoff = readClientConfig(env)?.liveCaptureSince ?? 0;
+  // An older client.json can be used by npx before the user runs update.
+  // Only a fresh install explicitly records zero.
+  const cutoff = config ? (config.liveCaptureSince ?? Infinity) : 0;
 
   let directSqlite: {
     db: Parameters<typeof ingestTranscriptDelta>[0];
