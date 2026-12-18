@@ -75,6 +75,121 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
       expect(privacyHistory(env, h, "one")).toHaveLength(2);
     }
   });
+
+  it("imports public turns around a legacy private marker span without uploading the span", async () => {
+    const home = makeTempDir("librarian-imp-legacy-private-");
+    const dataDir = makeTempDir("librarian-imp-legacy-private-db-");
+    const env = {
+      HOME: home,
+      XDG_CONFIG_HOME: path.join(home, ".config"),
+      XDG_DATA_HOME: path.join(home, ".local", "share"),
+    };
+    const sessionId = "f41f0da4-7188-4db9-a171-ea581cde48f2";
+    const repo = path.join(home, "work", "legacy-private");
+    fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+    const project = path.join(home, ".claude", "projects", "legacy-private");
+    fs.mkdirSync(project, { recursive: true });
+    const transcript = path.join(project, `${sessionId}.jsonl`);
+    fs.writeFileSync(
+      transcript,
+      [
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:00Z",
+          message: { role: "user", content: "Public question" },
+        }),
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:01Z",
+          message: { role: "user", content: "[librarian:private=on] private prompt" },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:02Z",
+          message: {
+            id: "msg_private_import_fixture",
+            role: "assistant",
+            model: "claude-sonnet-4-6",
+            content: [
+              { type: "text", text: "private reply" },
+              { type: "tool_use", id: "private_tool", name: "bash", input: { command: "private" } },
+            ],
+            usage: { input_tokens: 30, output_tokens: 12 },
+          },
+        }),
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:03Z",
+          message: {
+            role: "user",
+            content: [
+              { type: "tool_result", tool_use_id: "private_tool", content: "private tool output" },
+            ],
+          },
+        }),
+        JSON.stringify({
+          type: "user",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:04Z",
+          message: { role: "user", content: "[librarian:private=off]" },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          cwd: repo,
+          timestamp: "2026-12-12T10:00:05Z",
+          message: { role: "assistant", content: [{ type: "text", text: "Public answer" }] },
+        }),
+      ].join("\n") + "\n",
+    );
+    const oldTime = new Date(Date.now() - 10 * 60 * 1000);
+    fs.utimesSync(transcript, oldTime, oldTime);
+
+    const summary = await runImport({
+      env,
+      machine: "fixture-machine",
+      harnesses: ["claude"],
+      direct: true,
+      dataDir,
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+    expect(summary.exitCode).toBe(0);
+    expect(summary.sessionsImported).toBe(1);
+    expect(summary.turnsImported).toBe(2);
+    expect(summary.usageImported).toBe(0);
+    expect(summary.privateUsageImported).toBe(1);
+
+    const { openNodeSqliteDb } = await import("@the-librarian/server-node");
+    const dbHandle = openNodeSqliteDb(path.join(dataDir, "librarian.sqlite"));
+    try {
+      const turns = dbHandle.db.exec(
+        "SELECT seq, text FROM turns WHERE session_id = ? ORDER BY seq",
+        [sessionId],
+      );
+      expect(turns.rows).toEqual([
+        { seq: 1, text: "Public question" },
+        { seq: 2, text: "Public answer" },
+      ]);
+      const leakedTool = dbHandle.db.exec(
+        "SELECT COUNT(*) AS c FROM turns WHERE session_id = ? AND text LIKE '%private tool output%'",
+        [sessionId],
+      );
+      expect(Number(leakedTool.rows[0]?.c ?? 0)).toBe(0);
+      const usage = dbHandle.db.exec(
+        "SELECT id, session_id, is_private FROM usage_events WHERE harness = 'claude'",
+      );
+      expect(usage.rows).toHaveLength(1);
+      expect(usage.rows[0]).toMatchObject({ session_id: null, is_private: 1 });
+      expect(String(usage.rows[0]?.id)).toMatch(/^priv:/);
+    } finally {
+      dbHandle.close();
+    }
+  });
+
   it("imports turns, failed tool breadcrumbs, compaction markers, and historical usage across all 8 harnesses idempotently while enforcing redaction, privacy, and .librarianignore", async () => {
     const srvDir = makeTempDir("librarian-imp-srv-");
     const srv = await startLibrarianServer({
