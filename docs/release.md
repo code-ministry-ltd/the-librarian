@@ -1,6 +1,6 @@
 # Releasing `the-librarian`
 
-**Merging to `main` IS the release.** There is no separate release PR, no
+**Merging to `v1` IS the release.** There is no separate release PR, no
 `release/vX` branch, and no hand-run `git tag` / `gh release` for this repo.
 Every PR bumps the version and writes its CHANGELOG entry; the merge cuts the
 tag, container image and GitHub release automatically, followed by public npm
@@ -14,7 +14,7 @@ in [`docs/release-runbook.md`](./release-runbook.md).
 ## The model
 
 1. **Every PR bumps the root `package.json`** — PATCH at minimum. There are no
-   "no-release" PRs on `main`: even an internal refactor or doc fix takes a PATCH.
+   "no-release" PRs on `v1`: even an internal refactor or doc fix takes a PATCH.
 2. **The CHANGELOG has no `[Unreleased]` section.** File your notes directly
    under a new dated heading at the top:
 
@@ -31,9 +31,9 @@ in [`docs/release-runbook.md`](./release-runbook.md).
    [X.Y.Z]: https://github.com/code-ministry-ltd/the-librarian/compare/v<prev>...vX.Y.Z
    ```
 
-3. **Merge to `main`.** `.github/workflows/release.yml` reads the version, creates
+3. **Merge to `v1`.** `.github/workflows/release.yml` reads the version, creates
    the annotated tag, publishes `ghcr.io/code-ministry-ltd/the-librarian:vX.Y.Z`,
-   pulls and smokes that exact image, moves `latest` to its verified digest, then
+   pulls and smokes that exact image, moves `latest` and `v1` to its verified digest, then
    creates the GitHub release and publishes npm packages. A release asset records
    the immutable image digest. The workflow is recoverable: rerunning the tagged
    commit verifies existing artefacts rather than overwriting them; a later merge
@@ -51,7 +51,7 @@ the **release-guard** job) fails your PR if:
 - the CHANGELOG still has an `## [Unreleased]` heading or `[Unreleased]:` link,
 - the top CHANGELOG heading isn't `## [<package.json version>] — <ISO date>`,
 - the date isn't a real `YYYY-MM-DD`, or the `[X.Y.Z]:` compare-link is missing,
-- the version wasn't raised above `main` (the PR forgot to bump).
+- the version wasn't raised above `v1` (the PR forgot to bump).
 
 So you can't merge a change without a version + changelog entry — which is how
 `[Unreleased]` sections and forgotten bumps used to reach `main`.
@@ -72,7 +72,7 @@ out under `### Removed` or `### Changed`.
 
 The version lives in two tracked places (`package.json` + the CHANGELOG
 heading), so two PRs that both bump to the same number **conflict on merge** —
-by design. The second one rebases onto `main` and re-picks the next number.
+by design. The second one rebases onto `v1` and re-picks the next number.
 Don't fight the conflict; let it make you choose a fresh version.
 
 ## After the release

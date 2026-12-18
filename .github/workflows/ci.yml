@@ -100,16 +100,16 @@ jobs:
           node-version: "22"
 
       # Every PR must bump the root version and file a dated CHANGELOG entry for
-      # it (no `[Unreleased]`). On a PR branch we hand the guard the base-main
+      # it (no `[Unreleased]`). On a PR branch we hand the guard the base-v1
       # version so it can prove the bump actually happened; on main itself the
       # static checks (version ↔ top entry, dated, linked) are enough.
       - name: Check release hygiene
         run: |
-          if [ "${{ github.ref }}" != "refs/heads/main" ]; then
-            git fetch --depth=1 origin main
-            RELEASE_BASE_VERSION="$(git show origin/main:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          if [ "${{ github.ref }}" != "refs/heads/v1" ]; then
+            git fetch --depth=1 origin v1
+            RELEASE_BASE_VERSION="$(git show origin/v1:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
             export RELEASE_BASE_VERSION
-            echo "Base (origin/main) version: $RELEASE_BASE_VERSION"
+            echo "Base (origin/v1) version: $RELEASE_BASE_VERSION"
           fi
           node scripts/check-release.mjs
 
