@@ -137,10 +137,8 @@ export function extractClaudeEvents(entries, { sessionId, pendingTools = {}, see
       continue;
     }
     if (e.isCompactSummary === true || e.type === "summary") {
-      const compactText =
-        (e.message && typeof e.message === "object" ? extractTextBlocks(e.message.content) : "") ||
-        (typeof e.summary === "string" ? e.summary.trim() : "") ||
-        "Conversation compacted";
+      // A generated summary can quote private material from before an upgrade.
+      const compactText = "Context compacted";
       events.push({
         kind: "turn",
         turn: ts

@@ -143,8 +143,8 @@ export function extractAntigravityEvents(entries, { conversationId, pendingCalls
     const ts = typeof e.created_at === "string" ? e.created_at : undefined;
 
     if (e.type === "CONTEXT_SUMMARY" || e.type === "COMPACTION") {
-      const text =
-        typeof e.content === "string" && e.content.trim() ? e.content.trim() : "Context compacted";
+      // A generated summary can quote private material from before an upgrade.
+      const text = "Context compacted";
       events.push({
         kind: "turn",
         turn: ts ? { role: "compaction", text, ts } : { role: "compaction", text },

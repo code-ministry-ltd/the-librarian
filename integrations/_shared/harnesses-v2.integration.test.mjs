@@ -33,6 +33,44 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (Layer 3)", () => {
   const servers = [];
   const tempDirs = [];
+  it("keeps a post-upgrade compaction from quoting a private legacy message", async () => {
+    const srv = await bootServer();
+    const home = makeTempDir("claude-upgrade-");
+    const env = {
+      ...configEnv({
+        mcpUrl: srv.url + "/mcp",
+        token: srv.configStore.getConfig().adminToken,
+        machine: "desk",
+        liveCaptureSince: 2000,
+      }),
+      HOME: home,
+      CLAUDE_PLUGIN_DATA: home,
+    };
+    const file = path.join(home, "old.jsonl");
+    fs.writeFileSync(
+      file,
+      [
+        { type: "user", message: { role: "user", content: "legacy secret" } },
+        { type: "summary", summary: "legacy secret" },
+        { type: "user", message: { role: "user", content: "visible" } },
+      ]
+        .map((row, i) =>
+          JSON.stringify({ ...row, timestamp: new Date(1000 * (i + 1)).toISOString() }),
+        )
+        .join("\n") + "\n",
+    );
+    const spy = makeWireSpy();
+    await runClaudeCapture(
+      { session_id: "old", transcript_path: file, cwd: home, hook_event_name: "Stop" },
+      env,
+      { post: spy.post },
+    );
+    expect(spy.sent.flatMap((r) => r.payload.turns).map((t) => t.text)).toEqual([
+      "Context compacted",
+      "visible",
+    ]);
+    expect(JSON.stringify(spy.sent)).not.toContain("legacy secret");
+  });
   it("hides a private call whose result arrives in a public capture window and on replay", async () => {
     const srv = await bootServer();
     const home = makeTempDir("claude-call-");
