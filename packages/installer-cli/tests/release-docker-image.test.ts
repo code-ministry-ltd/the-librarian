@@ -15,8 +15,8 @@ function job(name: string, nextName?: string): string {
 }
 
 describe("release workflow — published all-in-one image", () => {
-  it("keeps the workflow main-only and grants package write only to Docker publication", () => {
-    expect(workflow).toMatch(/on:\n\s+push:\n\s+branches: \[main\]/);
+  it("keeps the workflow v1-only and grants package write only to Docker publication", () => {
+    expect(workflow).toMatch(/on:\n\s+push:\n\s+branches: \[v1\]/);
     expect(workflow).not.toMatch(/^\s+pull_request:/m);
     expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
     expect(job("publish-docker", "github-release")).toMatch(
@@ -71,15 +71,17 @@ describe("release workflow — published all-in-one image", () => {
     );
   });
 
-  it("records the verified digest before promoting latest by digest", () => {
+  it("records the verified digest before promoting both legacy tags", () => {
     const publish = job("publish-docker", "github-release");
     const digestIndex = publish.indexOf("id: digest");
     const latestIndex = publish.indexOf("docker buildx imagetools create");
     expect(digestIndex).toBeGreaterThan(-1);
     expect(latestIndex).toBeGreaterThan(digestIndex);
     expect(publish).toContain("docker-image-digest.txt");
-    expect(publish).toContain('"$LATEST_DIGEST" != "$DIGEST"');
-    expect(publish).toContain("git fetch --depth=1 origin main");
+    expect(publish).toContain('--tag "$IMAGE_NAME:latest" --tag "$IMAGE_NAME:v1" "$DIGEST_REF"');
+    expect(publish).toContain("for CHANNEL in latest v1");
+    expect(publish).toContain('"$CHANNEL_DIGEST" != "$DIGEST"');
+    expect(publish).toContain("git fetch --depth=1 origin v1");
     expect(publish).toContain('if [ "$CURRENT_VERSION" != "$VERSION" ]');
     expect(publish).toContain("Skipping latest promotion");
   });
