@@ -5,6 +5,7 @@
 // - Full SQLite & JSONL export downloads
 // - Connected machines & 10-minute Tailscale/remote pairing codes.
 
+import { DocumentationLink } from "../components/DocumentationLink.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { composePrimer, validatePrimerAddendum } from "@the-librarian/core";
@@ -230,6 +231,7 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
             machines.
           </span>
         </div>
+        <DocumentationLink path="/guides/dashboard/#settings--connect" />
       </header>
 
       {role === "owner" || role === "admin" ? <VaultImport api={api} /> : null}

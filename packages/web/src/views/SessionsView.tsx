@@ -3,6 +3,7 @@
 // `from_seq`/`next_seq` paging + `resume` with `opening_prompts` & `resumed_from`), on-demand title
 // generation, and one-click hard delete with native `<dialog>` confirmation.
 
+import { DocumentationLink } from "../components/DocumentationLink.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionTurnRecord } from "@the-librarian/core";
@@ -277,6 +278,7 @@ export function SessionsView({
           <span className="rr-muted" style={{ fontSize: "0.8rem" }}>
             Navigate
           </span>
+          <DocumentationLink path="/guides/dashboard/#sessions--search" />
         </div>
       </header>
 

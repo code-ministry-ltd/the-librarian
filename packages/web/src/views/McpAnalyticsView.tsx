@@ -2,6 +2,7 @@
 // Calls per tool by harness & model, SQL escape-hatch rate, repeat-search rate,
 // error code breakdown, rows read/returned, and p50/p95 latency.
 
+import { DocumentationLink } from "../components/DocumentationLink.js";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { EmptyState } from "../components/EmptyState.js";
@@ -39,6 +40,7 @@ export function McpAnalyticsView({ api, theme }: McpAnalyticsViewProps) {
             raw SQL, and repeat-search friction.
           </span>
         </div>
+        <DocumentationLink path="/guides/dashboard/#tool-usage--search-quality" />
       </header>
 
       <div className="rr-toolbar">

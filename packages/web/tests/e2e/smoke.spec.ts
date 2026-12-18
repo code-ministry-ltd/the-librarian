@@ -186,23 +186,39 @@ test("primary self-hosted flow in Manuscript light theme: sign-in, all 4 tabs, z
   await expect(page.getByText(/Diagnose SQLite read-only/i)).toBeVisible();
   await page.getByRole("button", { name: /Diagnose SQLite read-only/i }).click();
   await expect(page.getByText(/AssertionError: expected read-only handle/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute(
+    "href",
+    "https://librarian-docs.codeministry.net/guides/dashboard/#sessions--search",
+  );
   await assertWcagAa(page, "Sessions (light)");
 
   // Usage & Spend.
   await page.getByRole("button", { name: /usage & spend/i }).click();
   await expect(page.getByText(/platform breakdown/i)).toBeVisible();
   await expect(page.getByRole("button", { name: /claude/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute(
+    "href",
+    "https://librarian-docs.codeministry.net/guides/dashboard/#token--cost-analytics",
+  );
   await assertWcagAa(page, "Usage & Spend (light)");
 
   // Tool Usage & Search Quality.
   await page.getByRole("button", { name: /tool usage/i }).click();
   await expect(page.getByText(/sql escape-hatch rate/i)).toBeVisible();
   await expect(page.getByRole("cell", { name: "search_sessions" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute(
+    "href",
+    "https://librarian-docs.codeministry.net/guides/dashboard/#tool-usage--search-quality",
+  );
   await assertWcagAa(page, "Tool Usage (light)");
 
   // Settings & Connect.
   await page.getByRole("button", { name: /settings & connect/i }).click();
   await expect(page.getByRole("heading", { name: /global primer/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute(
+    "href",
+    "https://librarian-docs.codeministry.net/guides/dashboard/#settings--connect",
+  );
   await assertWcagAa(page, "Settings & Connect (light)");
 
   expect(externalRequests, "SPA must make zero external network requests").toEqual([]);

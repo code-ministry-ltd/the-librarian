@@ -5,6 +5,8 @@ description: Browse verbatim transcripts, inspect token spend and cache savings,
 
 The Librarian 2.0 serves the **Reading Room** web dashboard directly from `@the-librarian/server-node` (and in The Librarian Cloud). It ships with two WCAG 2.1 AA palettes — **Manuscript** (warm archival light) and **Scriptorium** (deep slate dark) — with all fonts bundled locally and zero external network requests.
 
+The **Help** link on each tab opens the relevant section of this guide.
+
 ## Sessions & Search
 
 Search verbatim transcripts across every connected harness with SQLite FTS5 or literal exact matching, filter by project, harness, machine, date range, or failed tool calls, and inspect full turn-by-turn history or session resume payloads in the right-hand inspector.

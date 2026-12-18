@@ -4,6 +4,7 @@
 // filters, spend by member (org shelves) and by project, top sessions clickable into L2, and
 // full editable model pricing table.
 
+import { DocumentationLink } from "../components/DocumentationLink.js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
 import type { DimensionBreakdownItem, ModelPrice } from "@the-librarian/core";
@@ -162,9 +163,12 @@ export function UsageView({ api, theme, onOpenSession, memberLabel }: UsageViewP
             USD spend.
           </span>
         </div>
-        <button type="button" className="rr-btn" onClick={() => setShowPricingEditor((v) => !v)}>
-          {showPricingEditor ? "Close Pricing Table" : "Edit Model Pricing"}
-        </button>
+        <div className="rr-meta-row">
+          <DocumentationLink path="/guides/dashboard/#token--cost-analytics" />
+          <button type="button" className="rr-btn" onClick={() => setShowPricingEditor((v) => !v)}>
+            {showPricingEditor ? "Close Pricing Table" : "Edit Model Pricing"}
+          </button>
+        </div>
       </header>
 
       <div className="rr-toolbar">

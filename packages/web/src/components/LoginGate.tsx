@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { LibrarianApiClient } from "../lib/api.js";
+import { DocumentationLink } from "./DocumentationLink.js";
 import { CLI_COMMAND } from "../version.js";
 import type { ColorScheme } from "../lib/theme.js";
 
@@ -59,6 +60,8 @@ export function LoginGate({ api, theme, onAuthenticated }: LoginGateProps) {
             keeps an <span className="rr-mono">HttpOnly</span> cookie and never stores the token
             itself.
           </p>
+
+          <DocumentationLink label="Sign-in help" path="/start-here/install/#1-set-up-the-server" />
 
           {error ? (
             <div className="rr-notice rr-notice-danger" role="alert" style={{ marginBottom: 0 }}>
