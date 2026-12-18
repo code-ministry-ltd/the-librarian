@@ -4,9 +4,10 @@ import { boundaries } from "./privacy-fixture.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { startLibrarianServer } from "../../packages/server-node/dist/index.js";
 import { runCapture as runAntigravityCapture } from "../antigravity/scripts/lib/capture.mjs";
+import { runPrivate as runAntigravityPrivate } from "../antigravity/scripts/lib/private.mjs";
 import {
   formatInjectSteps,
   runSessionStart as runAntigravitySessionStart,
@@ -19,6 +20,7 @@ import { runSessionStart as runCodexSessionStart } from "../codex/scripts/lib/se
 import { runCapture as runOpenCodeCapture } from "../opencode/plugin/lib/capture.mjs";
 import { makeCursorStore } from "../opencode/plugin/lib/cursor.mjs";
 import { makePrimerInjector } from "../opencode/plugin/lib/primer-inject.mjs";
+import { readV2SessionMessages } from "../opencode/plugin/lib/runtime.mjs";
 import {
   postDelta,
   PRIVATE_MODE_REFUSAL,
@@ -33,6 +35,141 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (Layer 3)", () => {
   const servers = [];
   const tempDirs = [];
+
+  it("captures public OpenCode 2.x messages around a private span without attachments or reasoning", async () => {
+    const srv = await bootServer();
+    const env = configEnv({
+      mcpUrl: srv.url + "/mcp",
+      token: srv.configStore.getConfig().adminToken,
+      machine: "opencode-v2",
+    });
+    const time = { created: 1000, completed: 1000 };
+    boundaries(env, "opencode", "oc-v2", 2000, 4000);
+    const messages = await readV2SessionMessages(
+      {
+        context: async () => [
+          { type: "user", text: "Public prompt", time, files: [{ data: "attachment body" }] },
+          {
+            type: "assistant",
+            id: "reply-1",
+            model: { id: "test-model", providerID: "test" },
+            tokens: { input: 3, output: 2 },
+            time,
+            content: [
+              { type: "reasoning", text: "hidden reasoning" },
+              { type: "text", text: "Public answer" },
+              {
+                type: "tool",
+                name: "read",
+                state: { status: "error", error: { message: "permission denied" } },
+              },
+            ],
+          },
+          { type: "user", text: "Private prompt", time: { created: 3000 } },
+          {
+            type: "assistant",
+            id: "reply-2",
+            model: { id: "test-model", providerID: "test" },
+            tokens: { input: 4, output: 3 },
+            time: { created: 3100, completed: 3200 },
+            content: [{ type: "text", text: "Private answer" }],
+          },
+          { type: "user", text: "Public again", time: { created: 5000 } },
+          {
+            type: "assistant",
+            id: "reply-3",
+            time: { created: 5100, completed: 5200 },
+            content: [{ type: "text", text: "Public answer again" }],
+          },
+        ],
+      },
+      "oc-v2",
+    );
+    expect(
+      (await runOpenCodeCapture({ sessionID: "oc-v2", messages, env, ended: true })).posted,
+    ).toBe(true);
+    const turns = srv.sqlite.db.exec("SELECT role, text, tool_ok FROM turns ORDER BY seq").rows;
+    expect(turns.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "user",
+      "assistant",
+    ]);
+    expect(turns[2]).toMatchObject({ tool_ok: 0 });
+    expect(JSON.stringify(turns)).toContain("permission denied");
+    expect(turns.at(-1).text).toBe("Public answer again");
+    expect(JSON.stringify(turns)).not.toMatch(/attachment body|hidden reasoning|Private/);
+    expect(
+      srv.sqlite.db.exec(
+        "SELECT input_uncached, output, session_id FROM usage_events ORDER BY is_private",
+      ).rows,
+    ).toEqual([
+      { input_uncached: 3, output: 2, session_id: "oc-v2" },
+      { input_uncached: 4, output: 3, session_id: null },
+    ]);
+  });
+
+  it("toggles only the session named by an explicit Antigravity slash command", async () => {
+    const srv = await bootServer();
+    const home = makeTempDir("agy-private-command-");
+    const env = {
+      ...configEnv({
+        mcpUrl: srv.url + "/mcp",
+        token: srv.configStore.getConfig().adminToken,
+        machine: "agy",
+      }),
+      HOME: home,
+      XDG_STATE_HOME: path.join(home, "state"),
+    };
+    const user = { conversationId: "agy-one", rootConversationId: "agy-one" };
+    expect(
+      await runAntigravityPrivate({ ...user, lastUserInput: "Explain /librarian-private" }, env),
+    ).toEqual({});
+    expect(
+      await runAntigravityPrivate(
+        { ...user, conversationId: "agy-child", lastUserInput: "/librarian-private" },
+        env,
+      ),
+    ).toEqual({});
+    const clock = vi.spyOn(Date, "now");
+    try {
+      for (const [time, lastUserInput, expected] of [
+        [2000, "/plan /librarian-capture:librarian-private", "Privacy is now ON."],
+        [4000, "/librarian-private", "Privacy is now OFF."],
+      ]) {
+        clock.mockReturnValue(time);
+        const result = runAntigravityPrivate({ ...user, lastUserInput }, env);
+        expect(result.terminationBehavior).toBe("terminate");
+        expect(result.injectSteps[0].errorMessage.userMessage).toContain(expected);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    const transcriptPath = path.join(home, "transcript_full.jsonl");
+    const txt = [
+      [1000, "Public before"],
+      [3000, "Private prompt"],
+      [5000, "Public after"],
+    ];
+    const rows = txt.map(([time, content]) =>
+      JSON.stringify({
+        status: "DONE",
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: new Date(time).toISOString(),
+        content,
+      }),
+    );
+    fs.writeFileSync(transcriptPath, rows.join("\n") + "\n");
+    expect((await runAntigravityCapture({ ...user, transcriptPath, cwd: home }, env)).posted).toBe(
+      true,
+    );
+    const turns = srv.sqlite.db.exec(
+      "SELECT text FROM turns WHERE session_id='agy-one' ORDER BY seq",
+    ).rows;
+    expect(turns).toEqual([{ text: "Public before" }, { text: "Public after" }]);
+  });
   it("hides a private call whose result arrives in a public capture window and on replay", async () => {
     const srv = await bootServer();
     const home = makeTempDir("claude-call-");

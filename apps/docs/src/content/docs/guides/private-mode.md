@@ -7,8 +7,8 @@ Wait for the current turn to finish, then enter the command in the conversation.
 
 | Harness | Command |
 | --- | --- |
-| Claude Code, Codex CLI, OpenCode, Pi, Antigravity CLI | `!librarian private` |
-| Hermes, Æven, DeepSeek Harness | `/librarian-private` |
+| Claude Code, Codex CLI, OpenCode 1.x, Pi | `!librarian private` |
+| OpenCode 2.x terminal, Antigravity CLI, Hermes, Æven, DeepSeek Harness | `/librarian-private` |
 
 Wait for **The Librarian — Privacy is now ON.** before sharing anything private. Run the same command again for **Privacy is now OFF.** Only this conversation changes. A resumed session keeps its setting. A new session starts with capture enabled. Quoting a command in a message has no effect.
 

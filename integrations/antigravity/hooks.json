@@ -7,6 +7,13 @@
         "timeout": 10
       }
     ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/on-private.mjs",
+        "timeout": 5
+      }
+    ],
     "Stop": [
       {
         "type": "command",

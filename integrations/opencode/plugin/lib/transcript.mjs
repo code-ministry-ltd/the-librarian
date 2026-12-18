@@ -131,6 +131,7 @@ export function decodeOpenCodeMessage(info, parts, convId, fallbackId) {
           toolName,
 
           ok,
+          exitCode: typeof state.exitCode === "number" ? state.exitCode : undefined,
           output: typeof state.output === "string" ? state.output : undefined,
           error: typeof state.error === "string" ? state.error : undefined,
         });

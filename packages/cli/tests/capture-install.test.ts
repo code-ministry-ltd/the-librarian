@@ -13,7 +13,7 @@ it("installs only chosen harnesses, retaining other commands in shared hook grou
   for (const dir of [".codex", ".config/opencode", ".gemini/antigravity-cli"])
     fs.mkdirSync(path.join(home, dir), { recursive: true });
   const hook = path.join(home, ".codex/hooks.json");
-  const plugin = path.join(home, ".config/opencode/plugins/librarian-capture.ts");
+  const plugin = path.join(home, ".config/opencode/plugins/librarian-capture/server.ts");
   const target = { mcpUrl: "http://localhost:8787/mcp", token: "synthetic", machine: "desktop" };
   const read = () =>
     JSON.parse(fs.readFileSync(hook, "utf8")) as {
