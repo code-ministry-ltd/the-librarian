@@ -9,6 +9,24 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.0.0-beta.3](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-18)
+
+
+### Features
+
+* **web:** import 1.x vault ZIPs as searchable document collections ([8170167](https://github.com/code-ministry-ltd/the-librarian/commit/81701678df33fe6a89a143c4f2e1e4d4e3fde9a4))
+
+
+### Bug Fixes
+
+* **capture:** keep only compaction markers across upgrades ([c0c6602](https://github.com/code-ministry-ltd/the-librarian/commit/c0c660258107a1594d95d686b3d0148c68439e5e))
+* **capture:** restore OpenCode 2 and Antigravity live privacy ([9248bcb](https://github.com/code-ministry-ltd/the-librarian/commit/9248bcb3f98f4c731eb4e84d219b47b6e875eade))
+* **capture:** toggle privacy explicitly for each session ([56c1b59](https://github.com/code-ministry-ltd/the-librarian/commit/56c1b59e2c6b0e16cba30ebd42fcaec3ee220877))
+* **cli:** guard legacy imports before the first client update ([f383235](https://github.com/code-ministry-ltd/the-librarian/commit/f383235a1afa41b1528c03514835be447569a538))
+* **cli:** protect Hermes messages in the second privacy starts ([abe46ed](https://github.com/code-ministry-ltd/the-librarian/commit/abe46ede6c466f03e2db14edc26e4fa7399f167e))
+* **cli:** replace stale beta one Codex hooks on update ([ec8f65d](https://github.com/code-ministry-ltd/the-librarian/commit/ec8f65d78a95634f2b9ed4e3133332996970cebc))
+* **cli:** respect legacy privacy markers in transcript imports ([3e1bac2](https://github.com/code-ministry-ltd/the-librarian/commit/3e1bac2e10849adedb1f6bd5fb2b1208367bd934))
+
 ## [2.0.0-beta.2](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-17)
 
 
