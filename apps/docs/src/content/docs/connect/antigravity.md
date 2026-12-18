@@ -8,7 +8,7 @@ Google Antigravity connects to The Librarian 2.0 via `mcp_config.json` and the f
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli@next install --harnesses antigravity
+npx @the-librarian/cli@stable install --harnesses antigravity
 ```
 
 This configures `mcpServers.librarian` in `~/.gemini/antigravity-cli/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) with `Authorization: Bearer <token>` and `X-Librarian-Harness: antigravity`.

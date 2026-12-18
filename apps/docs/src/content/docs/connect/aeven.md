@@ -10,10 +10,10 @@ Aeven connects to The Librarian 2.0 via the `@the-librarian/cordis-plugin` bundl
 1. Run the CLI installer:
 
 ```sh
-npx @the-librarian/cli@next install --harnesses aeven
+npx @the-librarian/cli@stable install --harnesses aeven
 ```
 
-2. Add `@the-librarian/cordis-plugin@next` (the 2.0 beta; plain `@the-librarian/cordis-plugin` is 1.x) to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
+2. Add `@the-librarian/cordis-plugin@stable` (plain `@the-librarian/cordis-plugin` is 1.x) to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
 
 The bundle patch reads your server and token from the [settings file](/reference/settings/) the installer wrote, so there is nothing to add to your shell profile.
 

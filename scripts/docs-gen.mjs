@@ -98,7 +98,7 @@ function renderCliDoc() {
     GENERATED_BANNER.trimEnd(),
     "",
     "```text",
-    cliUsage().trimEnd(),
+    cliUsage(false).trimEnd(),
     "```",
     "",
   ].join("\n");

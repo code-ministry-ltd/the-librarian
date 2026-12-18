@@ -3,17 +3,18 @@
 export const CLI_VERSION = "2.0.0-beta.3"; // x-release-please-version
 /** A pre-release (`2.0.0-beta.N`) is a 2.0 beta, published to npm `next`. */
 export const IS_PRERELEASE = CLI_VERSION.includes("-");
-/** Betas live on npm `next`; plain `@the-librarian/cli` (npm `latest`) is 1.x until the cutover. */
-export const CLI_PACKAGE = IS_PRERELEASE ? "@the-librarian/cli@next" : "@the-librarian/cli";
+/** 1.x uses npm latest. 2.x uses next for betas and stable for releases. */
+const releaseTag = IS_PRERELEASE ? "next" : "stable";
+export const CLI_PACKAGE = `@the-librarian/cli@${releaseTag}`;
 /** The Cordis plugin (Aeven, DeepSeek Harness) from the same npm tag as this CLI. */
-export const CORDIS_PLUGIN_PACKAGE = `@the-librarian/cordis-plugin${IS_PRERELEASE ? "@next" : ""}`;
+export const CORDIS_PLUGIN_PACKAGE = `@the-librarian/cordis-plugin@${releaseTag}`;
 export const DEFAULT_CLOUD_URL = "https://the-librarian.codeministry.net";
 export const DEFAULT_LOCAL_PORT = 8787;
 export const DEFAULT_LOCAL_HOST = "127.0.0.1";
 
-export function cliUsage(): string {
+export function cliUsage(prerelease = IS_PRERELEASE): string {
   return [
-    `The Librarian CLI${IS_PRERELEASE ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
+    `The Librarian CLI${prerelease ? " (2.0 beta)" : ""} — Lossless transcript memory & token analytics for AI agents`,
     "",
     "Usage:",
     "  librarian <command> [options]",
@@ -37,6 +38,7 @@ export function cliUsage(): string {
     `  --cloud-url <url>     Override Cloud origin (default ${DEFAULT_CLOUD_URL})`,
     "  --harnesses <list>    Comma-separated harnesses to wire (default: auto-detect all installed)",
     "                        Values: claude,codex,opencode,pi,hermes,antigravity,aeven,deepseek-harness",
+    "  --switch-codex        Switch an existing Librarian 1.x Codex connection to 2.0",
     "  --data-dir <path>     Self-hosted server data directory (default ~/.local/share/the-librarian)",
     "  --access <who>        Who can reach a local server: tailscale (recommended), local or network.",
     "                        Asked interactively when neither --access nor --host is given",

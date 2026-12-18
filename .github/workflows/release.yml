@@ -1,13 +1,16 @@
 name: Release
 
-# 2.x is in beta: it releases from `v2` as 2.0.0-beta.N, marked as a GitHub
-# pre-release and published to npm `next` only. `main`, npm `latest`, the Claude
-# marketplace and the docs site stay 1.x. 1.x installs look for updates at GitHub's
-# "latest release", which never includes a pre-release; the checks below enforce
-# that before anything is published.
+# Main prepares draft GitHub releases. Only a manual run publishes stable 2.x.
+# Keep GitHub Latest and npm latest on 1.x for existing installations.
 on:
   push:
-    branches: [v2]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable v2 release tag to publish, for example v2.0.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -18,77 +21,67 @@ concurrency:
 
 jobs:
   release-please:
-    name: Maintain rolling Release PR & cut tag/release
+    name: Maintain rolling Release PR and prepare draft release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      # Runs before release-please can create a tag or GitHub release. When the
-      # Release PR is merged, the manifest at HEAD already holds the version about to
-      # be released, so a stable version (which GitHub would make "latest", where
-      # 1.x installs update from) is refused before it exists.
-      - name: Refuse anything but a beta pre-release
-        run: |
-          set -euo pipefail
-          VERSION="$(jq -r '."."' .release-please-manifest.json)"
-          PRERELEASE="$(jq -r '.packages["."].prerelease // false' release-please-config.json)"
-          if [[ "${VERSION}" != *-* || "${PRERELEASE}" != "true" ]]; then
-            echo "::error::v2 only ships pre-releases: manifest version is ${VERSION}, config prerelease is ${PRERELEASE}."
-            exit 1
-          fi
+      - name: Require a draft release
+        run: jq -e '.packages["."].draft == true' release-please-config.json
 
       - uses: googleapis/release-please-action@v4
-        id: release
         with:
-          target-branch: v2
+          target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - name: Check the release stayed off 1.x's update channel
-        if: steps.release.outputs.release_created == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag_name }}
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          # Second line of defence after the check above: the new release must be a
-          # pre-release and GitHub's latest release must still be 1.x.
-          if [[ "${VERSION}" != *-* ]]; then
-            echo "::error::${VERSION} is not a pre-release version; v2 only ships betas. Marking ${TAG} as a pre-release and stopping."
-            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease --latest=false
-            exit 1
-          fi
-          if [[ "$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isPrerelease --jq .isPrerelease)" != "true" ]]; then
-            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --prerelease --latest=false
-          fi
-          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
-          if [[ "${LATEST}" == "${TAG}" || "${LATEST}" != v1.* ]]; then
-            echo "::error::GitHub's latest release is ${LATEST}, not a 1.x release. 1.x installs would update to it."
-            exit 1
-          fi
-          echo "${TAG} is a pre-release; latest release stays ${LATEST}."
-
   publish-npm:
-    name: Publish public v2 packages to npm
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    name: Publish stable packages and GitHub release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
+      - name: Find the reviewed release commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v2\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.* ]]
+          RELEASE="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft,isPrerelease,targetCommitish)"
+          SHA="$(jq -er 'select(.isDraft and (.isPrerelease | not)) | .targetCommitish' <<< "$RELEASE")"
+          RELEASE_ID="$(jq -er '.databaseId' <<< "$RELEASE")"
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)"
+          [[ "$STATUS" == identical || "$STATUS" == ahead ]]
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: ${{ steps.release.outputs.sha }}
+
+      - name: Verify the release commit and version
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          TAG_REFS="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          TAG_SHA="$(awk 'END { print $1 }' <<< "$TAG_REFS")"
+          [[ -z "$TAG_SHA" || "$TAG_SHA" == "$SHA" ]]
+          jq -e --arg version "$VERSION" '."." == $version' .release-please-manifest.json
 
       - uses: actions/setup-node@v4
         with:
@@ -106,48 +99,87 @@ jobs:
           # Only what gets published (the docs site and other apps can't block a release).
           pnpm --filter "@the-librarian/cli..." --filter @the-librarian/cordis-plugin --filter @the-librarian/pi-extension run build
 
-      - name: Fresh-machine install smoke against the release tag
+      - name: Fresh-machine install smoke against the release commit
         run: pnpm smoke:npm
 
-      - name: Check npm supports trusted publishing (>= 11.5.1)
+      - name: Check npm supports trusted publishing to dist-tags (>= 11.21.0)
         run: |
           set -euo pipefail
-          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm --version)" \
-            || npm install -g npm@^11.5.1
+          node -e 'const [a,b]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>=21))?0:1)' "$(npm --version)" \
+            || npm install -g npm@^11.21.0
           npm --version
 
       - name: Publish public packages (trusted publishing; idempotent)
         env:
-          VERSION: ${{ needs.release-please.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
           # Only needed for a package's first publish, before its npm trusted publisher
           # (this repo + .github/workflows/release.yml) can be configured.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          # Betas only: never move npm `latest`, which 1.x users install.
-          if [[ "${VERSION}" != *-* ]]; then
-            echo "::error::${VERSION} is not a pre-release version; refusing to publish from v2."
-            exit 1
-          fi
-          DIST_TAG="next"
+          check_legacy_tags() {
+            for PKG in @the-librarian/cli @the-librarian/pi-extension; do
+              npm view "$PKG" dist-tags --json --prefer-online \
+                | jq -e '(.latest | test("^1\\.")) and (.next | test("^2\\..*-"))'
+            done
+          }
+          check_legacy_tags
           OUT="${RUNNER_TEMP}/tarballs"
           mkdir -p "${OUT}"
-          # Dependencies first: cli -> server-node -> web -> core.
+          PACKAGES=()
+          TARBALLS=()
+          # Prepare every package before writing to the registry. The CLI goes last.
           for SPEC in \
             "@the-librarian/core:packages/core" \
             "@the-librarian/web:packages/web" \
             "@the-librarian/server-node:packages/server-node" \
-            "@the-librarian/cli:packages/cli" \
             "@the-librarian/cordis-plugin:integrations/cordis" \
-            "@the-librarian/pi-extension:integrations/pi"; do
+            "@the-librarian/pi-extension:integrations/pi" \
+            "@the-librarian/cli:packages/cli"; do
             PKG="${SPEC%%:*}"
             DIR="${SPEC#*:}"
-            if npm view "${PKG}@${VERSION}" version >/dev/null 2>&1; then
-              echo "${PKG}@${VERSION} already on npm — skipping."
+            VERSIONS="$(npm view "$PKG" versions --json --prefer-online)"
+            jq -e 'type == "array"' <<< "$VERSIONS" >/dev/null
+            if jq -e --arg version "$VERSION" 'index($version) != null' <<< "$VERSIONS" >/dev/null; then
+              [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]] || {
+                echo "::error::$PKG@$VERSION already exists but its stable tag points elsewhere."
+                exit 1
+              }
               continue
             fi
-            # pnpm pack rewrites workspace:* to the released version; npm publish does the
-            # trusted-publishing (OIDC) handshake and provenance.
-            TARBALL="$(cd "${DIR}" && pnpm pack --pack-destination "${OUT}" | tail -n1)"
-            npm publish "${TARBALL}" --access public --tag "${DIST_TAG}" --provenance
+            TARBALL="$(cd "$DIR" && pnpm pack --pack-destination "$OUT" | tail -n1)"
+            tar -xOf "$TARBALL" package/package.json \
+              | jq -e --arg name "$PKG" --arg version "$VERSION" '.name == $name and .version == $version'
+            PACKAGES+=("$PKG")
+            TARBALLS+=("$TARBALL")
           done
+          for INDEX in "${!PACKAGES[@]}"; do
+            PKG="${PACKAGES[$INDEX]}"
+            npm publish "${TARBALLS[$INDEX]}" --access public --tag stable --provenance
+            for ATTEMPT in {1..6}; do
+              if [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]]; then
+                break
+              fi
+              if [[ "$ATTEMPT" == 6 ]]; then
+                echo "::error::Expected $PKG@stable to resolve to $VERSION."
+                exit 1
+              fi
+              sleep 10
+            done
+          done
+          check_legacy_tags
+
+      - name: Publish the GitHub release without marking it Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          RELEASE_API="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+          gh api "$RELEASE_API" | jq -e --arg tag "$TAG" --arg sha "$SHA" \
+            '.draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $sha'
+          gh api --method PATCH "$RELEASE_API" --silent \
+            -F draft=false -f make_latest=false -f tag_name="$TAG" -f target_commitish="$SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.* ]]

@@ -10,10 +10,10 @@ DeepSeek Harness (`dsh`) shares the `@the-librarian/cordis-plugin` bundle (`cord
 1. Run the CLI installer:
 
 ```sh
-npx @the-librarian/cli@next install --harnesses deepseek-harness
+npx @the-librarian/cli@stable install --harnesses deepseek-harness
 ```
 
-2. Add `@the-librarian/cordis-plugin@next` (the 2.0 beta; plain `@the-librarian/cordis-plugin` is 1.x) to your DeepSeek Harness bundle (`dsh.bundle.patch` points to `cordis.dsh.patch.yml`).
+2. Add `@the-librarian/cordis-plugin@stable` (plain `@the-librarian/cordis-plugin` is 1.x) to your DeepSeek Harness bundle (`dsh.bundle.patch` points to `cordis.dsh.patch.yml`).
 
 The bundle patch reads your server and token from the [settings file](/reference/settings/) the installer wrote, so there is nothing to add to your shell profile.
 

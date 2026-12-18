@@ -588,7 +588,7 @@ class LibrarianProvider(_Base):
         if not has_endpoint and not has_token:
             return (
                 "Configure your Librarian /mcp endpoint and token with `hermes memory setup` "
-                "(or run `npx @the-librarian/cli@next install --harnesses hermes`)."
+                "(or run `npx @the-librarian/cli@stable install --harnesses hermes`)."
             )
         if not has_endpoint:
             return (

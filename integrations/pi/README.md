@@ -7,4 +7,4 @@ Connects Pi (`@earendil-works/pi-coding-agent`) to your Librarian 2.0 server wit
 - **Client-redacted automatic capture** (`agent_end`): captures user/assistant prose, failure-aware `toolCall`/`toolResult` breadcrumbs, compaction markers, and Pi assistant `usage` (`input`, `cacheRead`, `cacheWrite`, `output`, `cost.total`) + `model` + `provider`.
 - **Session privacy**: `!librarian private` toggles capture for this session. Ask the agent to continue a previous Librarian session.
 
-Run `npx @the-librarian/cli@next install --harnesses pi`. The extension reads the server URL and token from The Librarian's settings file (`~/.config/the-librarian/client.json`; `LIBRARIAN_CONFIG` names another), never from the `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN` that Librarian 1.x exports.
+Run `npx @the-librarian/cli@stable install --harnesses pi`. The extension reads the server URL and token from The Librarian's settings file (`~/.config/the-librarian/client.json`; `LIBRARIAN_CONFIG` names another), never from the `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN` that Librarian 1.x exports.

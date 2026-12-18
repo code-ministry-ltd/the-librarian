@@ -7,7 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import { createLibrarianApiClient, LibrarianApp } from "../src/index.js";
-import { WEB_VERSION } from "../src/version.js";
+import { CLI_INSTALL_COMMAND, WEB_VERSION } from "../src/version.js";
 
 /**
  * Native Node HTTP fetch helper for `happy-dom` tests (avoids happy-dom's `about:blank` CORS
@@ -303,7 +303,7 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     fireEvent.click(screen.getByRole("button", { name: /settings & connect/i }));
     const addendumBox = await screen.findByLabelText(/operator addendum/i);
     // With no paired machines, the hint shows the beta's install command (npm `next`, not 1.x).
-    expect(await screen.findByText("npx @the-librarian/cli@next install")).toBeTruthy();
+    expect(await screen.findByText(CLI_INSTALL_COMMAND)).toBeTruthy();
     fireEvent.change(addendumBox, { target: { value: "Prefer strict TypeScript." } });
     fireEvent.click(screen.getByRole("button", { name: /preview full \/primer\.md/i }));
     expect(screen.getAllByText(/Prefer strict TypeScript\./).length).toBeGreaterThanOrEqual(2);

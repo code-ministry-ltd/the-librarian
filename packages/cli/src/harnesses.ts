@@ -13,7 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_HARNESSES, clientConfigPath, resolveHome, type HarnessId } from "./client-config.js";
-import { CLI_PACKAGE, CORDIS_PLUGIN_PACKAGE, IS_PRERELEASE } from "./usage.js";
+import { CLI_PACKAGE, CLI_VERSION, CORDIS_PLUGIN_PACKAGE } from "./usage.js";
 
 const CONTINUE_MD = [
   "---",
@@ -97,6 +97,18 @@ function writeJsonAtomic(filePath: string, data: unknown, mode = 0o600): void {
   fs.renameSync(tmp, filePath);
 }
 
+const V1_CODEX_MARKER = /^\s*# librarian-config-version\s*=\s*["']?1["']?\s*$/m;
+
+function hasLegacyCodexConnection(config: string): boolean {
+  const table = config
+    .split(/^[ \t]*\[mcp_servers\.librarian\][ \t]*$/m)[1]
+    ?.split(/^[ \t]*\[/m, 1)[0];
+  return (
+    V1_CODEX_MARKER.test(config) ||
+    /^[ \t]*bearer_token_env_var[ \t]*=[ \t]*["']LIBRARIAN_AGENT_TOKEN["']/m.test(table ?? "")
+  );
+}
+
 function upsertCodexToml(existing: string, target: HarnessWireTarget): string {
   const lines = existing.split(/\r?\n/);
   const kept: string[] = [];
@@ -107,6 +119,7 @@ function upsertCodexToml(existing: string, target: HarnessWireTarget): string {
 
   for (const line of lines) {
     const trimmed = line.trim();
+    if (V1_CODEX_MARKER.test(trimmed)) continue;
     if (/^\[/.test(trimmed)) {
       if (inFeatures && !sawCodexHooks) {
         kept.push("codex_hooks = true");
@@ -270,7 +283,7 @@ function mergeCommandHooks(
         return (
           typeof command !== "string" ||
           (!command.includes(shellQuote(path.join(hooksDir, script))) &&
-            !(codex && command.endsWith(`/scripts/${script} # the-librarian-codex`)))
+            !(codex && command.endsWith(" # the-librarian-codex")))
         );
       });
       if (rest.length === group.hooks.length) return [entry];
@@ -342,7 +355,7 @@ function wireCommandHooks(
 }
 
 // Betas are on npm `next`; npm `latest` is the 1.x extension until the full cutover.
-const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension${IS_PRERELEASE ? "@next" : ""}`;
+const PI_EXTENSION_SOURCE = `npm:@the-librarian/pi-extension@${CLI_VERSION}`;
 const PI_EXTENSION_SOURCE_RE = /^npm:@the-librarian\/pi-extension(@.*)?$/;
 
 /** The `/mcp` URL saved by `hermes memory setup` (non-secret), or null. */
@@ -368,6 +381,7 @@ export function wireHarness(
   opts: {
     readonly env?: Readonly<Record<string, string | undefined>> | undefined;
     readonly dryRun?: boolean | undefined;
+    readonly switchCodex?: boolean | undefined;
   } = {},
 ): HarnessWireOutcome {
   const env = opts.env ?? process.env;
@@ -435,15 +449,18 @@ export function wireHarness(
     const configDir = path.dirname(clientConfigPath(env));
     const hookDir = path.join(configDir, "codex-hooks");
     const tomlPath = path.join(home, ".codex", "config.toml");
+    const existing = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, "utf8") : "";
+    if (hasLegacyCodexConnection(existing) && !opts.switchCodex) {
+      return {
+        harness,
+        wired: false,
+        files: [],
+        note: "Kept Codex connected to Librarian 1.x. Run the install command with --switch-codex to connect it to 2.0.",
+      };
+    }
     if (!dry) {
       const problem = wireCommandHooks(env, hookFile, configDir, hookDir, true);
       if (problem) return { harness, wired: false, files: [], note: problem };
-      let existing = "";
-      try {
-        existing = fs.readFileSync(tomlPath, "utf8");
-      } catch {
-        // Fresh Codex config.
-      }
       fs.mkdirSync(path.dirname(tomlPath), { recursive: true, mode: 0o700 });
       const tmp = `${tomlPath}.tmp-${process.pid}`;
       fs.writeFileSync(tmp, upsertCodexToml(existing, target), { encoding: "utf8", mode: 0o600 });

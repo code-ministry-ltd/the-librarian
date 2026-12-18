@@ -1,79 +1,27 @@
 ---
-title: 1.x and the 2.0 beta
-description: What The Librarian 2.0 beta is, why 1.x installs are unaffected, and how to try 2.0 without disturbing 1.x.
+title: For 1.x users
+description: Stay on The Librarian 1.x or move your Markdown vault to a side-by-side 2.0 installation.
 ---
 
-The Librarian 2.0 is a different product from 1.x, not an update to it. It is in **beta**: it may change a lot, and if it doesn't prove better than 1.x it may be dropped.
+You can keep using The Librarian 1.x. The 1.x CLI, Docker image and existing Claude Code marketplace plugin stay on 1.x. The [1.x documentation](/v1/) remains available.
 
-| | 1.x | 2.0 |
-|---|---|---|
-| What it keeps | Curated **memories**, handoffs and references in a markdown + git vault | Verbatim **transcripts**: every turn, failure-aware tool breadcrumbs and token usage, in SQLite + FTS5 |
-| Agent tools | 8 verbs, including write tools (`remember`, `store_handoff`, …) | 4 read-only tools: `list_sessions`, `search_sessions`, `read_session`, `query_sessions` |
-| Who writes | A curator LLM files and grooms memories | Nobody: capture hooks upload transcripts, and agents search them directly |
-| Slash commands | `/handoff`, `/takeover`, `/toggle-private` | [Session privacy](/guides/private-mode/) and conversational resume |
-| Server | Docker container (MCP on one port, dashboard on `:3042`) | Node.js service (22.16+), no Docker (MCP and dashboard on `:8787`) |
+## What changes in 2.0
 
-## Nothing changes for 1.x
+1.x collects curated memories, references, handoffs and journal entries in a Markdown vault. 2.0 archives coding sessions and token usage. It gives your agents four read-only tools to search and resume sessions. You can also import a 1.x vault as searchable documents. Its notes remain available, including the text of handoffs and journal entries. 2.0 uses conversational session resume in place of the old handoff workflow.
 
-The beta is published so that nothing a 1.x install uses moves:
+## Move your vault to 2.0
 
-| 1.x uses | During the beta |
-|---|---|
-| Server self-update (`librarian server update` and the update timer) | Betas are GitHub pre-releases, which 1.x never updates to, whatever its version. |
-| `npx @the-librarian/cli`, `@the-librarian/pi-extension`, `@the-librarian/cordis-plugin` | npm's `latest` tag stays 1.x. Betas are only on `next`. |
-| The Docker image `ghcr.io/code-ministry-ltd/the-librarian` | 2.0 has no Docker image, so every tag stays 1.x. |
-| The Claude Code plugin marketplace | Follows the `main` branch, which stays 1.x. |
-| Codex, OpenCode, Antigravity and Pi settings | Only change if you run the 2.0 installer on that machine (see below). |
-| Hermes settings and plugin | The 2.0 installer writes nothing into Hermes, and the Hermes plugin store lists the 1.x plugin. |
+1. On 1.54.10 or later, open **Vault → Download vault** to save a Markdown ZIP. You can also run `librarian export --vault` on the 1.x server.
+2. Install 2.0 beside 1.x with `npx @the-librarian/cli@stable install`. Follow the [install guide](/start-here/install/) to start the new server. The original server and vault stay in place. Back up the settings files of any harness you plan to move. Choose which harnesses to connect when the installer asks, or select none if you only want to try the dashboard.
+3. In the 2.0 dashboard, open **Settings & Connect → Import 1.x Vault** and upload the ZIP.
+4. Open **Sessions → Documents** to find your Markdown grouped by its original vault folders. If the import reports an oversized file, split that Markdown file, rebuild the ZIP and retry the whole upload. The failed upload is rolled back.
 
-## Trying the beta
+To bring in past coding sessions from your agent's own history, run `npx @the-librarian/cli@stable import` separately on each machine where those transcripts live.
 
-You can try it on the machine that runs 1.x. A spare computer or VM is still the most cautious choice.
+## Switch your agents when you're ready
 
-```sh
-npx @the-librarian/cli@next install
-npx @the-librarian/cli@next import   # backfill past conversations from your harnesses' own files
-```
+- **Codex** stays on 1.x until you rerun the 2.0 install command with `--switch-codex` and select Codex. Include the same server or pairing options you used for that machine.
+- **Claude Code** can use both versions. The 2.0 installer adds its own hooks and MCP connection. Your existing 1.x marketplace plugin can stay installed.
+- **Pi, OpenCode and Antigravity** share connection settings between versions. Select them in the 2.0 installer when you're ready to switch them.
 
-v2 starts with an empty shelf and fills it from the transcripts your harnesses already keep on disk. `import` redacts secrets, honours `.librarianignore` and skips private-mode stretches.
-
-### On a machine that also runs 1.x
-
-Your 1.x server and data are never touched. v2 keeps everything in its own folders, none of them inside 1.x's `~/.librarian` ([what is where](/reference/settings/)). If you point `--data-dir` at a 1.x data folder, v2 stops with "This folder holds Librarian 1.x data, so 2.x won't use it" and writes nothing there.
-
-v2 reads its settings only from its own [settings file](/reference/settings/), never from the `LIBRARIAN_*` variables 1.x sets in your shell. So a harness wired to v2 talks only to v2, and one still on 1.x talks only to 1.x.
-
-Each harness uses one version at a time. `install` switches every harness it finds to v2; limit it with `--harnesses` to keep the others on 1.x.
-
-- **Claude Code** can run both. The installer adds v2's own capture and primer hooks to `~/.claude/settings.json` and leaves the 1.x plugin alone, so each version captures to its own server. Install with `--harnesses claude`.
-- **Pi, Codex, OpenCode and Antigravity** switch to v2: 1.x and v2 use the same slot in their settings (the `librarian` MCP server, Pi's Librarian package), so v2 replaces 1.x's entry.
-- **Hermes** stays on 1.x. It has one Librarian memory provider at a time, and the plugin store installs the 1.x one. The v2 provider uses the URL and token saved with `hermes memory setup` first, the same place 1.x keeps them, so if you switch Hermes to v2 yourself, enter v2's URL and token there.
-
-To put harnesses back on 1.x, run `npx @the-librarian/cli@1 update`. For Pi, also remove the `npm:@the-librarian/pi-extension@next` entry from `~/.pi/agent/settings.json`.
-
-## Your 1.x memories
-
-v2 has no memory store; standing instructions belong in the [primer](/reference/primer/) addendum (Settings → Primer). A way to bring a 1.x vault into v2 as searchable documents is planned for a later beta.
-
-### What has no v2 equivalent
-
-- **Handoffs.** Ask the agent to continue a Librarian session. It lists recent sessions from any harness and loads the chosen one with `read_session(mode: "resume")`, so the next agent picks up from the actual conversation.
-- **`remember` / `recall`.** Agents search what actually happened with `search_sessions`, and read it with `read_session`.
-- **References and the journal.** `search_sessions` and `list_sessions` cover past conversations.
-- **The curator.** There is nothing to curate: v2 stores transcripts verbatim.
-
-## Staying on 1.x
-
-1.x stays available, at `1.54.9`. Nothing needs pinning while 2.0 is in beta. If 2.0 is ever released as stable, anything that fetches "the latest" version would move to it, so pin now if you want to be sure:
-
-| Part | Pin it to 1.x |
-|---|---|
-| The `librarian` CLI | `npx @the-librarian/cli@1 …`, or `npm i -g @the-librarian/cli@1` |
-| Docker image | `ghcr.io/code-ministry-ltd/the-librarian:v1` or `:v1.54.9` |
-| Claude Code plugin | `/plugin marketplace remove the-librarian`, then `/plugin marketplace add code-ministry-ltd/the-librarian#v1`, then reinstall the plugin. Removing a marketplace uninstalls its plugins, so the reinstall is required. |
-| Pi extension | `pi install npm:@the-librarian/pi-extension@1` |
-| Aeven / DeepSeek Harness | Mount `@the-librarian/cordis-plugin@1`. |
-
-1.x servers older than 1.54.9 would also update themselves to a stable 2.0. Check with `npx @the-librarian/cli@1 server status`, and update with `npx @the-librarian/cli@1 server update`.
-
-The 1.x documentation is archived in full at [/v1/](/v1/).
+To switch a harness back, restore its settings backup while your 1.x server is still running. For Codex that means both `~/.codex/config.toml` and `~/.codex/hooks.json`. If you need to wire Codex again, remove the 2.x Librarian MCP entry and its hooks before running `npx @the-librarian/cli@1 install`. For Pi you can also remove the versioned 2.x entry and reinstall `npm:@the-librarian/pi-extension`. Keep the original vault and server until you've confirmed you can find what you need in 2.0.

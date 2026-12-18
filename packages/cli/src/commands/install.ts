@@ -69,6 +69,7 @@ export interface InstallOptions {
   readonly port?: number | undefined;
   readonly machine?: string | undefined;
   readonly harnessesRaw?: string | undefined;
+  readonly switchCodex?: boolean | undefined;
   readonly noService?: boolean | undefined;
   readonly dryRun?: boolean | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -464,7 +465,11 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
 
   const wired: HarnessWireOutcome[] = [];
   for (const h of harnessesToWire) {
-    const outcome = wireHarness(h, { mcpUrl, token, machine }, { env, dryRun: dry });
+    const outcome = wireHarness(
+      h,
+      { mcpUrl, token, machine },
+      { env, dryRun: dry, switchCodex: opts.switchCodex },
+    );
     wired.push(outcome);
     out(`  [${outcome.harness}] ${outcome.note}`);
   }

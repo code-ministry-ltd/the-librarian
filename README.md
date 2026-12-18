@@ -10,7 +10,6 @@
 
 > **[Documentation →](https://librarian-docs.codeministry.net/)** — install, connect your agents, guides and reference.
 >
-> **This branch is The Librarian 2.0 beta.** It's a different product from 1.x, it may change a lot, and it may be dropped. Betas are published to npm's `next` tag: `npx @the-librarian/cli@next install`. Plain `@the-librarian/cli`, the Claude Code marketplace and the docs site are still 1.x, and 1.x servers never update themselves to a beta. The two can run on the same machine: 2.0 keeps its settings in one file of its own (`~/.config/the-librarian/client.json`) and reads none of 1.x's environment variables. See [1.x and the 2.0 beta](apps/docs/src/content/docs/start-here/upgrading-from-v1.md).
 
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
@@ -26,23 +25,25 @@
 You need Node.js 22.16 or newer (any current LTS: 22, 24 or 26). On the machine that will hold your sessions, one command asks who will connect (your other machines over Tailscale is recommended), starts the server as a background service (`systemd --user` on Linux, `launchd` on macOS) and wires every harness it finds:
 
 ```sh
-npx @the-librarian/cli@next install
+npx @the-librarian/cli@stable install
 ```
+
+Keep `@stable` in the command. The unqualified package still installs 1.x. See [For 1.x users](apps/docs/src/content/docs/start-here/upgrading-from-v1.md) to run both versions or move your vault.
 
 It ends by printing the dashboard and MCP server URLs, your admin token (you sign in to the dashboard with it) and a command for connecting another machine. [Install & Connect](apps/docs/src/content/docs/start-here/install.md) walks through it. Then backfill the conversations already on disk:
 
 ```sh
-npx @the-librarian/cli@next import
+npx @the-librarian/cli@stable import
 ```
 
 Other ways to connect:
 
 ```sh
 # Another machine: the command the server install printed (more codes in the dashboard's Settings & Connect)
-npx @the-librarian/cli@next install --remote http://<host>:8787 --pair-code XXXX-XXXX
+npx @the-librarian/cli@stable install --remote http://<host>:8787 --pair-code XXXX-XXXX
 
 # The Librarian Cloud (browser device login)
-npx @the-librarian/cli@next install --cloud
+npx @the-librarian/cli@stable install --cloud
 ```
 
 Details: [Install & connect](apps/docs/src/content/docs/start-here/install.md) and the [CLI reference](apps/docs/src/content/docs/reference/cli.md).

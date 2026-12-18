@@ -1,3 +1,4 @@
+import { CLI_PACKAGE } from "../src/usage.js";
 // `librarian install` on the server machine: who can connect, what it prints, and which token
 // this machine's harnesses get. Runs the real installer against a real config store; only the
 // external commands (tailscale, systemctl) and the running server's pairing endpoint are faked.
@@ -197,9 +198,9 @@ describe("librarian install on the server machine", () => {
     expect(text).toContain("Dashboard:       http://marvin.tail123.ts.net:8787");
     expect(text).toContain("MCP server URL:  http://marvin.tail123.ts.net:8787/mcp");
     expect(text).toContain(`Admin token:     ${adminToken}`);
-    expect(text).toContain("npx @the-librarian/cli@next admin-token");
+    expect(text).toContain(`npx ${CLI_PACKAGE} admin-token`);
     expect(text).toContain(
-      "npx @the-librarian/cli@next install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234",
+      `npx ${CLI_PACKAGE} install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234`,
     );
     expect(text).toMatch(/this code works once, for (9|10) minutes/);
     // Retried while the service started, then got a code.

@@ -110,6 +110,7 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       port: port ?? undefined,
       machine: stringFlag(flags, "machine"),
       harnessesRaw: stringFlag(flags, "harnesses"),
+      switchCodex: boolFlag(flags, "switch-codex"),
       noService: boolFlag(flags, "no-service"),
       dryRun: boolFlag(flags, "dry-run"),
       env: deps.env,

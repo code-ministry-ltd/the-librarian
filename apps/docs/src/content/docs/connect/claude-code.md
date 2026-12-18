@@ -8,7 +8,7 @@ Claude Code connects to The Librarian 2.0 via Streamable HTTP MCP (4 read-only s
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli@next install --harnesses claude
+npx @the-librarian/cli@stable install --harnesses claude
 ```
 
 This sets up everything Claude Code needs, with no plugin to install:
@@ -20,7 +20,7 @@ The hooks read the server and token from the [settings file](/reference/settings
 
 The hooks run `node`, so Node must be on the `PATH` Claude Code starts its hooks with. If `~/.claude/settings.json` can't be read as JSON, install leaves it alone and sets up search and commands only, saying capture was not wired.
 
-Use either these hooks or the Claude Code plugin from the marketplace, not both: with both, the primer is delivered twice and every turn is sent twice (the server keeps one copy). During the 2.0 beta the marketplace still serves the 1.x plugin, which is fine to keep alongside, since it talks to your 1.x server.
+Use either these hooks or the Claude Code plugin from the marketplace, not both: with both, the primer is delivered twice and every turn is sent twice (the server keeps one copy). The existing Librarian marketplace entry serves the 1.x plugin and can stay connected to your 1.x server.
 
 To remove the 2.x hooks, delete the entries whose command contains `the-librarian/claude-hooks` from `~/.claude/settings.json`.
 

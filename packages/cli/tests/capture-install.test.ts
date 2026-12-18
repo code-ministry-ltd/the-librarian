@@ -4,6 +4,7 @@ import os from "node:os";
 import { it, expect } from "vitest";
 import { wireHarness } from "../src/harnesses.js";
 import { runInstall } from "../src/commands/install.js";
+import { runCli } from "../src/index.js";
 it("installs only chosen harnesses, retaining other commands in shared hook groups", async ({
   onTestFinished,
 }) => {
@@ -114,3 +115,62 @@ it.each(["none", "invalid"])("does not configure agents on %s", async (answer) =
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+it.for(["CLI", "manual"])(
+  "keeps 1.x Codex wiring from a %s install until the user chooses to switch",
+  async (setup, { onTestFinished }) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "codex-v1-"));
+    onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
+    const dir = path.join(home, ".codex");
+    fs.mkdirSync(dir);
+    const config = path.join(dir, "config.toml");
+    const hooks = path.join(dir, "hooks.json");
+    const legacyConfig = [
+      ...(setup === "CLI" ? ['# librarian-config-version = "1"'] : []),
+      "[mcp_servers.librarian]",
+      'url = "http://localhost:3839/mcp"',
+      'bearer_token_env_var = "LIBRARIAN_AGENT_TOKEN"',
+      "",
+    ].join("\n");
+    const legacyHooks = JSON.stringify({
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              {
+                command:
+                  'LIBRARIAN_CODEX_ROOT="/old" node "/old/scripts/on-stop.mjs" # the-librarian-codex',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    fs.writeFileSync(config, legacyConfig);
+    fs.writeFileSync(hooks, legacyHooks);
+    const output: string[] = [];
+    const args = [
+      "install",
+      "--remote",
+      "http://localhost:8787",
+      "--token",
+      "synthetic",
+      "--harnesses",
+      "codex",
+    ];
+    const deps = { env: { HOME: home }, writeOut: (line: string) => output.push(line) };
+
+    expect(await runCli(args, deps)).toBe(0);
+    expect(output.join("\n")).toContain("--switch-codex");
+    expect(fs.readFileSync(config, "utf8")).toBe(legacyConfig);
+    expect(fs.readFileSync(hooks, "utf8")).toBe(legacyHooks);
+
+    expect(await runCli([...args, "--switch-codex"], deps)).toBe(0);
+    expect(fs.readFileSync(config, "utf8")).toContain("http://localhost:8787/mcp");
+    expect(fs.readFileSync(config, "utf8")).not.toContain("LIBRARIAN_AGENT_TOKEN");
+    expect(fs.readFileSync(hooks, "utf8")).not.toContain("/old/scripts");
+    output.length = 0;
+    expect(await runCli(["update"], deps)).toBe(0);
+    expect(output.join("\n")).not.toContain("--switch-codex");
+  },
+);

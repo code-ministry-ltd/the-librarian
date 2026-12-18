@@ -8,7 +8,7 @@ OpenCode connects to The Librarian 2.0 via its remote MCP configuration (`~/.con
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli@next install --harnesses opencode
+npx @the-librarian/cli@stable install --harnesses opencode
 ```
 
 This adds the `mcp.librarian` remote Streamable HTTP entry (with `Authorization` and `X-Librarian-Harness: opencode`).

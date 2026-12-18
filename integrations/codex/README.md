@@ -7,4 +7,4 @@ Connects OpenAI Codex CLI to your Librarian 2.0 server (self-hosted or Cloud):
 - **Automatic client-redacted capture** on `UserPromptSubmit`, `Stop`, and `SessionEnd`: captures canonical user/assistant prose, failure-aware tool breadcrumbs (`function_call` / `custom_tool_call` / `mcp_tool_call_end` / `patch_apply_end`), `context_compacted` markers, and OpenAI token usage (`token_count` with `input_uncached = input_tokens - cached_input_tokens` and `model` from `turn_context` / `session_meta`).
 - **Session privacy**: `!librarian private` toggles capture for this session. Ask the agent to continue a previous Librarian session.
 
-Install via `npx @the-librarian/cli@next install` (requires `codex_hooks = true` under `[features]` in `~/.codex/config.toml`).
+Install via `npx @the-librarian/cli@stable install` (requires `codex_hooks = true` under `[features]` in `~/.codex/config.toml`).

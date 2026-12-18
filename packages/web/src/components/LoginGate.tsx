@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { LibrarianApiClient } from "../lib/api.js";
+import { CLI_COMMAND } from "../version.js";
 import type { ColorScheme } from "../lib/theme.js";
 
 export interface LoginGateProps {
@@ -54,9 +55,9 @@ export function LoginGate({ api, theme, onAuthenticated }: LoginGateProps) {
 
           <p className="rr-muted" style={{ margin: 0, fontSize: "0.9rem" }}>
             Sign in with the admin token the installer showed you. To see it again, run{" "}
-            <span className="rr-mono">npx @the-librarian/cli@next admin-token</span> on the server.
-            Your browser keeps an <span className="rr-mono">HttpOnly</span> cookie and never stores
-            the token itself.
+            <span className="rr-mono">{CLI_COMMAND} admin-token</span> on the server. Your browser
+            keeps an <span className="rr-mono">HttpOnly</span> cookie and never stores the token
+            itself.
           </p>
 
           {error ? (

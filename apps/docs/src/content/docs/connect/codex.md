@@ -8,14 +8,14 @@ Codex connects to The Librarian 2.0 via `[mcp_servers.librarian]` in `~/.codex/c
 ## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli@next install --harnesses codex
+npx @the-librarian/cli@stable install --harnesses codex
 ```
 
 The installer enables `[features] codex_hooks = true` and upserts `[mcp_servers.librarian]` + `[mcp_servers.librarian.http_headers]` (`Authorization` and `X-Librarian-Harness: codex`) in `~/.codex/config.toml` without disturbing other MCP entries.
 
 The installer merges capture commands into `~/.codex/hooks.json`. Restart Codex, inspect the new commands and approve trusted hooks when prompted. To disable capture, remove only the commands pointing into `the-librarian/codex-hooks` and restart Codex. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
-Running `npx @the-librarian/cli@next update` replaces the old Beta 1 Librarian capture hooks with the current hooks while preserving other Codex hooks.
+If Codex already uses Librarian 1.x, the installer keeps its connection and hooks. Add `--switch-codex` to the 2.0 install command when you want to move Codex to 2.0.
 
 ## What gets captured
 

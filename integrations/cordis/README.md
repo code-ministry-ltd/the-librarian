@@ -15,6 +15,6 @@ Cordis plugin bundle for **Aeven** (`avn`) and **DeepSeek Harness** (`dsh`) conn
 
 ## Configuration
 
-The plugin reads the server URL, token and machine-wide switches (`machine`, `autoSave`, `allowPrivateMode`) from The Librarian's settings file, `~/.config/the-librarian/client.json`, written by `npx @the-librarian/cli@next install`. `LIBRARIAN_CONFIG` names a different file. No other environment variables are read: Librarian 1.x exports `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN` for its own server.
+The plugin reads the server URL, token and machine-wide switches (`machine`, `autoSave`, `allowPrivateMode`) from The Librarian's settings file, `~/.config/the-librarian/client.json`, written by `npx @the-librarian/cli@stable install`. `LIBRARIAN_CONFIG` names a different file. No other environment variables are read: Librarian 1.x exports `LIBRARIAN_MCP_URL` / `LIBRARIAN_AGENT_TOKEN` for its own server.
 
 The plugin's own config (`endpoint`, `token`, `machine`, `autoSave`, `allowPrivateMode`) overrides the settings file when set.
