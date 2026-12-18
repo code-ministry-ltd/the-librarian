@@ -23,6 +23,7 @@ Commands:
   doctor                 Diagnose token, server reachability, harness CLIs
   config                 Show or set MCP URL, token, server URL
   server                 Self-host the Librarian server (run `server` for its commands)
+  export --vault         Save librarian-vault.zip on the Docker host
   import                 Import past conversations into memories and the journal
   self-update            Update the librarian CLI itself
   report                 Push this machine's state to the server
@@ -88,6 +89,7 @@ Commands:
   backup                        Push the memory vault to the configured GitHub remote
   restore [--secret-key <hex>] [--force]
                                 Clone the backup remote into the data dir (re-supply the master key)
+  export --vault                Print the Markdown ZIP as base64 for the host CLI
   export [--format ndjson|json] Dump memories to stdout
   migrate-data-dir [--data-dir <path>]
                                 Migrate a pre-1.0 data dir (reports, never deletes)

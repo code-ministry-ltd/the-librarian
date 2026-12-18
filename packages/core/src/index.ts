@@ -1,4 +1,5 @@
 export * from "./constants.js";
+export { exportVaultZip } from "./vault-export.js";
 export {
   type ActorKind,
   type CallerAliasMap,

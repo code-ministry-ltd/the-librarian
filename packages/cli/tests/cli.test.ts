@@ -10,6 +10,32 @@ import { withStore } from "../../../test/helpers.js";
 import { runCli } from "../src/runtime.js";
 
 describe("CLI runtime", () => {
+  it("exports Markdown to the Docker transport without changing the JSON export", async () => {
+    await withStore(async (store) => {
+      store.vaultFiles.createFile("references/export.md", "# Export\n");
+      const result = await runCli(["export", "--vault"], store);
+      expect(result.exitCode).toBe(0);
+      expect(
+        Buffer.from(result.stdout, "base64").includes(Buffer.from("references/export.md")),
+      ).toBe(true);
+      const inline = await runCli(["export", "--vault=true"], store);
+      expect(
+        Buffer.from(inline.stdout, "base64").includes(Buffer.from("references/export.md")),
+      ).toBe(true);
+      for (const flags of [
+        ["--vault", "output.zip"],
+        ["--vault=false"],
+        ["--vault", "--format", "json"],
+        ["--valut"],
+      ]) {
+        const invalid = await runCli(["export", ...flags], store);
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stdout).toMatch(/^Usage: [^\n]+$/);
+      }
+      const json = await runCli(["export", "--format", "json"], store);
+      expect(JSON.parse(json.stdout)).toBeDefined();
+    });
+  });
   // Spec 073 T1. `refs add <url>` fetches over the network, so the runtime has
   // to be able to await. Structural only: every existing command stays
   // synchronous internally and is simply awaited by the dispatcher.
