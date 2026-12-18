@@ -20,7 +20,7 @@ Run the shell command inside the harness. The CLI refuses to guess the session f
 
 ## Historical imports
 
-Keep the privacy records in `~/.local/state/the-librarian/<harness>/privacy/` (or under `$XDG_STATE_HOME`) with the transcripts. These local timestamps let `librarian import` skip private intervals after normal capture resumes. If you copy transcripts without those records, the importer cannot reconstruct the intervals. When you upgrade from an earlier beta, automatic transcript replay skips messages from before the upgrade. Earlier betas only recorded privacy in conversation text. After upgrading, import skips sessions that may predate these records. Exclude any previously private histories without local records before using `librarian import --include-legacy`.
+Keep the privacy records in `~/.local/state/the-librarian/<harness>/privacy/` (or under `$XDG_STATE_HOME`) with the transcripts. These local timestamps let `librarian import` skip private intervals after normal capture resumes. If you copy transcripts without those records, the importer cannot reconstruct the intervals. Earlier betas did not create these records. Exclude any older private conversations before importing or resuming them.
 
 ## When privacy is disabled
 

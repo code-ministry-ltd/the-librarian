@@ -480,7 +480,6 @@ export async function runInstall(opts: InstallOptions = {}): Promise<InstallResu
     // Keep the machine's privacy opt-outs (from client.json, or once from the shell).
     ...carried.optOuts,
     wiredHarnesses: wired.filter((w) => w.wired).map((w) => w.harness),
-    liveCaptureSince: previous ? (previous.liveCaptureSince ?? Date.now()) : 0,
     updatedAt: new Date().toISOString(),
   };
 

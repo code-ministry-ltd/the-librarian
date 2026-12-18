@@ -1,4 +1,4 @@
-// Pi per-session capture state (atomic 0600 file, fail-closed on legacy/corrupt state).
+// Pi per-session capture state (atomic 0600 file).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,6 @@ import { pruneOldCursors, safeSegment } from "./capture-helpers.mjs";
 interface CaptureState {
   seq: number;
   turnSeq: number;
-  private: boolean;
   hasPublic: boolean;
 }
 
@@ -20,7 +19,7 @@ export function statePath(dataDir: string, convId: string): string {
 }
 
 function freshCaptureState(): CaptureState {
-  return { seq: 0, turnSeq: 0, private: false, hasPublic: false };
+  return { seq: 0, turnSeq: 0, hasPublic: false };
 }
 
 export function readCaptureState(dataDir: string, convId: string): CaptureState {
@@ -31,8 +30,6 @@ export function readCaptureState(dataDir: string, convId: string): CaptureState 
       typeof parsed.seq === "number" && Number.isInteger(parsed.seq) && parsed.seq >= 0
         ? parsed.seq
         : 0;
-    // Fail closed if a legacy/corrupt state file advanced seq without an explicit boolean `private`.
-    if (seq > 0 && typeof parsed.private !== "boolean") return freshCaptureState();
     return {
       seq,
       turnSeq:
@@ -41,7 +38,6 @@ export function readCaptureState(dataDir: string, convId: string): CaptureState 
         parsed.turnSeq >= 0
           ? parsed.turnSeq
           : 0,
-      private: parsed.private === true,
       hasPublic: typeof parsed.hasPublic === "boolean" ? parsed.hasPublic : seq > 0,
     };
   } catch {
@@ -60,7 +56,6 @@ export function writeCaptureState(dataDir: string, convId: string, state: Captur
       JSON.stringify({
         seq: state.seq,
         turnSeq: state.turnSeq,
-        private: Boolean(state.private),
         hasPublic: Boolean(state.hasPublic),
       }),
       { encoding: "utf8", mode: 0o600 },

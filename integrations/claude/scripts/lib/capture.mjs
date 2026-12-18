@@ -120,9 +120,7 @@ export async function runCapture(hook, env, deps = {}) {
       });
 
       const tracker = createPrivateTracker({
-        liveCaptureSince: settings.liveCaptureSince,
         history: privacyHistory(env, "claude", sessionId),
-        startPrivate: cursor.private,
         startTurnSeq: cursor.turnSeq,
         allowPrivateMode,
       });
@@ -151,7 +149,6 @@ export async function runCapture(hook, env, deps = {}) {
           offset: nextOffset,
           seq: cursor.seq,
           turnSeq: endTurnSeq,
-          private: endPrivate,
           pendingTools: endPrivate ? {} : extracted.pendingTools,
           seenUsageIds: extracted.seenUsageIds,
         };
@@ -191,7 +188,6 @@ export async function runCapture(hook, env, deps = {}) {
         offset: nextOffset,
         seq: publicPayload ? nextSeq : cursor.seq,
         turnSeq: endTurnSeq,
-        private: endPrivate,
         pendingTools: endPrivate ? {} : extracted.pendingTools,
         seenUsageIds: extracted.seenUsageIds,
       };

@@ -139,9 +139,7 @@ export async function runCapture(hook, env, deps = {}) {
       });
 
       const tracker = createPrivateTracker({
-        liveCaptureSince: settings.liveCaptureSince,
         history: privacyHistory(env, "antigravity", conversationId),
-        startPrivate: cursor.private,
         startTurnSeq: cursor.turnSeq,
         allowPrivateMode,
       });
@@ -170,7 +168,6 @@ export async function runCapture(hook, env, deps = {}) {
           offset: nextOffset,
           seq: cursor.seq,
           turnSeq: endTurnSeq,
-          private: endPrivate,
           pendingCalls: endPrivate ? {} : extracted.pendingCalls,
         };
         writeCursor(dataDir, conversationId, cursor);
@@ -205,7 +202,6 @@ export async function runCapture(hook, env, deps = {}) {
         offset: nextOffset,
         seq: publicPayload ? nextSeq : cursor.seq,
         turnSeq: endTurnSeq,
-        private: endPrivate,
         pendingCalls: endPrivate ? {} : extracted.pendingCalls,
       };
       writeCursor(dataDir, conversationId, cursor);

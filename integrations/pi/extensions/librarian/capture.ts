@@ -88,9 +88,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
     const serverPolicy = readServerPolicy(dataDir);
     const allowPrivateMode = resolveAllowPrivateMode(settings, serverPolicy.allowPrivateMode);
     const tracker = createPrivateTracker({
-      liveCaptureSince: settings.liveCaptureSince,
       history: privacyHistory(env, "pi", convId),
-      startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
       allowPrivateMode,
     });
@@ -117,30 +115,7 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
       privateUsage,
     });
 
-    if (!publicPayload && !privateUsagePayload) {
-      writeCaptureState(dataDir, convId, {
-        seq: prior.seq,
-        turnSeq: endTurnSeq,
-        private: endPrivate,
-        hasPublic: prior.hasPublic,
-      });
-      return { posted: false, skipped: "no-new-turns" };
-    }
-
-    const persistPrivateFailClosed = (): void => {
-      // Fail closed on privacy: Pi's agent_end only passes the current turn's
-      // messages. Preserve privacy across delivery failures on the
-      // next turn. Even if the usage POST fails transiently, persist `private: true`
-      // so subsequent private turns can never upload in plaintext.
-      if (allowPrivateMode && endPrivate && !prior.private) {
-        writeCaptureState(dataDir, convId, {
-          seq: prior.seq,
-          turnSeq: prior.turnSeq,
-          private: true,
-          hasPublic: prior.hasPublic,
-        });
-      }
-    };
+    if (!publicPayload && !privateUsagePayload) return { posted: false, skipped: "no-new-turns" };
 
     let lastAck: PostDeltaAck | undefined;
     for (const payload of [publicPayload, privateUsagePayload]) {
@@ -150,12 +125,10 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
         ack = await post(url, payload, token);
       } catch (err) {
         log(`ship failed: ${err instanceof Error ? err.message : "network error"}`);
-        persistPrivateFailClosed();
         return { posted: false, skipped: "post-failed" };
       }
       if (!ack || !ack.ok) {
         log(`ship not acked (status ${ack ? ack.status : "?"})`);
-        persistPrivateFailClosed();
         return { posted: false, skipped: "not-acked", ack };
       }
       lastAck = ack;
@@ -164,7 +137,6 @@ export async function runCapture(input: CaptureInput, deps: CaptureDeps): Promis
     writeCaptureState(dataDir, convId, {
       seq: nextSeq,
       turnSeq: endTurnSeq,
-      private: endPrivate,
       hasPublic: prior.hasPublic || publicPayload !== null,
     });
     return { posted: true, ack: lastAck };

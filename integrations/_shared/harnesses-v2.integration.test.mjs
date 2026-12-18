@@ -33,44 +33,6 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (Layer 3)", () => {
   const servers = [];
   const tempDirs = [];
-  it("keeps a post-upgrade compaction from quoting a private legacy message", async () => {
-    const srv = await bootServer();
-    const home = makeTempDir("claude-upgrade-");
-    const env = {
-      ...configEnv({
-        mcpUrl: srv.url + "/mcp",
-        token: srv.configStore.getConfig().adminToken,
-        machine: "desk",
-        liveCaptureSince: 2000,
-      }),
-      HOME: home,
-      CLAUDE_PLUGIN_DATA: home,
-    };
-    const file = path.join(home, "old.jsonl");
-    fs.writeFileSync(
-      file,
-      [
-        { type: "user", message: { role: "user", content: "legacy secret" } },
-        { type: "summary", summary: "legacy secret" },
-        { type: "user", message: { role: "user", content: "visible" } },
-      ]
-        .map((row, i) =>
-          JSON.stringify({ ...row, timestamp: new Date(1000 * (i + 1)).toISOString() }),
-        )
-        .join("\n") + "\n",
-    );
-    const spy = makeWireSpy();
-    await runClaudeCapture(
-      { session_id: "old", transcript_path: file, cwd: home, hook_event_name: "Stop" },
-      env,
-      { post: spy.post },
-    );
-    expect(spy.sent.flatMap((r) => r.payload.turns).map((t) => t.text)).toEqual([
-      "Context compacted",
-      "visible",
-    ]);
-    expect(JSON.stringify(spy.sent)).not.toContain("legacy secret");
-  });
   it("hides a private call whose result arrives in a public capture window and on replay", async () => {
     const srv = await bootServer();
     const home = makeTempDir("claude-call-");
@@ -129,7 +91,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
       "Context compacted",
     ]);
   });
-  it("resolves a cached denial before confirming a shell toggle and sending anonymous usage", async () => {
+  it("uses the same cached policy for the shell toggle and capture", async () => {
     const srv = await bootServer();
     const id = "11111111-2222-4333-8444-999999999999";
     const home = makeTempDir("codex-toggle-");
@@ -145,6 +107,9 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const dir = path.join(env.XDG_STATE_HOME, "the-librarian", "codex");
     writeServerPolicy(dir, { allowPrivateMode: false });
     const lines = [];
+    expect(await runCli(["private"], { env, writeErr: (s) => lines.push(s) })).toBe(1);
+    expect(lines.pop()).toContain("organisation");
+    writeServerPolicy(dir, { allowPrivateMode: true });
     expect(await runCli(["private"], { env, writeOut: (s) => lines.push(s) })).toBe(0);
     expect(lines[0]).toContain("now ON");
     const file = path.join(home, "rollout.jsonl");
@@ -548,7 +513,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     expect(compSpy.sent[0].payload.turns[0].text).toContain("audited work");
   });
 
-  it("Claude Code fails closed on oversized (>256 KiB) lines, corrupt JSONL, legacy cursors, and resets state on rotation", async () => {
+  it("Claude Code fails closed on oversized (>256 KiB) lines, corrupt JSONL and resets state on rotation", async () => {
     const srv = await bootServer();
     const adminToken = srv.configStore.getConfig().adminToken;
     const workDir = makeTempDir("librarian-claude-edge-");
@@ -561,7 +526,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
       CLAUDE_PLUGIN_DATA: pluginData,
     };
 
-    // 1. Oversized single line (>256 KiB) holds cursor (never skips past a possible private toggle!).
+    // 1. Oversized single line (>256 KiB) holds cursor.
     const bigFile = path.join(workDir, "oversized.jsonl");
     fs.writeFileSync(
       bigFile,
@@ -590,34 +555,19 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     expect(corruptRes).toEqual({ posted: false, skipped: "corrupt-jsonl" });
     expect(spy.sent).toHaveLength(0);
 
-    boundaries(env, "claude", "legacy-1", 1, 2);
-    // 3. Legacy cursor (`offset > 0` without boolean `private`) resets cleanly to 0 and rescans!
-    const legacyFile = path.join(workDir, "legacy.jsonl");
-    fs.writeFileSync(
-      legacyFile,
-      `${JSON.stringify({ type: "user", message: { role: "user", content: `${PRIVATE_ON} must stay private` } })}\n` +
-        `${JSON.stringify({ type: "user", message: { role: "user", content: "private follow-up" } })}\n`,
-    );
+    // A rotated transcript starts at byte zero.
+    const rotatedFile = path.join(workDir, "rotated.jsonl");
     fs.mkdirSync(path.join(pluginData, "cursors"), { recursive: true });
     fs.writeFileSync(
-      claudeCursorPath(pluginData, "legacy-1"),
-      JSON.stringify({ offset: 40, seq: 1 }),
+      claudeCursorPath(pluginData, "rotated-1"),
+      JSON.stringify({ offset: 10000, seq: 1 }),
     );
-    const legRes = await runClaudeCapture(
-      { session_id: "legacy-1", transcript_path: legacyFile, cwd: repoDir },
-      env,
-      { post: spy.post },
-    );
-    expect(legRes.posted).toBe(false);
-    expect(spy.sent).toHaveLength(0); // Rescanned from 0, with private history, shipped NOTHING!
-
-    // 4. Transcript shrink/rotation resets `private: true` back to false cleanly.
     fs.writeFileSync(
-      legacyFile,
+      rotatedFile,
       `${JSON.stringify({ type: "user", timestamp: "2026-01-01T00:00:00Z", message: { role: "user", content: "Fresh rotated public session" } })}\n`,
     );
     const rotRes = await runClaudeCapture(
-      { session_id: "legacy-1", transcript_path: legacyFile, cwd: repoDir },
+      { session_id: "rotated-1", transcript_path: rotatedFile, cwd: repoDir },
       env,
       { post: spy.post },
     );
@@ -777,55 +727,6 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     expect(usage.overview.private_calls).toBe(1);
   });
 
-  it("OpenCode: a fresh cursor skips pre-upgrade messages without interpreting legacy confirmations", async () => {
-    const srv = await bootServer();
-    const env = configEnv({
-      mcpUrl: srv.url + "/mcp",
-      token: srv.configStore.getConfig().adminToken,
-      machine: "desk",
-      liveCaptureSince: 5000,
-    });
-    const messages = [
-      "earlier public message",
-      "Private mode is ON. [librarian:private=on]",
-      "hidden prose",
-      "Private mode is OFF. [librarian:private=off]",
-      "new public message",
-    ].map((text, i) => ({
-      info: {
-        id: String(i),
-        role: i % 2 ? "user" : "assistant",
-        ...(i === 0 ? { modelID: "old", tokens: { input: 10 } } : {}),
-        time: { created: (i + 1) * 1000, completed: (i + 1) * 1000 + 1 },
-      },
-      parts: [{ type: "text", text }],
-    }));
-    const before = configEnv({
-      mcpUrl: srv.url + "/mcp",
-      token: srv.configStore.getConfig().adminToken,
-      machine: "desk",
-    });
-    await runOpenCodeCapture({
-      sessionID: "resumed",
-      messages: messages.slice(0, 1),
-      env: before,
-      ended: true,
-    });
-    const spy = makeWireSpy();
-    await runOpenCodeCapture(
-      { sessionID: "resumed", messages, env, ended: true },
-      { store: makeCursorStore(), post: spy.post },
-    );
-    expect(spy.sent.flatMap((r) => r.payload.turns).map((t) => t.text)).toEqual([
-      "new public message",
-    ]);
-    expect(
-      srv.sqlite.db
-        .exec("SELECT text FROM turns WHERE session_id=? ORDER BY seq", ["resumed"])
-        .rows.map((r) => r.text),
-    ).toEqual(["earlier public message", "new public message"]);
-    expect(srv.sqlite.db.exec("SELECT id FROM usage_events").rows).toHaveLength(1);
-  });
   it("OpenCode: waits for in-flight running tool before advancing cursor, captures compaction, assistant tokens/cost, private stripping, and cached primer", async () => {
     const srv = await bootServer();
     const adminToken = srv.configStore.getConfig().adminToken;

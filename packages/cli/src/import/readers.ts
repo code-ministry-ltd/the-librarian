@@ -57,7 +57,6 @@ interface RawImportEvent {
 
 export interface ImportedConversation {
   readonly authoritative?: boolean;
-  readonly missingEventTime?: boolean;
   readonly harness: HarnessId;
   readonly convId: string;
   readonly machine: string;
@@ -1093,7 +1092,6 @@ async function readCordisFamily(
       let cwd: string | undefined;
       const decoder = createCordisDecoder(convId);
       const events: RawImportEvent[] = [];
-      let missingEventTime = false;
       const fallback = privacyHistory(env, harness, convId).length
         ? ""
         : before.mtime.toISOString();
@@ -1118,7 +1116,6 @@ async function readCordisFamily(
         }
         // File modification time dates the copy, never the original conversation.
         const timestamp = toIso(row.time ?? row.timestamp);
-        if (!timestamp) missingEventTime = true;
         decoder.push(
           { type, data, ...(typeof row.seq === "number" ? { seq: row.seq } : {}) },
           timestamp ?? fallback,
@@ -1163,7 +1160,6 @@ async function readCordisFamily(
       if (conv)
         conversations.push({
           ...conv,
-          missingEventTime,
           authoritative: Date.now() - before.mtimeMs > 300000 && /\.(?:gz|zstd)$/.test(file),
         });
     } catch {

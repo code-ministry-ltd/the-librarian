@@ -48,7 +48,6 @@ Server subcommands:
 
 Import options:
   --harness <list>      Comma-separated harnesses to import (default: all 8)
-  --include-legacy      Include pre-upgrade transcripts that may lack privacy records
   --since <YYYY-MM-DD>  Only import sessions with activity on or after this UTC date
   --direct              Write directly into local SQLite under --data-dir instead of POST /transcript
   --data-dir <path>     Local server data directory (with --direct)

@@ -482,7 +482,6 @@ export function loadSettings(env = process.env, configPath = clientConfigPath(en
     token,
     machine: str(cfg?.machine).slice(0, 120) || hostnameLabel(),
     autoSave: cfg?.autoSave !== false,
-    ...(cfg?.liveCaptureSince > 0 ? { liveCaptureSince: cfg.liveCaptureSince } : {}),
     allowPrivateMode: cfg?.allowPrivateMode !== false,
   };
 }
@@ -685,23 +684,12 @@ export function privacyHistory(env, harness, id) {
 export function togglePrivacy(env, harness, id) {
   const file = privacyFile(env, harness, id);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const lock = file + ".lock";
-  const fd = fs.openSync(lock, "wx", 0o600);
-  try {
-    const times = privacyHistory(env, harness, id);
-    const now = Date.now();
-    if (now < (times.at(-1) ?? 0)) throw new Error("Check system clock");
-    times.push(now);
-    fs.writeFileSync(fd, JSON.stringify(times));
-    fs.fsyncSync(fd);
-    fs.renameSync(lock, file);
-    return times.length % 2 === 1;
-  } catch (e) {
-    fs.rmSync(lock, { force: true });
-    throw e;
-  } finally {
-    fs.closeSync(fd);
-  }
+  const times = privacyHistory(env, harness, id);
+  times.push(Date.now());
+  const temp = file + ".tmp-" + process.pid;
+  fs.writeFileSync(temp, JSON.stringify(times), { mode: 0o600 });
+  fs.renameSync(temp, file);
+  return times.length % 2 === 1;
 }
 
 export function privacyConfirmation(active) {
@@ -721,7 +709,6 @@ function privateAt(times, ts) {
 
 export function createPrivateTracker({
   history = [],
-  liveCaptureSince = 0,
   startPrivate = false,
   startTurnSeq = 0,
   allowPrivateMode = true,
@@ -729,9 +716,6 @@ export function createPrivateTracker({
   const times = allowPrivateMode ? history : [];
   const priv = allowPrivateMode && (times.length ? times.length % 2 === 1 : Boolean(startPrivate));
   let uncertain = false;
-  // Automatic replays can include earlier beta sessions without privacy records.
-  // Only an explicit import may backfill those messages.
-  const beforeUpgrade = (ts) => liveCaptureSince > 0 && !(Date.parse(ts) >= liveCaptureSince);
   const hidden = (ts) => uncertain || (times.length ? privateAt(times, ts) : priv);
   let turnSeq = Number.isInteger(startTurnSeq) && startTurnSeq >= 0 ? startTurnSeq : 0;
   const publicTurns = [];
@@ -746,25 +730,11 @@ export function createPrivateTracker({
     }
     uncertain = false;
     if (
-      beforeUpgrade(turn.ts) ||
-      (turn.role === "tool" && turn.callTs !== undefined && beforeUpgrade(turn.callTs))
-    ) {
-      // Reserve the old transcript positions when a volatile cursor restarts at zero.
-      turnSeq = Math.max(turnSeq + 1, Number.isInteger(turn.seq) ? turn.seq : 0);
-      return;
-    }
-    if (
       hidden(turn.ts) ||
       (turn.role === "tool" && turn.callTs !== undefined && hidden(turn.callTs))
     )
       return;
-    // A later summary can quote any private turn, even after privacy is off.
-    const rawText =
-      times.length && turn.role === "compaction"
-        ? "Context compacted"
-        : typeof turn.text === "string"
-          ? turn.text
-          : "";
+    const rawText = typeof turn.text === "string" ? turn.text : "";
     const cleanText = redactSecrets(rawText).redacted;
     if (!cleanText) return;
 
@@ -791,7 +761,7 @@ export function createPrivateTracker({
 
   function observeUsage(usageEvent, anonymous = false) {
     if (!usageEvent || typeof usageEvent !== "object") return;
-    if (!usageEvent.id || !usageEvent.model || beforeUpgrade(usageEvent.ts)) return;
+    if (!usageEvent.id || !usageEvent.model) return;
 
     const isPriv = (allowPrivateMode && anonymous) || hidden(usageEvent.ts);
     const clean = {

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -522,20 +523,9 @@ def toggle_privacy(session_id: str, env: Mapping[str, str] | None = None) -> boo
     """Same atomic, per-session UTC millisecond boundaries as the JS importer."""
     file = _ledger(session_id, env)
     file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    lock = Path(str(file) + ".lock")
-    fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(fd, "w") as writer:
-            times = privacy_history(session_id, env)
-            now = time.time_ns() // 1_000_000
-            if times and now < times[-1]:
-                raise ValueError("Check system clock")
-            times.append(now)
-            json.dump(times, writer)
-            writer.flush()
-            os.fsync(writer.fileno())
-        lock.replace(file)
-    except Exception:
-        lock.unlink(missing_ok=True)
-        raise
+    times = privacy_history(session_id, env)
+    times.append(time.time_ns() // 1_000_000)
+    with tempfile.NamedTemporaryFile("w", dir=file.parent, delete=False) as writer:
+        json.dump(times, writer)
+    Path(writer.name).replace(file)
     return bool(len(times) % 2)

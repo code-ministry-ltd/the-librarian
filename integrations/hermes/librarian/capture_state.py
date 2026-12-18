@@ -3,11 +3,8 @@
 Records, PER SESSION (keyed by the Hermes session id):
   - ``seq``      : monotonic delta counter for ``POST /transcript``
   - ``turn_seq`` : monotonic explicit ``turn.seq`` counter for idempotent retries
-  - ``private``  : carry-forward private-span flag (boolean)
 
-Fail-closed legacy check: if an existing file has ``seq > 0`` without a valid
-boolean ``private`` field, it resets cleanly to fresh state. Files are written
-atomically with ``0o600`` permissions under ``0o700`` parent dirs.
+Files are written atomically with ``0o600`` permissions under ``0o700`` parent dirs.
 """
 
 from __future__ import annotations
@@ -40,8 +37,8 @@ def capture_state_path(hermes_home: str, session_id: str) -> Path:
 
 
 def read_capture_state(hermes_home: str, session_id: str) -> dict[str, Any]:
-    """Read a session's capture state (fail-soft, fail-closed on legacy schema)."""
-    fresh: dict[str, Any] = {"seq": 0, "turn_seq": 0, "private": False, "has_public": False}
+    """Read a session's capture state."""
+    fresh: dict[str, Any] = {"seq": 0, "turn_seq": 0, "has_public": False}
     try:
         raw = capture_state_path(hermes_home, session_id).read_text(encoding="utf-8")
         parsed = json.loads(raw)
@@ -51,10 +48,6 @@ def read_capture_state(hermes_home: str, session_id: str) -> dict[str, Any]:
         return fresh
     seq = parsed.get("seq")
     valid_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0 else 0
-    raw_private = parsed.get("private")
-    # Fail-closed on corrupt/legacy files that have seq > 0 without an explicit bool `private`.
-    if valid_seq > 0 and not isinstance(raw_private, bool):
-        return fresh
     turn_seq = parsed.get("turn_seq")
     valid_turn_seq = (
         turn_seq
@@ -66,7 +59,6 @@ def read_capture_state(hermes_home: str, session_id: str) -> dict[str, Any]:
     return {
         "seq": valid_seq,
         "turn_seq": valid_turn_seq,
-        "private": raw_private is True,
         "has_public": has_public,
     }
 
@@ -85,7 +77,6 @@ def write_capture_state(hermes_home: str, session_id: str, state: dict[str, Any]
             {
                 "seq": int(state.get("seq", 0)),
                 "turn_seq": int(state.get("turn_seq", 0)),
-                "private": bool(state.get("private")),
                 "has_public": bool(state.get("has_public")),
             }
         ).encode("utf-8")

@@ -41,8 +41,6 @@ export interface ClientConfig {
   /** `false` refuses in-conversation private mode on this machine (every harness). */
   readonly allowPrivateMode?: boolean | undefined;
   readonly wiredHarnesses: readonly HarnessId[];
-  /** First upgrade from an installation without explicit privacy history. */
-  readonly liveCaptureSince?: number | undefined;
   readonly updatedAt: string;
 }
 
@@ -154,9 +152,6 @@ export function readClientConfig(
       ...(parsed.autoSave === false ? { autoSave: false } : {}),
       ...(parsed.allowPrivateMode === false ? { allowPrivateMode: false } : {}),
       wiredHarnesses: wired,
-      ...(typeof parsed.liveCaptureSince === "number"
-        ? { liveCaptureSince: parsed.liveCaptureSince }
-        : {}),
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {

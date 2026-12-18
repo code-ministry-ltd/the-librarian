@@ -101,7 +101,6 @@ export async function runUpdate(opts: UpdateOptions = {}): Promise<number> {
     const carried = carryOptOuts(cfg, env);
     const next = {
       ...cfg,
-      liveCaptureSince: cfg.liveCaptureSince ?? Date.now(),
       token,
       ...carried.optOuts,
       updatedAt: new Date().toISOString(),

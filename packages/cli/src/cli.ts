@@ -74,7 +74,7 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
       err("Usage: librarian private");
       return 1;
     }
-    return runPrivate(deps.env ?? process.env, out, err, deps.fetchImpl);
+    return runPrivate(deps.env ?? process.env, out, err);
   }
   if (command === "install") {
     const portStr = stringFlag(flags, "port");
@@ -197,7 +197,6 @@ async function runCliCommand(argv: readonly string[], deps: RunCliDeps): Promise
     const res = await runImport({
       harnesses: parsed.harnesses ?? undefined,
       since: stringFlag(flags, "since"),
-      includeLegacy: boolFlag(flags, "include-legacy"),
       dryRun: boolFlag(flags, "dry-run"),
       direct: boolFlag(flags, "direct"),
       dataDir: stringFlag(flags, "data-dir"),
