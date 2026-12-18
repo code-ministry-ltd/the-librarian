@@ -75,49 +75,52 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
       expect(privacyHistory(env, h, "one")).toHaveLength(2);
     }
   });
-  it("requires explicit consent for sessions predating privacy records", async () => {
-    const env = { HOME: makeTempDir("legacy-") };
-    const srv = await startLibrarianServer({
-      dataDir: makeTempDir("legacy-server-"),
-      host: "127.0.0.1",
-      port: 0,
-      maintenanceIntervalMs: 0,
-    });
-    servers.push(srv);
-    writeClientConfig(
-      {
-        version: 2,
-        mode: "remote",
-        mcpUrl: srv.url + "/mcp",
-        token: srv.configStore.getConfig().adminToken,
-        machine: "test",
-        wiredHarnesses: ["claude"],
-        updatedAt: new Date().toISOString(),
-        liveCaptureSince: 5000,
-      },
-      env,
-    );
-    const dir = path.join(env.HOME, ".claude", "projects", "repo");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "legacy.jsonl"),
-      ["[librarian:private=on]", "hidden"]
-        .map((content, i) =>
-          JSON.stringify({
-            sessionId: "legacy",
-            type: "user",
-            timestamp: new Date(1000 + i).toISOString(),
-            message: { role: "user", content },
-          }),
-        )
-        .join("\n") + "\n",
-    );
-    const args = ["import", "--harness", "claude"];
-    expect(await runCli(args, { env })).toBe(0);
-    expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(0);
-    expect(await runCli([...args, "--include-legacy"], { env })).toBe(0);
-    expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(2);
-  });
+  it.each([undefined, 5000])(
+    "requires consent for legacy imports with upgrade cutoff %s",
+    async (liveCaptureSince) => {
+      const env = { HOME: makeTempDir("legacy-") };
+      const srv = await startLibrarianServer({
+        dataDir: makeTempDir("legacy-server-"),
+        host: "127.0.0.1",
+        port: 0,
+        maintenanceIntervalMs: 0,
+      });
+      servers.push(srv);
+      writeClientConfig(
+        {
+          version: 2,
+          mode: "remote",
+          mcpUrl: srv.url + "/mcp",
+          token: srv.configStore.getConfig().adminToken,
+          machine: "test",
+          wiredHarnesses: ["claude"],
+          updatedAt: new Date().toISOString(),
+          liveCaptureSince,
+        },
+        env,
+      );
+      const dir = path.join(env.HOME, ".claude", "projects", "repo");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "legacy.jsonl"),
+        ["[librarian:private=on]", "hidden"]
+          .map((content, i) =>
+            JSON.stringify({
+              sessionId: "legacy",
+              type: "user",
+              timestamp: new Date(1000 + i).toISOString(),
+              message: { role: "user", content },
+            }),
+          )
+          .join("\n") + "\n",
+      );
+      const args = ["import", "--harness", "claude"];
+      expect(await runCli(args, { env })).toBe(0);
+      expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(0);
+      expect(await runCli([...args, "--include-legacy"], { env })).toBe(0);
+      expect(srv.sqlite.db.exec("SELECT text FROM turns").rows).toHaveLength(2);
+    },
+  );
   it("imports turns, failed tool breadcrumbs, compaction markers, and historical usage across all 8 harnesses idempotently while enforcing redaction, privacy, and .librarianignore", async () => {
     const srvDir = makeTempDir("librarian-imp-srv-");
     const srv = await startLibrarianServer({
@@ -146,6 +149,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
         token: adminToken,
         machine: "laptop-1",
         wiredHarnesses: [],
+        liveCaptureSince: 0,
         updatedAt: "2026-12-14T10:00:00.000Z",
       },
       env,
@@ -723,6 +727,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
         token: ["imp", "err", "tok"].join("-"),
         machine: "box",
         wiredHarnesses: [],
+        liveCaptureSince: 0,
         updatedAt: "2026-12-14T10:00:00Z",
       },
       env,
@@ -761,6 +766,7 @@ describe("librarian import — all 8 harnesses -> real v2 server-node + SQLite (
         token: ["imp", "strict", "tok"].join("-"),
         machine: "box",
         wiredHarnesses: [],
+        liveCaptureSince: 0,
         updatedAt: "2026-12-14T10:00:00Z",
       },
       env,
