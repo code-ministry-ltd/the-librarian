@@ -21,7 +21,6 @@ const HTTP_TIMEOUT_MS = 30_000;
 
 export interface ImportOptions {
   readonly harnesses?: readonly HarnessId[] | undefined;
-  readonly includeLegacy?: boolean;
   readonly since?: string | undefined;
   readonly dryRun?: boolean | undefined;
   readonly direct?: boolean | undefined;
@@ -271,11 +270,6 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   let usageImported = 0;
   let privateUsageImported = 0;
   let skippedIgnored = 0;
-  let legacy = 0;
-  // An older client.json can be used by npx before the user runs update.
-  // Only a fresh install explicitly records zero.
-  const cutoff = config ? (config.liveCaptureSince ?? Infinity) : 0;
-
   let directSqlite: {
     db: Parameters<typeof ingestTranscriptDelta>[0];
     close: () => void;
@@ -296,16 +290,6 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
       sessionsScanned += r.conversations.length;
 
       for (const conv of r.conversations) {
-        if (
-          cutoff &&
-          !opts.includeLegacy &&
-          (conv.missingEventTime ||
-            conv.publicTurns.some((t) => !(Date.parse(t.ts ?? "") >= cutoff)) ||
-            conv.publicUsage.some((u) => !(Date.parse(u.ts ?? "") >= cutoff)))
-        ) {
-          legacy++;
-          continue;
-        }
         const deltas = buildConversationDeltas(conv);
         if (opts.dryRun) {
           turnsImported += conv.publicTurns.length;
@@ -365,12 +349,6 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
   }
 
   const modeLabel = opts.dryRun ? "[dry-run] " : opts.direct ? "[direct] " : "";
-  if (legacy)
-    out(
-      "Skipped " +
-        legacy +
-        " session(s) that may predate privacy records. Use --include-legacy only if you have excluded any earlier private sessions.",
-    );
   out(
     `${modeLabel}Import complete: ${sessionsScanned} session(s) scanned, ` +
       `${opts.dryRun ? 0 : sessionsImported} imported, ` +

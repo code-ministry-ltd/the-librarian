@@ -196,7 +196,7 @@ describe("Pi v2 runCapture — real server-node + wire-level privacy (Layer 3)",
     };
 
     boundaries(env, "pi", "priv-outage-sess", 1);
-    // 1. Turn 1 enters private mode WITH usage and hits HTTP 503 -> must persist private:true fail-closed!
+    // 1. Turn 1 enters private mode WITH usage and hits HTTP 503.
     const rFail = await runCapture(
       {
         convId: "priv-outage-sess",

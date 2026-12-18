@@ -29,7 +29,6 @@ export declare function formatToolBreadcrumb(input: ToolBreadcrumbInput): {
 export declare function deriveProject(cwd: string | null | undefined): string | null;
 /** This machine's Librarian 2.x settings, read from `client.json` (see `loadSettings`). */
 export interface LibrarianSettings {
-  liveCaptureSince?: number | undefined;
   readonly configured: boolean;
   readonly mcpUrl: string;
   readonly token: string;
@@ -153,7 +152,6 @@ export declare function togglePrivacy(
 export declare function privacyConfirmation(active: boolean): string;
 export declare function createPrivateTracker(opts?: {
   history?: readonly number[];
-  liveCaptureSince?: number | undefined;
   startPrivate?: boolean | undefined;
   startTurnSeq?: number | undefined;
   allowPrivateMode?: boolean | undefined;

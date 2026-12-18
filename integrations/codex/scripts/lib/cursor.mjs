@@ -1,5 +1,4 @@
 // Codex capture adapter — atomic per-session cursor (0600 perms).
-// Fail-closed on legacy/corrupt cursors (`offset > 0 && typeof private !== "boolean"`).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -46,7 +45,6 @@ export function freshCursor() {
     offset: 0,
     seq: 0,
     turnSeq: 0,
-    private: false,
     lastModel: null,
     lastTotalUsage: null,
     pendingCalls: {},
@@ -58,13 +56,10 @@ export function readCursor(dataDir, convId) {
     const raw = fs.readFileSync(cursorPath(dataDir, convId), "utf8");
     const parsed = JSON.parse(raw);
     const offset = Number.isInteger(parsed.offset) && parsed.offset >= 0 ? parsed.offset : 0;
-    if (offset > 0 && typeof parsed.private !== "boolean") return freshCursor();
     return {
       offset,
-      legacy: offset > 0 && parsed.version !== 2,
       seq: Number.isInteger(parsed.seq) && parsed.seq >= 0 ? parsed.seq : 0,
       turnSeq: Number.isInteger(parsed.turnSeq) && parsed.turnSeq >= 0 ? parsed.turnSeq : 0,
-      private: parsed.private === true,
       lastModel: typeof parsed.lastModel === "string" && parsed.lastModel ? parsed.lastModel : null,
       lastTotalUsage: sanitizeTotals(parsed.lastTotalUsage),
       pendingCalls: trimPendingCalls(parsed.pendingCalls),
@@ -88,7 +83,6 @@ export function writeCursor(dataDir, convId, state) {
         offset: state.offset,
         seq: state.seq,
         turnSeq: state.turnSeq ?? 0,
-        private: Boolean(state.private),
         lastModel: state.lastModel || null,
         lastTotalUsage: sanitizeTotals(state.lastTotalUsage),
         pendingCalls: trimPendingCalls(state.pendingCalls),

@@ -2,11 +2,9 @@ import {
   applyLocalPolicy,
   defaultStateDir,
   readServerPolicy,
-  writeServerPolicy,
   loadSettings,
   privacyConfirmation,
   privateModeRefusal,
-  probeShelfPolicy,
   togglePrivacy,
 } from "../import/capture-helpers.mjs";
 import fs from "node:fs";
@@ -54,12 +52,11 @@ export function installLauncher(
 
 // Never infer the session from cwd, the latest transcript or another running agent.
 // Pi handles its user_bash event inside the extension.
-export async function runPrivate(
+export function runPrivate(
   env: Readonly<Record<string, string | undefined>>,
   out: (s: string) => void,
   err: (s: string) => void,
-  fetchImpl?: typeof fetch,
-): Promise<number> {
+): number {
   const sessions = [
     ["codex", env.CODEX_THREAD_ID],
     ["claude", env.CLAUDE_CODE_SESSION_ID],
@@ -78,26 +75,20 @@ export async function runPrivate(
   }
   try {
     const settings = loadSettings(env);
-    const policy = await probeShelfPolicy(settings, fetchImpl);
-    if (!policy.reachable) {
-      err("Cannot check the Librarian privacy policy. Privacy was not changed.");
+    if (!settings.configured) {
+      err("Run librarian install before using private mode.");
       return 1;
     }
-    const effective = applyLocalPolicy(settings, policy);
-    if (!effective.allowPrivateMode) {
-      err(privateModeRefusal(effective));
-      return 1;
-    }
-    // Capture reads a cached policy. Publish the decision before confirming the change.
+    // Use the same policy as capture, refreshed by the harness at session start.
     const overrides: Record<string, string | undefined> = {
       codex: env.CODEX_PLUGIN_DATA,
       claude: env.CLAUDE_PLUGIN_DATA,
       antigravity: env.PLUGIN_DATA,
     };
     const dir = overrides[target[0]]?.trim() || defaultStateDir(env, target[0]);
-    writeServerPolicy(dir, policy);
-    if (!readServerPolicy(dir).allowPrivateMode) {
-      err("Capture still has privacy disabled. Restart the harness and try again.");
+    const policy = applyLocalPolicy(settings, readServerPolicy(dir));
+    if (!policy.allowPrivateMode) {
+      err(privateModeRefusal(policy));
       return 1;
     }
     out(privacyConfirmation(togglePrivacy(env, target[0], target[1].trim())));

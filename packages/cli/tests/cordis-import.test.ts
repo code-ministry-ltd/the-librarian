@@ -4,52 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { runImport, writeClientConfig } from "../src/index.js";
 import { readAllHarnesses } from "../src/import/readers.js";
 
 for (const harness of ["aeven", "deepseek-harness"] as const) {
-  it(
-    harness + " requires --include-legacy for copied archives without original timestamps",
-    async ({ onTestFinished }) => {
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), "legacy-cordis-"));
-      onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
-      const env = { HOME: home, AVN_HOME: home, DSH_HOME: home };
-      writeClientConfig(
-        {
-          version: 2,
-          mode: "local",
-          machine: "desk",
-          mcpUrl: "http://localhost/mcp",
-          token: "test",
-          wiredHarnesses: [harness],
-          updatedAt: new Date().toISOString(),
-          liveCaptureSince: 1000,
-        },
-        env,
-      );
-      fs.mkdirSync(path.join(home, "sessions"));
-      fs.writeFileSync(
-        path.join(home, "sessions", "copied.jsonl"),
-        JSON.stringify({
-          seq: 1,
-          type: "user/message",
-          data: { source: { kind: "user" }, content: [{ type: "text", text: "old conversation" }] },
-        }) + "\n",
-      );
-      const opts = { env, direct: true, dataDir: path.join(home, "data"), harnesses: [harness] };
-      expect(await runImport(opts)).toMatchObject({
-        exitCode: 0,
-        sessionsScanned: 1,
-        sessionsImported: 0,
-        turnsImported: 0,
-      });
-      expect(await runImport({ ...opts, includeLegacy: true })).toMatchObject({
-        exitCode: 0,
-        sessionsImported: 1,
-        turnsImported: 1,
-      });
-    },
-  );
   it(
     harness +
       " reads compressed Cordis records, preserving only human prompts, replies and tool outcomes",

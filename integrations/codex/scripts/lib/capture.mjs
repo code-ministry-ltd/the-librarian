@@ -95,32 +95,8 @@ export async function runCapture(hook, env, deps = {}) {
     const extracted = { ...cursor };
     let nextOffset = cursor.offset;
     const sessionId = codexSessionId(convId, machine);
-    const history = privacyHistory(env, "codex", convId);
-    // Beta.1 could skip a privacy command and had no transition history.
-    // Keep ambiguous tails anonymous. Replay only for usage and mirror state.
-    if (cursor.legacy) {
-      if (!history.length) cursor.private = true;
-      const state = freshCursor();
-      let boundary = 0;
-      for (const { entry, end } of readRecords(transcriptPath)) {
-        if (end > cursor.offset) break;
-        if (!entry || typeof entry.type !== "string") throw new Error("invalid prefix");
-        decodeCodexRecord(entry, end, sessionId, state);
-        boundary = end;
-        if (end === cursor.offset) break;
-      }
-      if (boundary !== cursor.offset) throw new Error("invalid cursor");
-      Object.assign(extracted, {
-        pendingCalls: cursor.private ? {} : state.pendingCalls,
-        mirror: state.mirror,
-        lastModel: state.lastModel,
-        lastTotalUsage: state.lastTotalUsage,
-      });
-    }
     const tracker = createPrivateTracker({
-      liveCaptureSince: settings.liveCaptureSince,
-      history,
-      startPrivate: cursor.private,
+      history: privacyHistory(env, "codex", convId),
       startTurnSeq: cursor.turnSeq,
       allowPrivateMode,
     });
@@ -171,7 +147,6 @@ export async function runCapture(hook, env, deps = {}) {
       offset: nextOffset,
       seq: publicPayload ? nextSeq : cursor.seq,
       turnSeq: endTurnSeq,
-      private: endPrivate,
       lastModel: extracted.lastModel,
       lastTotalUsage: extracted.lastTotalUsage,
       pendingCalls: endPrivate ? {} : extracted.pendingCalls,

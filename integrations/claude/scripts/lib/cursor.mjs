@@ -1,6 +1,4 @@
 // Claude Code capture adapter — atomic per-session cursor (0600 perms).
-// Fail-closed: a cursor with `offset > 0` and missing boolean `private` resets to
-// fresh so legacy/corrupt cursors rescan from byte 0 rather than failing open.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -34,7 +32,7 @@ function trimSeenUsageIds(raw) {
 }
 
 export function freshCursor() {
-  return { offset: 0, seq: 0, turnSeq: 0, private: false, pendingTools: {}, seenUsageIds: [] };
+  return { offset: 0, seq: 0, turnSeq: 0, pendingTools: {}, seenUsageIds: [] };
 }
 
 export function readCursor(dataDir, sessionId) {
@@ -42,13 +40,10 @@ export function readCursor(dataDir, sessionId) {
     const raw = fs.readFileSync(cursorPath(dataDir, sessionId), "utf8");
     const parsed = JSON.parse(raw);
     const offset = Number.isInteger(parsed.offset) && parsed.offset >= 0 ? parsed.offset : 0;
-    // Fail closed if a legacy/corrupt cursor advances offset without a valid boolean `private`.
-    if (offset > 0 && typeof parsed.private !== "boolean") return freshCursor();
     return {
       offset,
       seq: Number.isInteger(parsed.seq) && parsed.seq >= 0 ? parsed.seq : 0,
       turnSeq: Number.isInteger(parsed.turnSeq) && parsed.turnSeq >= 0 ? parsed.turnSeq : 0,
-      private: parsed.private === true,
       pendingTools: trimPendingTools(parsed.pendingTools),
       seenUsageIds: trimSeenUsageIds(parsed.seenUsageIds),
     };
@@ -69,7 +64,6 @@ export function writeCursor(dataDir, sessionId, state) {
         offset: state.offset,
         seq: state.seq,
         turnSeq: state.turnSeq ?? 0,
-        private: Boolean(state.private),
         pendingTools: trimPendingTools(state.pendingTools),
         seenUsageIds: trimSeenUsageIds(state.seenUsageIds),
       }),

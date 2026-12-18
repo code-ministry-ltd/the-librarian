@@ -62,8 +62,7 @@ export async function runCapture(
     const listLen = Array.isArray(messages) ? messages.length : 0;
     const rawPrior = store.read(convId);
     // Reset all per-session state if the message list shrank/rotated.
-    const prior =
-      rawPrior.count <= listLen ? rawPrior : { count: 0, seq: 0, turnSeq: 0, private: false };
+    const prior = rawPrior.count <= listLen ? rawPrior : { count: 0, seq: 0, turnSeq: 0 };
 
     const { events, nextMessageIndex } = extractOpenCodeEvents(messages, {
       convId,
@@ -73,9 +72,7 @@ export async function runCapture(
 
     const allowPrivateMode = resolveAllowPrivateMode(settings, serverAllowPrivateMode);
     const tracker = createPrivateTracker({
-      liveCaptureSince: settings.liveCaptureSince,
       history: privacyHistory(env, "opencode", convId),
-      startPrivate: prior.private,
       startTurnSeq: prior.turnSeq,
       allowPrivateMode,
     });
@@ -157,7 +154,6 @@ export async function runCapture(
         count: nextMessageIndex,
         seq: prior.seq,
         turnSeq: endTurnSeq,
-        private: endPrivate,
       });
       return { posted: false, skipped: "no-new-turns" };
     }
@@ -180,7 +176,6 @@ export async function runCapture(
       count: nextMessageIndex,
       seq: nextSeq,
       turnSeq: endTurnSeq,
-      private: endPrivate,
     });
     return { posted: true, ack: lastAck };
   } catch {

@@ -184,14 +184,13 @@ def test_private_on_with_usage_fails_closed_across_http_503_and_network_errors(
     monkeypatch.chdir(repo)
 
     toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
-    # First POST (private usage) hits HTTP 503 -> must still persist private:True fail-closed!
+    # First POST (private usage) hits HTTP 503.
     provider, sent = _make_recording_provider(tmp_path, fail_statuses=[503, 200])
     provider.sync_turn(
         f"{PRIVATE_ON} sensitive health record",
         "Private reply 1",
         usage={"model": "claude-sonnet-4-6", "input_tokens": 120, "output_tokens": 30},
     )
-    assert read_capture_state(str(tmp_path), "hermes-sess-100")["private"] is True
 
     # Next turn (server back up, NO repeated marker) must still be stripped on the wire!
     provider.sync_turn(

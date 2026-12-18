@@ -31,7 +31,6 @@ __all__ = [
     "build_v2_deltas",
     "extract_usage_events",
     "filter_private_exchange",
-    "filter_private_turns",
     "turn_pair_to_turns",
 ]
 
@@ -268,33 +267,6 @@ def extract_usage_events(
     return out
 
 
-def filter_private_turns(
-    turns: list[dict[str, Any]],
-    *,
-    start_private: bool,
-    allow_private_mode: bool = True,
-) -> tuple[list[dict[str, Any]], bool]:
-    """Forward-only private-span filter with client-side secret redaction."""
-    if not allow_private_mode:
-        redacted: list[dict[str, Any]] = []
-        for turn in turns:
-            clean, _ = redact_secrets(str(turn.get("text", "")))
-            if clean:
-                redacted.append({**turn, "text": clean})
-        return redacted, False
-
-    priv = bool(start_private)
-    kept: list[dict[str, Any]] = []
-    for turn in turns:
-        text = str(turn.get("text", ""))
-        if priv:
-            continue
-        clean, _ = redact_secrets(text)
-        if clean:
-            kept.append({**turn, "text": clean})
-    return kept, priv
-
-
 def filter_private_exchange(
     turns: list[dict[str, Any]],
     *,
@@ -313,18 +285,7 @@ def filter_private_exchange(
     usage_list = list(usage or [])
     turn_seq = max(0, int(start_turn_seq))
 
-    if not allow_private_mode:
-        kept, _ = filter_private_turns(turns, start_private=False, allow_private_mode=False)
-        stamped = _stamp_turn_seqs(kept, turn_seq)
-        return {
-            "public_turns": stamped,
-            "public_usage": usage_list,
-            "private_usage": [],
-            "end_private": False,
-            "end_turn_seq": turn_seq + len(stamped),
-        }
-
-    if start_private:
+    if allow_private_mode and start_private:
         private_usage = [
             {**u, "id": anonymous_usage_id(str(u["id"])), "is_private": True} for u in usage_list
         ]
@@ -336,13 +297,17 @@ def filter_private_exchange(
             "end_turn_seq": turn_seq,
         }
 
-    kept, end_private = filter_private_turns(turns, start_private=False, allow_private_mode=True)
+    kept = []
+    for turn in turns:
+        clean, _ = redact_secrets(str(turn.get("text", "")))
+        if clean:
+            kept.append({**turn, "text": clean})
     stamped = _stamp_turn_seqs(kept, turn_seq)
     return {
         "public_turns": stamped,
         "public_usage": usage_list,
         "private_usage": [],
-        "end_private": end_private,
+        "end_private": False,
         "end_turn_seq": turn_seq + len(stamped),
     }
 

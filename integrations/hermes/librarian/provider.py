@@ -843,7 +843,6 @@ class LibrarianProvider(_Base):
         prior = _capture_state.read_capture_state(home, conv_id)
         prior_seq = int(prior.get("seq", 0))
         prior_turn_seq = int(prior.get("turn_seq", 0))
-        prior_private = bool(prior.get("private"))
         prior_has_public = bool(prior.get("has_public"))
 
         allow_private = self._allow_private_mode()
@@ -860,7 +859,7 @@ class LibrarianProvider(_Base):
             )
         )
         history = _privacy.privacy_history(conv_id, self._env)
-        active = bool(len(history) % 2) if history else prior_private
+        active = bool(len(history) % 2)
         usage_events = _capture.extract_usage_events(
             usage_raw, conv_id=conv_id, seq=next_seq, ts=ts
         )
@@ -898,43 +897,15 @@ class LibrarianProvider(_Base):
         payloads = [p for p in (deltas["public_payload"], deltas["private_usage_payload"]) if p]
 
         if not payloads:
-            if end_private != prior_private:
-                _capture_state.write_capture_state(
-                    home,
-                    conv_id,
-                    {
-                        "seq": prior_seq,
-                        "turn_seq": prior_turn_seq,
-                        "private": end_private,
-                        "has_public": prior_has_public,
-                    },
-                )
             return
-
-        def _persist_private_fail_closed() -> None:
-            # Fail closed on privacy: sync_turn receives only the current exchange,
-            # so preserve private state across delivery failures.
-            if allow_private and end_private and not prior_private:
-                _capture_state.write_capture_state(
-                    home,
-                    conv_id,
-                    {
-                        "seq": prior_seq,
-                        "turn_seq": prior_turn_seq,
-                        "private": True,
-                        "has_public": prior_has_public,
-                    },
-                )
 
         for payload in payloads:
             try:
                 ack = self._client.post_transcript(payload)
             except LibrarianClientError as err:
                 self._log("warn", f"librarian: transcript ship failed (will retry): {err}")
-                _persist_private_fail_closed()
                 return
             if not ack.get("ok"):
-                _persist_private_fail_closed()
                 return
 
         # Advance state ONLY after every payload in this exchange succeeded.
@@ -945,7 +916,6 @@ class LibrarianProvider(_Base):
             {
                 "seq": next_seq,
                 "turn_seq": end_turn_seq,
-                "private": end_private,
                 "has_public": has_public,
             },
         )
