@@ -78,6 +78,18 @@ describe("SiteNav", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
   });
 
+  it("shows the optional 2.0 migration and keeps the direct vault download", () => {
+    render(<SiteNav />);
+    expect(screen.getByText("You can keep using 1.x.", { exact: false })).toBeInTheDocument();
+    const download = screen.getByRole("link", { name: "download your vault" });
+    expect(download).toHaveAttribute("href", "/vault/download");
+    expect(download).toHaveAttribute("download");
+    expect(screen.getByRole("link", { name: "migration guide" })).toHaveAttribute(
+      "href",
+      "https://librarian-docs.codeministry.net/start-here/upgrading-from-v1/",
+    );
+  });
+
   it("shows the notices bell with or without a sign-in session", () => {
     // A dashboard without enforced sign-in has no session but is still the admin's.
     const { unmount } = render(<SiteNav />);

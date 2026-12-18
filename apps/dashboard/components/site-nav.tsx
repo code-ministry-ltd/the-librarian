@@ -180,6 +180,23 @@ export function SiteNav({ signedIn = false }: { signedIn?: boolean }) {
           </ul>
         </div>
       ) : null}
+      <aside aria-label="Librarian 2.0" className="border-t border-ink-hairline px-4 py-2">
+        <p className="text-sm text-foreground">
+          <strong>The Librarian 2.0 is available.</strong> You can keep using 1.x. If you want to
+          move,{" "}
+          <a href="/vault/download" download className="underline">
+            download your vault
+          </a>{" "}
+          and follow the{" "}
+          <a
+            href="https://librarian-docs.codeministry.net/start-here/upgrading-from-v1/"
+            className="underline"
+          >
+            migration guide
+          </a>
+          .
+        </p>
+      </aside>
     </nav>
   );
 }

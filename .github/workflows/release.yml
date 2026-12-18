@@ -1,13 +1,13 @@
 name: Release
 
-# Every merge to main is a release candidate. A new version is complete only
+# Every merge to v1 is a release candidate. A new version is complete only
 # after its tag exists, the all-in-one image has survived a registry round trip,
 # and the GitHub release has been created. A rerun of the same release commit can
 # recover a partial failure; a later no-bump merge remains a clean no-op.
 
 on:
   push:
-    branches: [main]
+    branches: [v1]
 
 permissions:
   contents: read
@@ -241,27 +241,29 @@ jobs:
             fi
           fi
 
-      - name: Promote latest to the verified digest
+      - name: Promote latest and v1 to the verified digest
         env:
           DIGEST: ${{ steps.digest.outputs.digest }}
           DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
         run: |
           set -euo pipefail
-          git fetch --depth=1 origin main
+          git fetch --depth=1 origin v1
           CURRENT_VERSION="$(git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
           if [ "$CURRENT_VERSION" != "$VERSION" ]; then
-            echo "Skipping latest promotion: main is v$CURRENT_VERSION, this recovery run is v$VERSION."
+            echo "Skipping latest promotion: v1 is v$CURRENT_VERSION, this recovery run is v$VERSION."
             exit 0
           fi
 
-          docker buildx imagetools create --tag "$IMAGE_NAME:latest" "$DIGEST_REF"
-          LATEST_INSPECT="$(docker buildx imagetools inspect "$IMAGE_NAME:latest")"
-          LATEST_DIGEST="$(printf '%s\n' "$LATEST_INSPECT" | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)"
-          if [ "$LATEST_DIGEST" != "$DIGEST" ]; then
-            echo "latest digest mismatch: expected $DIGEST, got $LATEST_DIGEST" >&2
-            exit 1
-          fi
-          echo "Promoted $IMAGE_NAME:latest to $DIGEST_REF"
+          docker buildx imagetools create --tag "$IMAGE_NAME:latest" --tag "$IMAGE_NAME:v1" "$DIGEST_REF"
+          for CHANNEL in latest v1; do
+            CHANNEL_INSPECT="$(docker buildx imagetools inspect "$IMAGE_NAME:$CHANNEL")"
+            CHANNEL_DIGEST="$(printf '%s\n' "$CHANNEL_INSPECT" | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)"
+            if [ "$CHANNEL_DIGEST" != "$DIGEST" ]; then
+              echo "$CHANNEL digest mismatch: expected $DIGEST, got $CHANNEL_DIGEST" >&2
+              exit 1
+            fi
+            echo "Promoted $IMAGE_NAME:$CHANNEL to $DIGEST_REF"
+          done
 
   github-release:
     name: Create GitHub release
@@ -297,7 +299,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG GitHub release already exists — verifying its Docker digest receipt."
           else
-            gh release create "$TAG" --title "$TAG" --notes-file "${{ runner.temp }}/notes.md"
+            gh release create "$TAG" --latest --title "$TAG" --notes-file "${{ runner.temp }}/notes.md"
           fi
 
           RECEIPT="${{ runner.temp }}/docker-image-digest.txt"
@@ -384,7 +386,7 @@ jobs:
               echo "${PKG}@${V} already on npm — nothing to publish."
             else
               echo "Publishing ${PKG}@${V}…"
-              (cd "${DIR}" && npm publish --access public --no-git-checks)
+              (cd "${DIR}" && npm publish --tag latest --access public --no-git-checks)
               echo "Published ${PKG}@${V}."
             fi
           done

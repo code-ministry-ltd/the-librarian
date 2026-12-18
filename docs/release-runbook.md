@@ -2,7 +2,7 @@
 
 How releases work for this repo. Pragmatic. Trunk-based. No release branches.
 
-**The model: merging to `main` IS the release.** Every PR bumps the root
+**The model: merging to `v1` IS the release.** Every PR bumps the root
 `package.json` and files a dated `## [X.Y.Z]` CHANGELOG entry in the **same
 PR** — there is no `[Unreleased]` section and no separate "cut a release" PR.
 On merge, `.github/workflows/release.yml` tags `vX.Y.Z`, publishes and verifies
@@ -33,7 +33,7 @@ One version — the root `package.json` — covers the whole tree:
 | OpenCode | `integrations/opencode` | README config block — nothing to ship |
 | Hermes | `integrations/hermes` | Python adapter installed by copy/script into the Hermes `plugins/` dir; users re-copy on upgrade |
 | Pi | `integrations/pi` | npm package (`@the-librarian/pi-extension`) published by hand from the workspace |
-| Google Antigravity | `integrations/antigravity` | Installed via `agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`, `npx @the-librarian/cli install`, or Google's Antigravity Plugin Marketplace once approved |
+| Google Antigravity | `integrations/antigravity` | Installed via `agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/v1/integrations/antigravity`, `npx @the-librarian/cli install`, or Google's Antigravity Plugin Marketplace once approved |
 | Aeven & DeepSeek Harness | `integrations/cordis` | npm bundle (`@the-librarian/cordis-plugin`) published automatically via trusted publishing; installed via `avn plugin add`, `dsh plugin add`, or `npx @the-librarian/cli install` |
 
 Keep `.claude-plugin/marketplace.json`'s `plugins[].version`,
@@ -45,9 +45,9 @@ integration version files ride the same PR by convention).
 
 ## Branching strategy
 
-Trunk-based on `main`.
+Trunk-based on `v1`.
 
-- Feature branch off `main` → PR → merge. Never push to `main` directly.
+- Feature branch off `v1` → PR → merge. Never push to `v1` directly.
 - One change per PR. Conventional commit subject (`feat(scope): …`,
   `fix(scope): …`, `refactor(scope): …`).
 - **Bump the version and add the dated CHANGELOG entry in the feature PR
@@ -74,7 +74,7 @@ MAJOR.
 ## Trigger: every merge bumps
 
 There is no "does this PR need a release?" judgement call. **Every merge to
-`main` bumps the version** (PATCH at minimum) and ships a dated CHANGELOG
+`v1` bumps the version** (PATCH at minimum) and ships a dated CHANGELOG
 entry — including internal refactors, test-only changes, CI changes, and doc
 nits. When unsure about size, round down to PATCH — a tag and a GitHub
 release are free, and users who don't upgrade aren't affected.
@@ -93,7 +93,7 @@ In your feature PR:
 
 On merge, `release.yml` reads the version and classifies the commit. A new
 release creates the annotated tag, builds the all-in-one image once, pulls and
-smokes the versioned image, records its manifest digest, promotes `latest` by
+smokes the versioned image, records its manifest digest, promotes `latest` and `v1` by
 that digest, creates the GitHub release (notes = your CHANGELOG section), then
 publishes public npm packages via trusted publishing — the runner's GitHub
 OIDC identity is validated against the "Automated access" grant for this repo
@@ -104,7 +104,7 @@ is a clean no-op.
 
 ### Surface-specific notes
 
-- **Server / dashboard** — GHCR receives immutable `vX.Y.Z` and mutable `latest`
+- **Server / dashboard** — GHCR receives immutable `vX.Y.Z` and mutable `latest` and `v1`
   tags for the all-in-one image. The GitHub release carries
   `docker-image-digest.txt`; verify it against both tags. The dashboard version
   badge compares the running `package.json` to the latest GitHub release,
@@ -135,12 +135,12 @@ is a clean no-op.
 - **Hermes** — nothing publishes; the adapter installs by copy. Make sure
   `integrations/hermes` pytest is green in CI (`.github/workflows/hermes-tests.yml`).
 - **Google Antigravity** — users can install immediately from the GitHub subfolder
-  (`agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`)
+  (`agy plugin install https://github.com/code-ministry-ltd/the-librarian/tree/v1/integrations/antigravity`)
   or via `npx @the-librarian/cli install`. To list or refresh the plugin in Google's
   free official Antigravity Plugin Marketplace (`antigravity-plugins-official`):
   1. Run `agy plugin validate --strict integrations/antigravity` and confirm 0 errors and 0 warnings.
   2. Confirm `integrations/antigravity/plugin.json` version matches root `package.json`, `assets/logo.svg` is present, and `README.md` is current.
-  3. Submit the repository subfolder URL (`https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/antigravity`) via Google's official Antigravity Marketplace submission workflow (`https://antigravity.google/docs/plugins`).
+  3. Submit the repository subfolder URL (`https://github.com/code-ministry-ltd/the-librarian/tree/v1/integrations/antigravity`) via Google's official Antigravity Marketplace submission workflow (`https://antigravity.google/docs/plugins`).
 - **Telemetry worker (`services/telemetry-worker`)** — deployed manually with
   `wrangler deploy` from `services/telemetry-worker/` (not automated by
   `release.yml`). Whenever a new harness is added to `HARNESSES`, deploy the
@@ -158,7 +158,7 @@ is a clean no-op.
 - [ ] Added a harness to `services/telemetry-worker/src/ping.ts`? Redeploy `services/telemetry-worker` via `wrangler deploy` before/alongside merge
 - [ ] `node scripts/check-release.mjs` passes locally (also enforced by the **release-guard** CI job)
 - [ ] CI green → merge. `release.yml` tags, verifies the image, then publishes the GitHub release automatically
-- [ ] Verify the release digest receipt matches `vX.Y.Z` and `latest`
+- [ ] Verify the release digest receipt matches `vX.Y.Z`, `latest` and `v1`
 - [ ] On the first image release, make the GHCR package public if required; verify a logged-out pull
 - [ ] With the published CLI, verify a stable `server up` selects the new exact tag, reports its digest, and needs no Git/source checkout
 - [ ] Verify the GitHub release appeared (and, for a Pi publish, `npm view <pkg> version` reports the new version)
