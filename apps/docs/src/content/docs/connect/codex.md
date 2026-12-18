@@ -15,6 +15,8 @@ The installer enables `[features] codex_hooks = true` and upserts `[mcp_servers.
 
 The installer merges capture commands into `~/.codex/hooks.json`. Restart Codex, inspect the new commands and approve trusted hooks when prompted. To disable capture, remove only the commands pointing into `the-librarian/codex-hooks` and restart Codex. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
+Running `npx @the-librarian/cli@next update` replaces the old Beta 1 Librarian capture hooks with the current hooks while preserving other Codex hooks.
+
 ## What gets captured
 
 - User prompts, assistant output, failure-aware tool breadcrumbs, and `context_compacted` markers.

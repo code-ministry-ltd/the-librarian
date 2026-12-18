@@ -267,7 +267,9 @@ function mergeCommandHooks(
       const rest = group.hooks.filter((h) => {
         const command = (h as { command?: unknown } | null)?.command;
         return (
-          typeof command !== "string" || !command.includes(shellQuote(path.join(hooksDir, script)))
+          typeof command !== "string" ||
+          (!command.includes(shellQuote(path.join(hooksDir, script))) &&
+            !(codex && command.endsWith(`/scripts/${script} # the-librarian-codex`)))
         );
       });
       if (rest.length === group.hooks.length) return [entry];

@@ -44,6 +44,43 @@ it("installs only chosen harnesses, retaining other commands in shared hook grou
   ).toBe(true);
 });
 
+it("replaces stale Beta 1 Codex hooks while preserving unrelated hooks", ({ onTestFinished }) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "codex-legacy-hooks-"));
+  onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, ".codex"), { recursive: true });
+  const hook = path.join(home, ".codex/hooks.json");
+  fs.writeFileSync(
+    hook,
+    JSON.stringify({
+      hooks: {
+        Stop: [
+          {
+            hooks: [
+              { command: "node /old/beta1/scripts/on-stop.mjs # the-librarian-codex" },
+              { command: "node /hooks/audit.mjs # the-librarian-codex-audit" },
+              { command: "keep-me" },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+
+  const result = wireHarness(
+    "codex",
+    { mcpUrl: "http://localhost:8787/mcp", token: "synthetic", machine: "desktop" },
+    { env: { HOME: home } },
+  );
+  expect(result.wired).toBe(true);
+  const config = JSON.parse(fs.readFileSync(hook, "utf8")) as {
+    hooks: { Stop: { hooks: { command: string }[] }[] };
+  };
+  const commands = config.hooks.Stop.flatMap((group) => group.hooks.map((entry) => entry.command));
+  expect(commands).toContain("keep-me");
+  expect(commands).toContain("node /hooks/audit.mjs # the-librarian-codex-audit");
+  expect(commands.some((command) => command.endsWith(" # the-librarian-codex"))).toBe(false);
+});
+
 it("keeps unrelated Antigravity hooks when reinstalling", ({ onTestFinished }) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "agy-"));
   onTestFinished(() => fs.rmSync(home, { recursive: true, force: true }));
