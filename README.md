@@ -8,8 +8,9 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Website](https://img.shields.io/badge/website-codeministry.net-3f9c8e)](https://codeministry.net/the-librarian/)
 
-> **[Documentation →](https://librarian-docs.codeministry.net/)** — install, connect your agents, guides and reference.
+> **[Project site →](https://codeministry.net/the-librarian/)** See how The Librarian works.
 >
+> **[Documentation →](https://librarian-docs.codeministry.net/)** Install, connect your agents and look up commands.
 
 **The Librarian keeps every conversation you have with your AI coding agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
