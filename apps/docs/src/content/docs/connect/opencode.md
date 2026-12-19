@@ -29,4 +29,4 @@ librarian import --harness opencode
 
 ## Session controls
 
-In the OpenCode 2.x terminal, use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. On OpenCode 1.x, use `!librarian private`. To resume past work, ask “Continue a session from The Librarian.”
+In the OpenCode 2.x terminal, use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. On OpenCode 1.x, use `!librarian private`. To continue a past conversation, ask “Continue a session from The Librarian.”

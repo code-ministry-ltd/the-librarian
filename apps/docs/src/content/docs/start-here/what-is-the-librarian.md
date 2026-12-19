@@ -5,7 +5,7 @@ description: Lossless transcript memory, four read-only MCP tools, and token ana
 
 The Librarian 2.0 is a portable, agent-agnostic memory and analytics layer built around a simple premise: **keep the raw transcripts, index them with SQLite + FTS5, and let frontier agents search them directly.**
 
-Instead of running lossy background LLM extraction pipelines over your conversations, v2 stores verbatim turns, failure-aware tool call breadcrumbs, and per-step token/cache metrics across all eight supported AI agent harnesses.
+The Librarian 2.0 captures every conversation across all eight supported AI agent harnesses and keeps private turns out of the archive. It stores verbatim turns, failure-aware tool call breadcrumbs, and per-step token and cache metrics.
 
 ## Core capabilities
 

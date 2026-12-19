@@ -8,9 +8,11 @@
   </head>
   <body>
     <main>
-      <h1>The Librarian keeps every agent turn verbatim and lets agents search it read-only</h1>
+      <h1>
+        The Librarian captures all non-private agent conversations and lets agents search them
+      </h1>
       <p>
-        Capture hooks in each coding harness upload redacted transcripts and token usage to a
+        Capture hooks in each connected harness upload redacted transcripts and token usage to a
         <em>shelf</em>: one SQLite + FTS5 database. Agents read the shelf through four read-only MCP
         tools, and people read it through the dashboard. The same core runs on your own machine and
         in The Librarian Cloud.
