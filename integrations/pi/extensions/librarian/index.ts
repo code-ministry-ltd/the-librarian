@@ -1,4 +1,4 @@
-// The Librarian 2.0 — Pi coding-agent extension.
+// The Librarian 2.0 — Pi extension.
 //
 // Exposes:
 //   - The 4 sacred read-only MCP tools (`list_sessions`, `search_sessions`,

@@ -12,7 +12,7 @@
 >
 > **[Documentation →](https://librarian-docs.codeministry.net/)** Install, connect your agents and look up commands.
 
-**The Librarian keeps every conversation you have with your supported AI agents, word for word, and lets any agent search them.** Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
+**The Librarian captures every conversation with your connected AI agents and skips turns shared while private mode is on.** Agents can search and read the conversations word for word. Capture hooks in each harness upload your turns, failure-aware tool breadcrumbs and token usage to a small SQLite + FTS5 store. Agents get four read-only MCP tools to list, search, read and query those sessions, so they work from exactly what happened instead of a lossy summary. A dashboard shows your sessions, what you're spending on tokens, and how well your agents search.
 
 - **Lossless.** Verbatim turns, never summarised away. Failed tool calls keep their arguments and the tail of the error.
 - **Cross-harness.** Start in Claude Code, ask OpenCode to continue: any agent can resume any session.

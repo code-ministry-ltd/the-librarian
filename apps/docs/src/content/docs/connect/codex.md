@@ -31,4 +31,4 @@ librarian import --harness codex
 
 ## Session controls
 
-Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”
+Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To continue a past conversation, ask “Continue a session from The Librarian.”

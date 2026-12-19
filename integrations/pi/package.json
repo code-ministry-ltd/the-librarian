@@ -5,7 +5,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "Pi coding-agent package for The Librarian 2.0: 4 read-only session/SQL MCP tools, primer delivery, session privacy, and client-redacted transcript & token capture.",
+  "description": "Pi extension for The Librarian 2.0: 4 read-only session/SQL MCP tools, primer delivery, session privacy, and client-redacted transcript & token capture.",
   "license": "Apache-2.0",
   "type": "module",
   "author": {

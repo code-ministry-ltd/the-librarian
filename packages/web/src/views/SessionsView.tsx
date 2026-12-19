@@ -498,7 +498,7 @@ export function SessionsView({
           body={
             browseDocuments
               ? "No document collections match these filters. Import a 1.x vault ZIP in Settings & Connect to add documents."
-              : "No captured sessions match these filters yet. Wire a coding harness or run `librarian import` to populate your Reading Room."
+              : "No captured sessions match these filters yet. Connect an agent or run `librarian import` to bring in past conversations."
           }
         />
       ) : (

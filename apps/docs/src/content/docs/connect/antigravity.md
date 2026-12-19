@@ -23,4 +23,4 @@ librarian import --harness antigravity
 
 ## Session controls
 
-Choose `/librarian-private` from the slash menu to toggle [privacy](/guides/private-mode/) for this session. Antigravity may show the full name, `/librarian-capture:librarian-private`. Wait for the confirmation before sharing anything private. To resume past work, ask “Continue a session from The Librarian.”
+Choose `/librarian-private` from the slash menu to toggle [privacy](/guides/private-mode/) for this session. Antigravity may show the full name, `/librarian-capture:librarian-private`. Wait for the confirmation before sharing anything private. To continue a past conversation, ask “Continue a session from The Librarian.”
