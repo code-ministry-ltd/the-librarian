@@ -7,7 +7,7 @@ You can keep using The Librarian 1.x. The 1.x CLI, Docker image and existing Cla
 
 ## What changes in 2.0
 
-1.x collects curated memories, references, handoffs and journal entries in a Markdown vault. 2.0 archives coding sessions and token usage. It gives your agents four read-only tools to search and resume sessions. You can also import a 1.x vault as searchable documents. Its notes remain available, including the text of handoffs and journal entries. 2.0 uses conversational session resume in place of the old handoff workflow.
+1.x collects curated memories, references, handoffs and journal entries in a Markdown vault. 2.0 archives conversations and token usage from supported AI agent harnesses. That includes writing, research, planning, coding, and everyday questions. It gives your agents four read-only tools to search and resume sessions. You can also import a 1.x vault as searchable documents. Its notes remain available, including the text of handoffs and journal entries. 2.0 uses conversational session resume in place of the old handoff workflow.
 
 ## Move your vault to 2.0
 
@@ -16,7 +16,7 @@ You can keep using The Librarian 1.x. The 1.x CLI, Docker image and existing Cla
 3. In the 2.0 dashboard, open **Settings & Connect → Import 1.x Vault** and upload the ZIP.
 4. Open **Sessions → Documents** to find your Markdown grouped by its original vault folders. If the import reports an oversized file, split that Markdown file, rebuild the ZIP and retry the whole upload. The failed upload is rolled back.
 
-To bring in past coding sessions from your agent's own history, run `npx @the-librarian/cli@stable import` separately on each machine where those transcripts live.
+To bring in past conversations from your agent's own history, run `npx @the-librarian/cli@stable import` separately on each machine where those transcripts live.
 
 ## Switch your agents when you're ready
 
