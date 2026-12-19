@@ -38,7 +38,7 @@ def test_system_prompt_block_adds_org_banner_only_when_private_mode_disabled() -
     block = provider.system_prompt_block()
     assert block.startswith(PRIMER.rstrip())
     assert "private mode is disabled by your organisation (Acme)" in block
-    assert "has not allowed private mode" in block
+    assert "Capture pauses for conversations that are already private." in block
 
     relaxed = FakeClient(primer=PRIMER, allow_private_mode=True)
     provider2 = LibrarianProvider(client=relaxed, config=LibrarianConfig(ENDPOINT, TOKEN))
@@ -51,7 +51,9 @@ def test_shelf_policy_is_cached_and_still_refuses_offline_even_without_a_primer(
     strict = FakeClient(primer=PRIMER, allow_private_mode=False, org_name="Acme")
     first = LibrarianProvider(client=strict, config=LibrarianConfig(ENDPOINT, TOKEN))
     first.initialize("s1", hermes_home=str(tmp_path))
-    assert "has not allowed private mode" in first.system_prompt_block()
+    assert (
+        "Capture pauses for conversations that are already private." in first.system_prompt_block()
+    )
     assert (tmp_path / "librarian" / "server-policy.json").is_file()
 
     # Next session starts offline: no policy answer and no primer. The cached org policy
@@ -71,7 +73,7 @@ def test_local_override_banner_does_not_blame_the_organisation() -> None:
         config=LibrarianConfig(ENDPOINT, TOKEN, allow_private_mode=False),
     )
     block = provider.system_prompt_block()
-    assert "disabled on this machine" in block
+    assert "disabled for this Hermes profile" in block
     assert "organisation" not in block
 
     # With both the local override and the org ban, the org's message wins.
@@ -82,14 +84,13 @@ def test_local_override_banner_does_not_blame_the_organisation() -> None:
     assert "disabled by your organisation (Acme)" in both.system_prompt_block()
 
 
-def test_refusal_strings_match_the_js_capture_helpers() -> None:
-    from librarian.privacy import LOCAL_PRIVATE_MODE_REFUSAL, PRIVATE_MODE_REFUSAL
+def test_team_policy_refusal_matches_the_js_capture_helpers() -> None:
+    from librarian.privacy import PRIVATE_MODE_REFUSAL
 
     js = (Path(__file__).resolve().parents[2] / "_shared" / "capture-helpers.mjs").read_text(
         encoding="utf-8"
     )
     assert f'"{PRIVATE_MODE_REFUSAL}"' in js
-    assert f'"{LOCAL_PRIVATE_MODE_REFUSAL}"' in js
 
 
 def test_handle_tool_call_proxies_v2_read_only_tools_and_rejects_v1_writes() -> None:
@@ -133,16 +134,24 @@ def test_initialize_is_available_and_shutdown(tmp_path: Path) -> None:
     assert provider.system_prompt_block() == ""
 
 
-def test_is_available_from_client_json_alone(tmp_path: Path) -> None:
-    """Configured by `librarian install` only (no Hermes settings, no Hermes home)."""
+def test_unconfigured_profile_does_not_use_machine_account(tmp_path: Path) -> None:
+    """A machine install cannot grant a Hermes profile access to its account."""
     client = tmp_path / "client.json"
     client.write_text(json.dumps({"mcpUrl": ENDPOINT, "token": TOKEN}), encoding="utf-8")
-    provider = LibrarianProvider(env={"LIBRARIAN_CONFIG": str(client)})
-    assert provider.is_available() is True
-    assert provider.unavailable_reason() == ""
+    home = str(tmp_path / "unconfigured-profile")
+    provider = LibrarianProvider(env={"HERMES_HOME": home, "LIBRARIAN_CONFIG": str(client)})
+    assert provider.is_available() is False
+    assert "hermes memory setup" in provider.unavailable_reason()
+    assert "install" not in provider.unavailable_reason().lower()
+    provider.initialize("unconfigured-session", hermes_home=home)
+    assert (
+        json.loads(provider.handle_tool_call("list_sessions", {}))["error"]["kind"]
+        == "unconfigured"
+    )
 
     missing = LibrarianProvider(
         env={"HERMES_HOME": str(tmp_path / "h"), "LIBRARIAN_CONFIG": str(tmp_path / "none")}
     )
     assert missing.is_available() is False
     assert "hermes memory setup" in missing.unavailable_reason()
+    assert "install" not in missing.unavailable_reason().lower()

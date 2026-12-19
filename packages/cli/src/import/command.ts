@@ -229,9 +229,8 @@ export async function runImport(opts: ImportOptions = {}): Promise<ImportSummary
     sinceIso = new Date(parsed).toISOString();
   }
 
-  // Local privacy records are honoured only when the shelf allows
-  // private mode: an org shelf whose admin disabled it captures everything, and so does a
-  // machine whose client.json sets `allowPrivateMode: false`.
+  // Pass the destination and local policy to the readers. Hermes keeps its
+  // recorded private intervals even when the destination disallows private mode.
   let shelfAllows = true;
   if (origin && token) {
     const policy = await readShelfPolicy(origin, token, opts.fetchImpl ?? fetch);

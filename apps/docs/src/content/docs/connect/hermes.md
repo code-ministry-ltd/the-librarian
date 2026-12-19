@@ -7,13 +7,11 @@ The Hermes plugin (`integrations/hermes/librarian/`) is a pure Python stdlib mem
 
 ## Setup
 
-Configure the provider inside Hermes: run `hermes memory setup` (or use the Hermes Web Dashboard), choose "librarian", and enter your Librarian `/mcp` URL and agent token. Hermes keeps the token in its own secret store.
+In each Hermes profile, run `hermes memory setup`, choose "librarian", and enter the Librarian `/mcp` URL and agent token for the shelf you want to use. You can also configure the provider in the Hermes Web Dashboard. Hermes saves the token as `LIBRARIAN_AGENT_TOKEN` in the profile's secret store. A token inherited from the shell cannot configure a profile. Set the optional machine label in Hermes or use the default hostname.
 
-If you also use other harnesses, `npx @the-librarian/cli@stable install --harnesses hermes` writes The Librarian's [settings file](/reference/settings/) instead, and writes nothing into Hermes. The provider uses that file only when Hermes has no URL and token of its own; settings saved in Hermes always win.
+`npx @the-librarian/cli@stable install --harnesses hermes` writes the machine-wide [settings file](/reference/settings/). Configure each Hermes profile separately to select its shelf and credentials.
 
-Either way, any opt-out wins: turning off *Auto-Capture Turns* in Hermes, `autoSave: false` in the settings file, or `LIBRARIAN_AUTO_SAVE=false` in Hermes's `.env` (as 1.x advised) stops capture. `LIBRARIAN_ALLOW_PRIVATE_MODE=false` there, or `allowPrivateMode: false` in the settings file, refuses private mode.
-
-Hermes stores the token as `LIBRARIAN_AGENT_TOKEN` in its `.env`. If that line is missing, Hermes falls back to the same name in your shell, which Librarian 1.x exports, so save the token in Hermes when the two versions share a machine.
+Turning off *Auto-Capture Turns* in Hermes, setting `LIBRARIAN_AUTO_SAVE=false` in that profile's `.env`, or setting `autoSave: false` in the machine-wide file stops automatic capture. A team shelf owner or admin can disable private mode. The profile can also disable it with `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in its `.env`. Team policy cannot force local auto-capture on.
 
 ## Backfill existing `state.db` sessions
 
@@ -23,4 +21,8 @@ librarian import --harness hermes
 
 ## Session controls
 
-Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”
+Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. To continue a past conversation, ask “Continue a session from The Librarian.”
+
+Hermes stores each profile's privacy timestamps under `$HERMES_HOME/librarian/privacy/`. The importer honors these records and timestamps from the previous shared state location. If private mode is disabled while a conversation is already private, capture pauses until you turn private mode off for that conversation.
+
+In private mode, automatic capture strips conversation content, tool calls, the project name, and the real session ID before upload. The usage-only upload includes token data, timestamps, model, harness, an anonymized event ID, and the machine label. It authenticates with the profile's agent token.

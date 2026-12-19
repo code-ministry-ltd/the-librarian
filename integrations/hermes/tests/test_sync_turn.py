@@ -118,7 +118,7 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
 
     # Turn 4: private OFF -> transition turn skipped, next turn resumes public capture!
     toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
-    provider.sync_turn("Public follow-up", "Public reply")
+    provider.sync_turn("Public follow-up", "Public reply", ts="2099-01-01T00:00:00Z")
     assert len(sent) == 4
     assert [t["seq"] for t in sent[3]["payload"]["turns"]] == [4, 5]
 
@@ -229,15 +229,16 @@ def test_only_explicit_toggle_resumes_capture(tmp_path: Path) -> None:
         "transcript capture resumed forward-only."
     )
 
-    def exchange(user: str, reply: str) -> None:
-        provider.sync_turn(
-            "",
-            "",
-            messages=[
+    def exchange(user: str, reply: str, *, ts: str | None = None) -> None:
+        kwargs: dict[str, Any] = {
+            "messages": [
                 {"role": "user", "content": user},
                 {"role": "assistant", "content": reply},
             ],
-        )
+        }
+        if ts is not None:
+            kwargs["ts"] = ts
+        provider.sync_turn("", "", **kwargs)
 
     toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
     exchange("hidden", PRIVATE_ON)
@@ -246,5 +247,92 @@ def test_only_explicit_toggle_resumes_capture(tmp_path: Path) -> None:
     exchange(off, "hidden")
     assert not sent
     toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
-    exchange("public", "visible")
+    exchange("public", "visible", ts="2099-01-01T00:00:00Z")
     assert [t["text"] for t in sent[0]["payload"]["turns"]] == ["public", "visible"]
+
+
+def test_privacy_is_scoped_to_each_profile(tmp_path: Path) -> None:
+    shared_env = {"HOME": str(tmp_path)}
+    one, first = _make_recording_provider(tmp_path / "one", env=shared_env)
+    two, second = _make_recording_provider(tmp_path / "two", env=shared_env)
+    assert one.toggle_session_privacy("hermes-sess-100").endswith("ON.")
+    one.sync_turn("First profile private", "Hidden", usage={"model": "model", "input_tokens": 10})
+    two.sync_turn("Second profile public", "Visible")
+    assert first[0]["payload"]["is_private"] is True
+    assert first[0]["payload"]["machine"] == "hermes-test-box"
+    assert second[0]["payload"]["turns"][0]["text"] == "Second profile public"
+
+
+def test_existing_private_flag_pauses_when_shelf_policy_disallows_privacy(tmp_path: Path) -> None:
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
+    provider, sent = _make_recording_provider(tmp_path, allow_private_mode=False)
+    provider.sync_turn("Still private after account change", "Hidden")
+    assert not sent
+    assert provider.toggle_session_privacy("hermes-sess-100").endswith("OFF.")
+    provider.sync_turn("Public again", "Visible", ts="2099-01-01T00:00:00Z")
+    assert sent[0]["payload"]["turns"][0]["text"] == "Public again"
+
+
+def test_delayed_private_exchange_delivered_after_off_transition_stays_private(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A delayed background sync_turn callback that ran while private must never be sent
+    as public after the user toggles privacy OFF."""
+    import time
+    from datetime import UTC, datetime
+
+    clock_ms = [1_780_010_000_000]
+    monkeypatch.setattr(time, "time_ns", lambda: clock_ms[0] * 1_000_000)
+
+    provider, sent = _make_recording_provider(tmp_path)
+
+    # 1. Privacy ON at t=0.
+    assert provider.toggle_session_privacy("hermes-sess-100").endswith("ON.")
+
+    # 2. Private turn starts at t=+5s (both with on_turn_start and a separate timestamped turn).
+    clock_ms[0] += 5_000
+    provider.on_turn_start(1, "Delayed secret via hook")
+    private_iso = datetime.fromtimestamp(clock_ms[0] / 1000, tz=UTC).isoformat()
+
+    # 3. User toggles privacy OFF at t=+10s BEFORE the background sync_turn runs.
+    clock_ms[0] += 5_000
+    assert provider.toggle_session_privacy("hermes-sess-100").endswith("OFF.")
+
+    # 4a. Delayed exchange with explicit timestamp inside the private interval -> stripped!
+    provider.sync_turn(
+        "Delayed timestamped secret",
+        "Private reply",
+        ts=private_iso,
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 120, "output_tokens": 30},
+    )
+    assert len(sent) == 1
+    assert sent[0]["payload"]["is_private"] is True
+    assert sent[0]["payload"]["turns"] == []
+    assert "Delayed timestamped secret" not in sent[0]["raw"]
+    assert "hermes-sess-100" not in sent[0]["raw"]
+
+    # 4b. Delayed exchange attributed via on_turn_start (no explicit ts) -> stripped!
+    provider.sync_turn(
+        "Delayed secret via hook",
+        "Private hook reply",
+        usage={"model": "claude-sonnet-4-6", "input_tokens": 90, "output_tokens": 20},
+    )
+    assert len(sent) == 2
+    assert sent[1]["payload"]["is_private"] is True
+    assert "Delayed secret via hook" not in sent[1]["raw"]
+
+    # 4c. Undated exchange with no matching on_turn_start cannot prove it was public -> withheld!
+    provider.sync_turn("Unattributed delayed secret", "Hidden")
+    # 4d. Unparseable timestamp also fails closed -> withheld!
+    provider.sync_turn("Bad timestamp secret", "Hidden", ts="not-a-timestamp")
+    assert len(sent) == 2
+
+    # 4e. New public turn starting strictly after OFF -> captured normally!
+    clock_ms[0] += 5_000
+    provider.on_turn_start(2, "Fresh public question")
+    provider.sync_turn("Fresh public question", "Fresh public reply")
+    assert len(sent) == 3
+    assert [t["text"] for t in sent[2]["payload"]["turns"]] == [
+        "Fresh public question",
+        "Fresh public reply",
+    ]

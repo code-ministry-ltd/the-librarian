@@ -562,20 +562,19 @@ export function wireHarness(
   }
 
   if (harness === "hermes") {
-    // The Hermes provider falls back to client.json itself, so there is nothing to write into Hermes.
-    // Settings saved with `hermes memory setup` win, so say when they name another server.
+    // Hermes profiles select their own endpoint and token. Flag a different saved endpoint.
     const hermesEndpoint = readHermesEndpoint(
       env.HERMES_HOME?.trim() || path.join(home, ".hermes"),
     );
     const elsewhere =
       hermesEndpoint && hermesEndpoint !== target.mcpUrl
-        ? ` Hermes already has ${hermesEndpoint} saved, which wins: change it in \`hermes memory setup\` to use this server.`
+        ? ` This Hermes profile currently has ${hermesEndpoint} saved.`
         : "";
     return {
       harness,
       wired: true,
       files: [],
-      note: `Hermes's Librarian memory provider uses ${clientConfigPath(env)} unless a URL and token are saved in \`hermes memory setup\` (those win); choose "librarian" there if it isn't your provider yet.${elsewhere}`,
+      note: `Run \`hermes memory setup\` in each Hermes profile, choose "librarian", and save ${target.mcpUrl} and your Librarian agent token to use this server.${elsewhere}`,
     };
   }
 

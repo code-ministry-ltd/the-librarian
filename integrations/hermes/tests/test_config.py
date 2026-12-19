@@ -119,9 +119,8 @@ def test_hermes_memory_setup_wins_over_client_json(tmp_path: Path) -> None:
     assert loaded.timeout_ms == 9000
 
 
-def test_client_json_fills_in_when_hermes_setup_is_incomplete(tmp_path: Path) -> None:
-    """Without both a Hermes endpoint and token, client.json supplies the server and token,
-    and LIBRARIAN_MCP_URL / LIBRARIAN_MACHINE (exported by Librarian 1.x) are never read."""
+def test_incomplete_profile_does_not_use_client_json_account(tmp_path: Path) -> None:
+    """Incomplete setup stays inert even when machine account settings are available."""
     hermes_home = tmp_path / "hermes"
     save_config({"endpoint": "https://hermes-setup.example/mcp"}, str(hermes_home))
     client = _client_json(
@@ -133,19 +132,14 @@ def test_client_json_fills_in_when_hermes_setup_is_incomplete(tmp_path: Path) ->
         "LIBRARIAN_MACHINE": "one-x-label",
     }
     loaded = load_config(str(hermes_home), env=env)
-    assert loaded is not None
-    assert loaded.endpoint == "https://two-x.example/mcp"
-    assert loaded.token == TOKEN
-    assert loaded.machine == "studio"
-    # No Hermes home at all: client.json alone is enough.
-    assert load_config(None, env=env) is not None
+    assert loaded is None
+    assert load_config(None, env=env) is None
     # Neither source complete: not configured.
     assert load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(tmp_path / "none")}) is None
 
 
-def test_any_opt_out_wins_whichever_source_supplies_the_server(tmp_path: Path) -> None:
-    """Hermes's Auto-Capture Turns off, or client.json's autoSave / allowPrivateMode false,
-    applies in both directions; a machine label set in Hermes wins."""
+def test_machine_capture_opt_out_does_not_change_profile_privacy(tmp_path: Path) -> None:
+    """The machine capture opt-out applies without granting or refusing profile privacy."""
     hermes_home = tmp_path / "hermes"
     save_config(
         {"endpoint": "https://hermes-setup.example/mcp", "machine": "hermes-label"},
@@ -165,14 +159,17 @@ def test_any_opt_out_wins_whichever_source_supplies_the_server(tmp_path: Path) -
     assert loaded is not None
     assert loaded.endpoint == "https://hermes-setup.example/mcp"
     assert loaded.auto_save is False
-    assert loaded.allow_private_mode is False
+    assert loaded.allow_private_mode is True
     assert loaded.machine == "hermes-label"
 
-    save_config({"auto_save": False}, str(hermes_home))
-    on = _client_json(tmp_path, mcpUrl="https://two-x.example/mcp", token=TOKEN)
-    from_client = load_config(str(hermes_home), env={"LIBRARIAN_CONFIG": str(on)})
-    assert from_client is not None
-    assert from_client.auto_save is False
+    save_config({"endpoint": ENDPOINT, "auto_save": False}, str(hermes_home))
+    on = _client_json(tmp_path, machine="studio", autoSave=True)
+    local = load_config(
+        str(hermes_home), env={"LIBRARIAN_CONFIG": str(on), "LIBRARIAN_AGENT_TOKEN": TOKEN}
+    )
+    assert local is not None
+    assert local.auto_save is False
+    assert local.machine is None
 
 
 def test_hermes_store_opt_outs_still_apply(tmp_path: Path) -> None:
@@ -207,16 +204,14 @@ def test_hermes_store_opt_outs_still_apply(tmp_path: Path) -> None:
 
 
 def test_sources_are_never_mixed(tmp_path: Path) -> None:
-    """A Hermes token without a Hermes endpoint uses client.json's URL *and* token; Hermes
-    settings alone work without client.json."""
+    """Hermes requires both profile settings, and works without client.json."""
     hermes_home = tmp_path / "hermes"
     hermes_home.mkdir()
     client = _client_json(tmp_path, mcpUrl="https://two-x.example/mcp", token="from-client-json")
     loaded = load_config(
         str(hermes_home), env={"LIBRARIAN_CONFIG": str(client), "LIBRARIAN_AGENT_TOKEN": TOKEN}
     )
-    assert loaded is not None
-    assert (loaded.endpoint, loaded.token) == ("https://two-x.example/mcp", "from-client-json")
+    assert loaded is None
 
     save_config({"endpoint": "https://hermes-setup.example/mcp"}, str(hermes_home))
     alone = load_config(
@@ -225,3 +220,58 @@ def test_sources_are_never_mixed(tmp_path: Path) -> None:
     )
     assert alone is not None
     assert (alone.endpoint, alone.token) == ("https://hermes-setup.example/mcp", TOKEN)
+
+
+def test_production_secret_resolution_ignores_inherited_env_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With env=None (production path), a saved profile endpoint and an inherited shell
+    LIBRARIAN_AGENT_TOKEN must NOT activate the provider when the profile has no credential."""
+    import os
+    import sys
+    import types
+
+    hermes_home = tmp_path / "profile-a"
+    save_config({"endpoint": "https://profile-a.example/mcp"}, str(hermes_home))
+    inherited = "inherited-" + "env-token"
+    monkeypatch.setenv("LIBRARIAN_AGENT_TOKEN", inherited)
+
+    # 1. Without agent.secret_scope installed, production path fails closed despite os.environ.
+    assert load_config(str(hermes_home)) is None
+
+    # 2. With Hermes's secret_scope semantics (get_secret reads os.environ in single-profile
+    #    processes, while build_profile_secret_scope reads only the profile's own .env):
+    #    load_config must reject the inherited token and use only the profile's own credential.
+    fake_agent = types.ModuleType("agent")
+    fake_scope = types.ModuleType("agent.secret_scope")
+
+    def fake_get_secret(name: str, default: str | None = None) -> str | None:
+        return os.environ.get(name, default)
+
+    def fake_build_profile_secret_scope(home: Path) -> dict[str, str]:
+        env_file = Path(home) / ".env"
+        if not env_file.exists():
+            return {}
+        out: dict[str, str] = {}
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k, v = stripped.split("=", 1)
+                out[k.strip()] = v.strip()
+        return out
+
+    fake_scope.get_secret = fake_get_secret  # type: ignore[attr-defined]
+    fake_scope.build_profile_secret_scope = fake_build_profile_secret_scope  # type: ignore[attr-defined]
+    fake_agent.secret_scope = fake_scope  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent", fake_agent)
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", fake_scope)
+
+    assert load_config(str(hermes_home)) is None
+
+    # Saving a credential to this profile's own .env activates it with the profile's token.
+    profile_token = "profile-" + "own-token"
+    (hermes_home / ".env").write_text(f"LIBRARIAN_AGENT_TOKEN={profile_token}\n", encoding="utf-8")
+    loaded = load_config(str(hermes_home))
+    assert loaded is not None
+    assert loaded.endpoint == "https://profile-a.example/mcp"
+    assert loaded.token == profile_token

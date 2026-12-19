@@ -1,9 +1,9 @@
 ---
 title: "Settings file"
-description: "client.json: the one file every Librarian 2.0 part on a machine reads. No environment variables."
+description: "Machine-wide Librarian 2.0 settings."
 ---
 
-`librarian install` writes one settings file, and every 2.0 part on the machine reads it: the CLI, the background server and every harness plugin. You never need to add anything to your shell profile.
+`librarian install` writes the settings file for the CLI, the background server, and harness plugins. [Hermes](/connect/hermes/) uses its own profile settings and honors the machine-wide capture stop. You never need to add anything to your shell profile.
 
 | System | Where it is |
 | --- | --- |
@@ -22,7 +22,7 @@ The file is private to you (permissions `0600`) because it holds your agent toke
 | `dataDir`, `bindHost`, `bindPort` | installer | Where a local server keeps its data and listens |
 | `wiredHarnesses` | installer | Which harnesses `librarian update` re-wires |
 | `autoSave` | you | Set to `false` to stop automatic capture on this machine, in every harness |
-| `allowPrivateMode` | you | Set to `false` to refuse in-conversation private mode on this machine. An organisation's own policy applies as well |
+| `allowPrivateMode` | you | Set to `false` to refuse in-conversation private mode on this machine in harnesses other than Hermes. An organisation's own policy applies as well |
 
 ## No environment variables
 
@@ -34,7 +34,7 @@ If your shell exports `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MO
 
 Some places still use variables of their own:
 
-- **Hermes:** a URL and token saved with `hermes memory setup` win over this file; Hermes keeps that token in its own secret store under `LIBRARIAN_AGENT_TOKEN`. The provider uses this file only when Hermes has no URL and token of its own. Any opt-out wins, from this file, Hermes's *Auto-Capture Turns*, or `LIBRARIAN_AUTO_SAVE=false` / `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in Hermes's `.env`; those can only turn things off. A machine label set in Hermes wins.
+- **Hermes:** Run `hermes memory setup` in each profile to select its Librarian URL and agent token. Set the optional machine label there. The Hermes plugin only reads `autoSave: false` from this file to stop automatic capture. It also honors the profile’s *Auto-Capture Turns* setting and `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in its `.env`.
 - **Plugin manifests:** the Claude Code plugin's `.mcp.json` and the Antigravity plugin's `mcp_config.json` can only fill in values from environment variables. Use `librarian install` instead, which writes the address and token directly.
 
 ## What else is where

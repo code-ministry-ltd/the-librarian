@@ -95,5 +95,5 @@ def test_native_privacy_dispatch_and_capture(tmp_path: Path) -> None:
         assert sent[0]["payload"]["is_private"] is True
         assert "hidden reply" not in sent[0]["raw"]
         assert "now OFF" in invoke()
-        provider.sync_turn("visible", "public")
+        provider.sync_turn("visible", "public", ts="2099-01-01T00:00:00Z")
         assert "visible" in sent[1]["raw"]
