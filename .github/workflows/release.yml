@@ -158,7 +158,7 @@ jobs:
             npm publish "${TARBALLS[$INDEX]}" --access public --tag stable --provenance
             # npm can acknowledge a publish before its public metadata is visible.
             for ATTEMPT in {1..31}; do
-              if [[ "$(npm view "$PKG" dist-tags --json --prefer-online | jq -r '.stable // ""')" == "$VERSION" ]]; then
+              if [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]]; then
                 break
               fi
               if [[ "$ATTEMPT" == 31 ]]; then
