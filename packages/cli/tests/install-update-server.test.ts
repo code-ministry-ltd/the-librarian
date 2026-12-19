@@ -179,10 +179,12 @@ describe("@the-librarian/cli — install, update, server, doctor & harness wirin
         path.join(home, ".gemini", "antigravity-cli", "global_workflows", "continue.md"),
       ),
     ).toBe(false);
-    // Hermes reads client.json itself: nothing (no token) is written into Hermes's files.
+    // Hermes stores credentials through profile setup.
     expect(fs.existsSync(path.join(home, ".hermes", ".env"))).toBe(false);
-    // ...but the installer says when Hermes's own settings name another server (those win).
-    expect(output.join("\n")).toContain("Hermes already has http://127.0.0.1:3838/mcp saved");
+    expect(output.join("\n")).toContain("Run `hermes memory setup` in each Hermes profile");
+    expect(output.join("\n")).toContain(
+      "This Hermes profile currently has http://127.0.0.1:3838/mcp saved.",
+    );
     // No shell snippet: nothing reads environment variables any more.
     expect(fs.existsSync(path.join(home, ".config", "the-librarian", "env.sh"))).toBe(false);
     expect(

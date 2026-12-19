@@ -14,8 +14,9 @@ Invariants:
   plus a one-paragraph banner only when the org admin has disabled private mode.
 - **Privacy beats convenience**: private mode strips prose, tool calls, project
   names, and real session IDs client-side before upload, shipping only anonymous
-  SHA-256 ``priv:<32hex>`` token usage (unless org admin disables private mode via
-  ``allow_private_mode: false``). Secrets are redacted client-side and
+  SHA-256 ``priv:<32hex>`` token usage with a machine label. A team policy can
+  block new private mode; a previously private session pauses instead of
+  becoming public. Secrets are redacted client-side and
   ``.librarianignore`` is honoured.
 - **Fail-soft**: a Librarian / network / parse error never throws out of a hook
   or blocks a turn.
@@ -26,7 +27,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 import urllib.parse
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -150,17 +154,16 @@ def save_config(values: dict[str, Any], hermes_home: str) -> None:
     path.chmod(0o600)
 
 
-def _read_secret(name: str, env: Mapping[str, str] | None) -> str | None:
+def _profile_secrets(hermes_home: str, env: Mapping[str, str] | None) -> Mapping[str, str]:
     if env is not None:
-        return env.get(name)
+        return env
     try:
-        from agent.secret_scope import get_secret
-    except ImportError:
-        return os.environ.get(name)
-    try:
-        return get_secret(name)
-    except Exception:  # noqa: BLE001 - fail-closed under multiplexing
-        return None
+        from agent.secret_scope import build_profile_secret_scope
+
+        # get_secret also reads the launch environment in a single-profile process.
+        return build_profile_secret_scope(Path(hermes_home))
+    except Exception:  # noqa: BLE001 - fail closed if the profile's secrets are unavailable
+        return {}
 
 
 def _resolve_cwd() -> str:
@@ -224,7 +227,7 @@ def client_config_path(env: Mapping[str, str] | None = None) -> Path:
 
 
 def _read_client_json(env: Mapping[str, str] | None) -> dict[str, Any]:
-    """The Librarian's ``client.json`` (``librarian install``); {} when absent or broken."""
+    """Read the machine-wide capture opt-out without using its account settings."""
     try:
         data = json.loads(client_config_path(env).read_text(encoding="utf-8"))
     except (OSError, ValueError, UnicodeDecodeError):
@@ -232,8 +235,8 @@ def _read_client_json(env: Mapping[str, str] | None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _secret_is_false(name: str, env: Mapping[str, str] | None) -> bool:
-    value = _read_secret(name, env)
+def _secret_is_false(name: str, secrets: Mapping[str, str]) -> bool:
+    value = secrets.get(name)
     return isinstance(value, str) and value.strip().lower() == "false"
 
 
@@ -244,27 +247,18 @@ def _text(value: Any) -> str | None:
 def load_config(
     hermes_home: str | None, env: Mapping[str, str] | None = None
 ) -> LibrarianConfig | None:
-    """Hermes's own provider settings first: ``hermes memory setup`` saves ``endpoint`` in
-    ``$HERMES_HOME/librarian/config.json`` and the token in Hermes's secret store, which is how
-    people who install from the Hermes plugin store set it up. When those are incomplete, The
-    Librarian's ``client.json`` (``librarian install``) supplies the server and token.
-
-    Opt-outs are combined so that any "off" wins: Hermes's Auto-Capture Turns, client.json's
-    ``autoSave: false`` or ``LIBRARIAN_AUTO_SAVE=false`` in Hermes's secret store (``.env``, as the
-    1.x docs advised) stops capture; client.json's ``allowPrivateMode: false`` or
-    ``LIBRARIAN_ALLOW_PRIVATE_MODE=false`` there refuses private mode. Those store values can only
-    turn things off. A machine label set in Hermes wins over client.json's."""
-    values = _read_raw_config(hermes_home) if hermes_home else {}
-    client = _read_client_json(env)
-    hermes_endpoint = _text(values.get("endpoint"))
-    hermes_token = _text(_read_secret("LIBRARIAN_AGENT_TOKEN", env)) if hermes_home else None
-    if hermes_endpoint and hermes_token:
-        endpoint, token = hermes_endpoint, hermes_token
-    else:
-        endpoint, token = _text(client.get("mcpUrl")), _text(client.get("token"))
-        if not endpoint or not token:
-            return None
-    machine = _text(values.get("machine")) or _text(client.get("machine"))
+    """Require an explicit endpoint and a secret from the active Hermes profile."""
+    if not hermes_home:
+        return None
+    values = _read_raw_config(hermes_home)
+    endpoint = _text(values.get("endpoint"))
+    if not endpoint:
+        return None
+    secrets = _profile_secrets(hermes_home, env)
+    token = _text(secrets.get("LIBRARIAN_AGENT_TOKEN"))
+    if not token:
+        return None
+    machine = _text(values.get("machine"))
     timeout = values.get("timeout_ms")
     return LibrarianConfig(
         endpoint=endpoint,
@@ -274,10 +268,9 @@ def load_config(
         if isinstance(timeout, int) and not isinstance(timeout, bool)
         else 15000,
         auto_save=values.get("auto_save") is not False
-        and client.get("autoSave") is not False
-        and not _secret_is_false("LIBRARIAN_AUTO_SAVE", env),
-        allow_private_mode=client.get("allowPrivateMode") is not False
-        and not _secret_is_false("LIBRARIAN_ALLOW_PRIVATE_MODE", env),
+        and _read_client_json(env).get("autoSave") is not False
+        and not _secret_is_false("LIBRARIAN_AUTO_SAVE", secrets),
+        allow_private_mode=not _secret_is_false("LIBRARIAN_ALLOW_PRIVATE_MODE", secrets),
     )
 
 
@@ -546,6 +539,54 @@ def _error_result(kind: str, message: str) -> str:
     return json.dumps({"ok": False, "error": {"kind": kind, "message": message}})
 
 
+def _exchange_timestamps(
+    *,
+    raw_ts: Any,
+    has_explicit_ts: bool,
+    messages: Any,
+    tool_calls: Any,
+    usage_raw: Any,
+) -> list[Any]:
+    """Collect any timestamps explicitly attached to this exchange."""
+    found: list[Any] = []
+    if has_explicit_ts:
+        found.append(raw_ts)
+    if isinstance(messages, list):
+        start = next(
+            (
+                i
+                for i in reversed(range(len(messages)))
+                if isinstance(messages[i], dict) and messages[i].get("role") == "user"
+            ),
+            None,
+        )
+        if start is not None:
+            for item in messages[start:]:
+                if isinstance(item, dict):
+                    for key in ("ts", "timestamp"):
+                        if key in item and item[key] is not None:
+                            found.append(item[key])
+    if isinstance(tool_calls, list):
+        for item in tool_calls:
+            if isinstance(item, dict):
+                for key in ("ts", "timestamp"):
+                    if key in item and item[key] is not None:
+                        found.append(item[key])
+    if usage_raw is not None:
+        entries = usage_raw if isinstance(usage_raw, list) else [usage_raw]
+        for item in entries:
+            if isinstance(item, dict):
+                for key in ("ts", "timestamp"):
+                    if key in item and item[key] is not None:
+                        found.append(item[key])
+                inner = item.get("usage")
+                if isinstance(inner, dict):
+                    for key in ("ts", "timestamp"):
+                        if key in inner and inner[key] is not None:
+                            found.append(inner[key])
+    return found
+
+
 class LibrarianProvider(_Base):
     """Hermes Memory Provider backed by The Librarian 2.0 (4-verb read-only surface)."""
 
@@ -568,13 +609,15 @@ class LibrarianProvider(_Base):
         self._hermes_home: str | None = None
         self._server_allow_private_mode: bool | None = None
         self._org_name: str | None = None
+        self._turn_lock = threading.Lock()
+        self._pending_turns: deque[tuple[str, str, int]] = deque(maxlen=64)
 
     @property
     def name(self) -> str:
         return _PROVIDER_NAME
 
     def is_available(self) -> bool:
-        if self._config is not None:
+        if self._config_injected:
             return True
         return load_config(self._resolve_hermes_home(), self._env) is not None
 
@@ -584,11 +627,12 @@ class LibrarianProvider(_Base):
         hermes_home = self._resolve_hermes_home()
         raw = _read_raw_config(hermes_home) if hermes_home else {}
         has_endpoint = _text(raw.get("endpoint")) is not None
-        has_token = _text(_read_secret("LIBRARIAN_AGENT_TOKEN", self._env)) is not None
+        secrets = _profile_secrets(hermes_home, self._env) if hermes_home else {}
+        has_token = _text(secrets.get("LIBRARIAN_AGENT_TOKEN")) is not None
         if not has_endpoint and not has_token:
             return (
-                "Configure your Librarian /mcp endpoint and token with `hermes memory setup` "
-                "(or run `npx @the-librarian/cli@stable install --harnesses hermes`)."
+                "Configure this Hermes profile's Librarian /mcp endpoint and token with "
+                "`hermes memory setup` (or in the Hermes dashboard)."
             )
         if not has_endpoint:
             return (
@@ -653,13 +697,12 @@ class LibrarianProvider(_Base):
     def initialize(self, session_id: str, **kwargs: Any) -> None:
         hermes_home = kwargs.get("hermes_home")
         self._session_id = session_id or None
-        if isinstance(hermes_home, str) and hermes_home:
-            self._hermes_home = hermes_home
-            if not self._config_injected:
-                self._config = load_config(hermes_home, self._env)
-        elif self._config is None:
-            self._log("error", "librarian: no hermes_home supplied; provider inert this session")
-            return
+        self._hermes_home = hermes_home if isinstance(hermes_home, str) and hermes_home else None
+        self._primer = None
+        self._server_allow_private_mode = None
+        self._org_name = None
+        if not self._config_injected:
+            self._config = load_config(self._hermes_home, self._env)
         if not self._client_injected:
             self._client = None
             if self._config is not None:
@@ -673,11 +716,27 @@ class LibrarianProvider(_Base):
                     self._log("error", f"librarian: invalid endpoint in config: {err}")
         if self._hermes_home:
             _capture_state.prune_old_state(self._hermes_home, max_age_s=_PRUNE_MAX_AGE_S)
+        with self._turn_lock:
+            self._pending_turns.clear()
+
+    def on_turn_start(self, turn_number: int, message: str, **kwargs: Any) -> None:
+        """Record when a turn starts on the main thread so a delayed background sync_turn
+        callback can still be classified against the session's privacy ledger."""
+        del turn_number, kwargs
+        conv_id = self._session_id or ""
+        text = message.strip() if isinstance(message, str) else ""
+        if not conv_id or not text:
+            return
+        started_ms = time.time_ns() // 1_000_000
+        with self._turn_lock:
+            self._pending_turns.append((conv_id, text, started_ms))
 
     def on_session_switch(self, new_session_id: str, **kwargs: Any) -> None:
         del kwargs
         if new_session_id:
             self._session_id = new_session_id
+        with self._turn_lock:
+            self._pending_turns.clear()
 
     def shutdown(self) -> None:
         self._client = None
@@ -686,6 +745,8 @@ class LibrarianProvider(_Base):
         self._hermes_home = None
         self._server_allow_private_mode = None
         self._org_name = None
+        with self._turn_lock:
+            self._pending_turns.clear()
 
     def system_prompt_block(self) -> str:
         """Return ``GET /primer.md`` verbatim (zero unsolicited journal injection), plus the
@@ -773,15 +834,19 @@ class LibrarianProvider(_Base):
         return self._config is None or self._config.allow_private_mode
 
     def toggle_session_privacy(self, session_id: str) -> str:
+        home = self._hermes_home if self._config_injected else self._resolve_hermes_home()
+        if not home:
+            return "The Librarian could not identify this Hermes profile. Privacy was not changed."
+        if not self._config or home != self._hermes_home:
+            self.initialize(session_id, hermes_home=home)
         if not self._config:
-            self.initialize(session_id, hermes_home=self._resolve_hermes_home())
-        if not self._config:
-            return "The Librarian is not configured."
-        if not self._allow_private_mode():
+            return "Set up The Librarian for this Hermes profile with `hermes memory setup`."
+        history = _privacy.privacy_history(session_id, self._env, hermes_home=home)
+        if len(history) % 2 == 0 and not self._allow_private_mode():
             return _privacy.private_mode_refusal(
                 "org" if self._server_allow_private_mode is False else "local"
             )
-        active = _privacy.toggle_privacy(session_id, self._env)
+        active = _privacy.toggle_privacy(session_id, self._env, hermes_home=home)
         return "The Librarian — Privacy is now " + ("ON." if active else "OFF.")
 
     def sync_turn(
@@ -795,6 +860,8 @@ class LibrarianProvider(_Base):
         """Ship the completed turn (+ optional tool_calls/usage) to ``POST /transcript``.
         Fail-soft: never raises out of the hook."""
         try:
+            has_explicit_ts = "ts" in kwargs and kwargs["ts"] is not None
+            raw_ts = kwargs.get("ts")
             self._capture_turn(
                 user_content,
                 assistant_content,
@@ -803,7 +870,9 @@ class LibrarianProvider(_Base):
                 messages=kwargs.get("messages"),
                 tool_calls=kwargs.get("tool_calls"),
                 usage_raw=kwargs.get("usage"),
-                ts=kwargs.get("ts") if isinstance(kwargs.get("ts"), str) else None,
+                ts=raw_ts if isinstance(raw_ts, str) else None,
+                raw_ts=raw_ts,
+                has_explicit_ts=has_explicit_ts,
             )
         except Exception:  # noqa: BLE001 - fail-soft
             self._log("warn", "librarian: sync_turn capture failed")
@@ -816,6 +885,48 @@ class LibrarianProvider(_Base):
         except Exception as err:  # noqa: BLE001 - fail-soft
             self._log("warn", f"librarian: on_session_end capture failed (fail-soft): {err}")
 
+    def _consume_pending_turn_ms(self, conv_id: str, user_text: str) -> list[int]:
+        if not conv_id or not user_text:
+            return []
+        with self._turn_lock:
+            matches = [
+                (idx, ts_ms)
+                for idx, (sid, msg, ts_ms) in enumerate(self._pending_turns)
+                if sid == conv_id and msg == user_text
+            ]
+            if not matches:
+                return []
+            del self._pending_turns[matches[0][0]]
+            return [ts_ms for _, ts_ms in matches]
+
+    def _is_exchange_private(
+        self,
+        history: list[int],
+        *,
+        conv_id: str,
+        user_text: str,
+        raw_ts: Any,
+        has_explicit_ts: bool,
+        messages: Any,
+        tool_calls: Any,
+        usage_raw: Any,
+    ) -> bool:
+        pending_ms = self._consume_pending_turn_ms(conv_id, user_text)
+        if not history:
+            return False
+        explicit = _exchange_timestamps(
+            raw_ts=raw_ts,
+            has_explicit_ts=has_explicit_ts,
+            messages=messages,
+            tool_calls=tool_calls,
+            usage_raw=usage_raw,
+        )
+        if explicit:
+            return any(_privacy.private_at(history, _privacy.parse_ts_ms(val)) for val in explicit)
+        if not pending_ms:
+            return True  # Cannot establish an undated exchange occurred outside private spans.
+        return any(_privacy.private_at(history, ts_ms) for ts_ms in pending_ms)
+
     def _capture_turn(
         self,
         user_content: str,
@@ -827,6 +938,8 @@ class LibrarianProvider(_Base):
         tool_calls: Any = None,
         usage_raw: Any = None,
         ts: str | None = None,
+        raw_ts: Any = None,
+        has_explicit_ts: bool = False,
     ) -> None:
         if not self._auto_save_enabled() or self._client is None:
             return
@@ -859,8 +972,30 @@ class LibrarianProvider(_Base):
                 tool_calls=tool_calls if isinstance(tool_calls, list) else None,
             )
         )
-        history = _privacy.privacy_history(conv_id, self._env)
-        active = bool(len(history) % 2)
+        history = _privacy.privacy_history(conv_id, self._env, hermes_home=home)
+        if ended and not turns and usage_raw is None:
+            active = bool(len(history) % 2)
+        else:
+            user_text = next(
+                (
+                    t["text"]
+                    for t in turns
+                    if t.get("role") == "user" and isinstance(t.get("text"), str)
+                ),
+                user_content.strip() if isinstance(user_content, str) else "",
+            )
+            active = self._is_exchange_private(
+                history,
+                conv_id=conv_id,
+                user_text=user_text,
+                raw_ts=raw_ts,
+                has_explicit_ts=has_explicit_ts,
+                messages=messages,
+                tool_calls=tool_calls,
+                usage_raw=usage_raw,
+            )
+        if active and not allow_private:
+            return  # Policy can refuse a new private span, but must not publish an existing one.
         usage_events = _capture.extract_usage_events(
             usage_raw, conv_id=conv_id, seq=next_seq, ts=ts
         )
@@ -945,17 +1080,13 @@ class LibrarianProvider(_Base):
         if self._env is None:
             try:
                 from hermes_constants import get_hermes_home
-            except ImportError:
-                pass
-            else:
-                try:
-                    resolved = get_hermes_home()
-                    if resolved:
-                        return str(resolved)
-                except Exception as err:  # noqa: BLE001 - fail-soft
-                    self._log("warn", f"librarian: get_hermes_home failed (fail-soft): {err}")
-        home = _read_secret("HERMES_HOME", self._env)
+
+                resolved = get_hermes_home()
+                return str(resolved) if resolved else None
+            except Exception:  # noqa: BLE001 - without a profile, keep the provider inert
+                return None
+        home = self._env.get("HERMES_HOME")
         if home:
             return home
-        user_home = _read_secret("HOME", self._env)
+        user_home = self._env.get("HOME")
         return str(Path(user_home) / ".hermes") if user_home else None

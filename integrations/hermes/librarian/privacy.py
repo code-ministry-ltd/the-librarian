@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import socket
 import tempfile
 import time
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +31,12 @@ PRIVATE_MODE_REFUSAL = (
 )
 
 
-#: What the user is told when private mode is disabled only on this machine
-#: (kept identical to ``LOCAL_PRIVATE_MODE_REFUSAL`` in the JS capture helpers).
+#: Hermes's local setting applies to this profile.
+LOCAL_PRIVATE_MODE_DISABLED = (
+    "Private mode is disabled for this Hermes profile (`LIBRARIAN_ALLOW_PRIVATE_MODE=false`)."
+)
 LOCAL_PRIVATE_MODE_REFUSAL = (
-    "Private mode is disabled on this machine (`allowPrivateMode: false` in The Librarian's "
-    "client.json). "
-    "This session will continue to be logged."
+    LOCAL_PRIVATE_MODE_DISABLED + " This session will continue to be logged."
 )
 
 
@@ -49,18 +51,12 @@ def private_mode_banner(
     """Session-context banner shown only when private mode is disabled (org policy or local)."""
     if allow_private_mode:
         return ""
-    refusal = private_mode_refusal(source)
     if source == "local":
-        return (
-            "Librarian: private mode is disabled on this machine "
-            "(`allowPrivateMode: false` in client.json). Every turn of this session is logged.\n"
-            + refusal
-        )
-    org = f" ({org_name})" if org_name else ""
-    return (
-        f"Librarian: private mode is disabled by your organisation{org}. Every turn of this "
-        "session is logged to the organisation's shelf.\n" + refusal
-    )
+        policy = LOCAL_PRIVATE_MODE_DISABLED
+    else:
+        org = f" ({org_name})" if org_name else ""
+        policy = f"private mode is disabled by your organisation{org}."
+    return f"Librarian: {policy} Capture pauses for conversations that are already private."
 
 
 MAX_TOOL_ARGS_CHARS = 1024
@@ -495,20 +491,26 @@ def anonymous_usage_id(raw_id: str) -> str:
     return f"priv:{digest}"
 
 
-def _ledger(session_id: str, env: Mapping[str, str] | None = None) -> Path:
+def _ledger(session_id: str, env: Mapping[str, str] | None, hermes_home: str | None) -> Path:
     if not session_id.strip():
         raise ValueError("Missing session")
     env = os.environ if env is None else env
     root = env.get("XDG_STATE_HOME") or Path(env.get("HOME") or Path.home()) / ".local" / "state"
     key = hashlib.sha256(session_id.encode()).hexdigest()
-    return Path(root) / "the-librarian" / "hermes" / "privacy" / (key + ".json")
+    directory = (
+        Path(hermes_home) / "librarian" if hermes_home else Path(root) / "the-librarian" / "hermes"
+    )
+    return directory / "privacy" / (key + ".json")
 
 
-def privacy_history(session_id: str, env: Mapping[str, str] | None = None) -> list[int]:
+def privacy_history(
+    session_id: str, env: Mapping[str, str] | None = None, *, hermes_home: str | None = None
+) -> list[int]:
     try:
-        times = json.loads(_ledger(session_id, env).read_text())
+        times = json.loads(_ledger(session_id, env, hermes_home).read_text())
     except FileNotFoundError:
-        return []
+        # Preserve private spans recorded before Hermes began scoping its ledger by profile.
+        return privacy_history(session_id, env) if hermes_home else []
     if (
         not isinstance(times, list)
         or not times
@@ -519,13 +521,53 @@ def privacy_history(session_id: str, env: Mapping[str, str] | None = None) -> li
     return times
 
 
-def toggle_privacy(session_id: str, env: Mapping[str, str] | None = None) -> bool:
+def toggle_privacy(
+    session_id: str, env: Mapping[str, str] | None = None, *, hermes_home: str | None = None
+) -> bool:
     """Same atomic, per-session UTC millisecond boundaries as the JS importer."""
-    file = _ledger(session_id, env)
+    file = _ledger(session_id, env, hermes_home)
     file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    times = privacy_history(session_id, env)
+    times = privacy_history(session_id, env, hermes_home=hermes_home)
     times.append(time.time_ns() // 1_000_000)
     with tempfile.NamedTemporaryFile("w", dir=file.parent, delete=False) as writer:
         json.dump(times, writer)
     Path(writer.name).replace(file)
     return bool(len(times) % 2)
+
+
+def parse_ts_ms(value: Any) -> int | None:
+    """Parse a timezone-aware ISO-8601 string or positive epoch into UTC milliseconds."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value) or value <= 0:
+            return None
+        return int(value * 1000) if value < 1e11 else int(value)
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    return int(dt.timestamp() * 1000)
+
+
+def private_at(times: list[int], at_ms: int | None) -> bool:
+    """True when ``at_ms`` falls inside any private interval in ``times``, or when
+    ``times`` is non-empty and ``at_ms`` is missing/unparseable (fail closed)."""
+    if not times:
+        return False
+    if at_ms is None:
+        return True
+    for i in range(0, len(times), 2):
+        if at_ms < times[i]:
+            return False
+        end = times[i + 1] if i + 1 < len(times) else None
+        if end is None or at_ms <= end:
+            return True
+    return False

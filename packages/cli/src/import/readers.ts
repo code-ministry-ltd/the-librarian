@@ -28,6 +28,7 @@ import { decodePiMessages } from "./pi.mjs";
 import { decodeOpenCodeMessage } from "./opencode.mjs";
 import { decodeCodexRecord, codexSessionId } from "./codex.mjs";
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -139,11 +140,15 @@ function finishConversation(opts: {
   readonly events: readonly RawImportEvent[];
   readonly allowPrivateMode: boolean;
   readonly sinceIso?: string | undefined;
+  readonly profilePrivacyHistory?: readonly number[] | undefined;
 }): ImportedConversation | null {
   const convId = namespaceConvId(opts.harness, opts.machine, opts.rawConvId);
   const project = opts.projectOverride ?? deriveProject(opts.cwd) ?? undefined;
 
-  const history = privacyHistory(opts.env, opts.harness, opts.rawConvId);
+  const history =
+    opts.profilePrivacyHistory ?? privacyHistory(opts.env, opts.harness, opts.rawConvId);
+  // Hermes imports preserve recorded intervals and legacy markers under any destination policy.
+  const allowPrivateMode = opts.allowPrivateMode || opts.harness === "hermes";
   // Hermes stores whole seconds. The second containing an ON boundary may
   // include private prose or calls even when their result arrived later.
   const tracker = createPrivateTracker({
@@ -151,7 +156,7 @@ function finishConversation(opts: {
       opts.harness === "hermes"
         ? history.map((time, index) => (index % 2 === 0 ? Math.floor(time / 1000) * 1000 : time))
         : history,
-    allowPrivateMode: opts.allowPrivateMode,
+    allowPrivateMode,
   });
   let legacyPrivate = false;
   let legacyMarkersSeen = false;
@@ -159,8 +164,8 @@ function finishConversation(opts: {
   for (const ev of opts.events) {
     if (ev.kind === "turn" && ev.turn) {
       if (ev.turn.ts > maxTs) maxTs = ev.turn.ts;
-      const onAt = opts.allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_ON) : -1;
-      const offAt = opts.allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_OFF) : -1;
+      const onAt = allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_ON) : -1;
+      const offAt = allowPrivateMode ? ev.turn.text.lastIndexOf(PRIVATE_OFF) : -1;
       if (onAt >= 0 || offAt >= 0) {
         legacyMarkersSeen = true;
         legacyPrivate = onAt > offAt;
@@ -715,6 +720,29 @@ async function readOpenCodeHistory(opts: ReadHarnessOptions = {}): Promise<Harne
 
 // ── 5. Hermes: $HERMES_HOME/state.db ──────────────────────────────────────────
 
+function readHermesProfilePrivacy(hermesHome: string, id: string): number[] | undefined {
+  const key = createHash("sha256").update(id).digest("hex");
+  const file = path.join(hermesHome, "librarian", "privacy", key + ".json");
+  let data: unknown;
+  try {
+    data = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  if (
+    !Array.isArray(data) ||
+    !data.length ||
+    data.some(
+      (time, index) =>
+        !Number.isSafeInteger(time) || time <= 0 || (index > 0 && time < data[index - 1]),
+    )
+  ) {
+    throw new Error("Invalid Hermes privacy history");
+  }
+  return data;
+}
+
 async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<HarnessReadResult> {
   const env = opts.env ?? process.env;
   const home = opts.home ?? resolveHome(env);
@@ -949,6 +977,7 @@ async function readHermesHistory(opts: ReadHarnessOptions = {}): Promise<Harness
           env,
           harness: "hermes",
           rawConvId: id,
+          profilePrivacyHistory: readHermesProfilePrivacy(hermesHome, id),
           machine,
           cwd: paths[0],
           events,

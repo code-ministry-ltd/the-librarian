@@ -1,4 +1,5 @@
 import { boundaries } from "./privacy-fixture.js";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -31,14 +32,16 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
       String(m.tool_call_id ?? ""),
     );
   db.exec("INSERT INTO messages(session_id,role,content,active) VALUES('a','user','rewound',0)");
-  const read = async () =>
+  const readResult = async (allowPrivateMode = true) =>
     (
       await readAllHarnesses(["hermes"], {
         home,
+        allowPrivateMode,
         machine: "desk",
         env: { HOME: home, HERMES_HOME: home },
       })
-    )[0]?.conversations[0];
+    )[0];
+  const read = async () => (await readResult())?.conversations[0];
   const session = await read();
   expect(session?.publicTurns.map((t) => t.text)).toEqual(fixture.expected);
   expect(session?.publicUsage).toMatchObject([{ cost_usd: 0.2, input_uncached: 10, output: 20 }]);
@@ -88,11 +91,40 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
       ('a','assistant','hidden same exchange',1),
       ('a','user','resumed',1);`);
   db.exec("UPDATE messages SET timestamp=1780010001 WHERE id BETWEEN 6 AND 10");
-  db.close();
   expect((await read())?.publicTurns.map((t) => t.text)).toEqual([
     "retained",
     "Context compacted",
     "visible",
     "resumed",
   ]);
+
+  // The profile ledger takes precedence over the older shared record.
+  const privacy = path.join(home, "librarian", "privacy");
+  fs.mkdirSync(privacy, { recursive: true });
+  const ledger = path.join(privacy, createHash("sha256").update("a").digest("hex") + ".json");
+  fs.writeFileSync(ledger, "[1780010000000]");
+  const profileImport = (await readResult(false))?.conversations[0];
+  expect(profileImport?.publicTurns).toEqual([]);
+  expect(profileImport?.publicUsage).toEqual([]);
+  expect(profileImport?.privateUsage).toMatchObject([{ is_private: true }]);
+
+  fs.writeFileSync(ledger, "[]");
+  const invalid = await readResult();
+  expect(invalid?.conversations).toEqual([]);
+  expect(invalid?.problems).toEqual(["Invalid Hermes session. Skipped incomplete snapshot."]);
+
+  // Legacy transcript markers still protect private prose without a ledger.
+  db.exec(`INSERT INTO sessions VALUES('markers','example',10,20,0.2,0.9,1780010010);
+    INSERT INTO messages(session_id,role,content) VALUES
+      ('markers','user','[librarian:private=on]'),
+      ('markers','assistant','private legacy text'),
+      ('markers','user','[librarian:private=off]'),
+      ('markers','user','public legacy text');`);
+  db.close();
+  const markerImport = (await readResult(false))?.conversations.find(
+    (conv) => conv.convId === "hermes:desk:markers",
+  );
+  expect(markerImport?.publicTurns.map((turn) => turn.text)).toEqual(["public legacy text"]);
+  expect(markerImport?.publicUsage).toEqual([]);
+  expect(markerImport?.privateUsage).toMatchObject([{ is_private: true }]);
 });
