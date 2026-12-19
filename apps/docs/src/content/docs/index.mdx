@@ -1,12 +1,12 @@
 ---
-title: The Librarian
-description: Operating guide for The Librarian — a portable memory + handoff layer for AI agents.
+title: The Librarian 2.0
+description: Operating guide for The Librarian 2.0 — lossless transcript memory, read-only SQL search, and token analytics for AI agents.
 template: splash
 head:
   - tag: title
-    content: The Librarian — operating guide
+    content: The Librarian 2.0 — operating guide
 hero:
-  tagline: A portable memory + handoff layer for your AI agents. This is the operating guide.
+  tagline: Lossless transcript memory, fast read-only search, and token analytics across all your AI coding agents.
   actions:
     - text: Start here
       link: /start-here/what-is-the-librarian/
@@ -16,45 +16,45 @@ hero:
       link: https://github.com/code-ministry-ltd/the-librarian
       icon: external
       variant: minimal
-    - text: Watch the tutorials
-      link: https://www.youtube.com/playlist?list=PLcHLM3oXht6o
-      icon: external
+    - text: Looking for v1 docs?
+      link: /v1/
       variant: minimal
 ---
 
 <div class="rr-home">
 
 <p class="rr-home-intro">
-  This is the operating guide for The Librarian — written for the person who
-  <strong>runs</strong> it, not the person reading its source. Plain language,
-  screenshots of the real interface, and task-by-task walkthroughs. New here?
-  Begin with <a href="/start-here/what-is-the-librarian/">what it is</a>.
+  The Librarian 2.0 captures verbatim agent transcripts and token usage into a fast SQLite + FTS5 store, and exposes four read-only MCP search tools so frontier agents retrieve exact context directly without lossy LLM summarization. Running 1.x? The frozen <a href="/v1/">v1 documentation</a> remains available in full.
 </p>
 
 <nav class="rr-home-index" aria-label="Where to start">
   <a class="rr-home-entry" href="/start-here/what-is-the-librarian/">
-    <span class="rr-home-entry-title">What is The Librarian?</span>
-    <span class="rr-home-entry-desc">What it is, how it keeps your agents' memory, and why you'd run one.</span>
+    <span class="rr-home-entry-title">What is The Librarian 2.0?</span>
+    <span class="rr-home-entry-desc">Why v2 stores verbatim transcripts and failure-aware tool breadcrumbs instead of curated summaries.</span>
   </a>
   <a class="rr-home-entry" href="/start-here/install/">
-    <span class="rr-home-entry-title">Install a server</span>
-    <span class="rr-home-entry-desc">Stand up the server and dashboard, then connect your first agent — in a few commands.</span>
+    <span class="rr-home-entry-title">Install &amp; connect</span>
+    <span class="rr-home-entry-desc">Self-host with one Node.js command or connect to The Librarian Cloud.</span>
   </a>
-  <a class="rr-home-entry" href="/connect/claude-code/">
-    <span class="rr-home-entry-title">Connect your agent</span>
-    <span class="rr-home-entry-desc">One page each for Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity, Aeven, and DeepSeek Harness.</span>
+  <a class="rr-home-entry" href="/guides/cloud-and-teams/">
+    <span class="rr-home-entry-title">Cloud &amp; Teams</span>
+    <span class="rr-home-entry-desc">Hosted shelves for you or your team: roles, invites, seats, private-mode policy and spend by member.</span>
   </a>
-  <a class="rr-home-entry" href="/dashboard/">
-    <span class="rr-home-entry-title">Tour the dashboard</span>
-    <span class="rr-home-entry-desc">A guided walk through every area — memories, proposals, the curator, the vault, and settings.</span>
-  </a>
-  <a class="rr-home-entry" href="/guides/reviewing-proposals/">
-    <span class="rr-home-entry-title">Operating guides</span>
-    <span class="rr-home-entry-desc">Task walkthroughs: reviewing proposals, handoffs, private mode, and backups.</span>
+  <a class="rr-home-entry" href="/start-here/upgrading-from-v1/">
+    <span class="rr-home-entry-title">For 1.x users</span>
+    <span class="rr-home-entry-desc">What changed, and how to stay on 1.x or move to 2.0.</span>
   </a>
   <a class="rr-home-entry" href="/reference/mcp-verbs/">
-    <span class="rr-home-entry-title">Reference</span>
-    <span class="rr-home-entry-desc">The generated technical appendix — the seven MCP verbs, the CLIs, the primer, and the capture matrix.</span>
+    <span class="rr-home-entry-title">MCP tools (4 read-only verbs)</span>
+    <span class="rr-home-entry-desc">list_sessions, search_sessions, read_session (with resume mode), and query_sessions.</span>
+  </a>
+  <a class="rr-home-entry" href="/reference/cli/">
+    <span class="rr-home-entry-title">CLI Reference</span>
+    <span class="rr-home-entry-desc">Commands for installing, updating, importing history, and migrating from v1.</span>
+  </a>
+  <a class="rr-home-entry" href="/v1/">
+    <span class="rr-home-entry-title">The Librarian v1 (Archived)</span>
+    <span class="rr-home-entry-desc">Complete documentation for the frozen 1.x memory &amp; curator architecture.</span>
   </a>
 </nav>
 

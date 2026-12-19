@@ -1,11 +1,11 @@
 {
   "name": "@the-librarian/pi-extension",
-  "version": "1.23.0",
+  "version": "2.0.0-beta.3",
   "private": false,
   "publishConfig": {
     "access": "public"
   },
-  "description": "Pi coding-agent package for The Librarian: the 8 memory/handoff/journal tools + primer and journal injection, backed by a remote Librarian MCP server.",
+  "description": "Pi coding-agent package for The Librarian 2.0: 4 read-only session/SQL MCP tools, primer delivery, session privacy, and client-redacted transcript & token capture.",
   "license": "Apache-2.0",
   "type": "module",
   "author": {
@@ -22,10 +22,10 @@
     "pi-package",
     "pi",
     "memory",
-    "handoff",
     "mcp",
     "librarian",
-    "recall",
+    "transcripts",
+    "analytics",
     "cross-harness"
   ],
   "pi": {
@@ -48,8 +48,9 @@
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^0.84.1",
-    "@librarian/mcp-server": "workspace:*",
-    "@types/node": "^26.2.0",
+    "@the-librarian/core": "workspace:*",
+    "@the-librarian/server-node": "workspace:*",
+    "@types/node": "^24.10.0",
     "typebox": "^1.3.11",
     "typescript": "catalog:",
     "vitest": "catalog:"

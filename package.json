@@ -1,81 +1,41 @@
 {
   "name": "the-librarian",
-  "version": "1.54.10",
-  "description": "A portable, agent-agnostic memory system for AI agents.",
+  "version": "2.0.0-beta.3",
+  "description": "A lossless, agent-agnostic transcript memory and token-analytics layer for AI agents.",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@9.15.0",
-  "pnpm": {
-    "overrides": {
-      "typescript": "^6.0.3",
-      "nanoid@>=3.0.0 <3.3.17": "3.3.17",
-      "nanoid@>=5.0.0 <5.1.16": "5.1.16",
-      "postcss@<=8.5.25": "8.5.26",
-      "tar@<8.1.8": "8.1.8",
-      "cross-spawn@>=7.0.0 <7.1.2": "7.1.2",
-      "form-data@>=4.0.0 <4.0.6": "4.0.6",
-      "undici@>=8.0.0 <8.12.2": "8.12.2",
-      "devalue@<5.9.3": "5.9.3",
-      "ws@>=8.0.0 <8.21.3": "8.21.3",
-      "@babel/core@<7.29.7": "7.29.7",
-      "protobufjs@<7.6.5": "7.6.5",
-      "js-yaml@>=3.0.0 <3.15.2": "3.15.2",
-      "js-yaml@>=4.0.0 <4.3.2": "4.3.2",
-      "svgo@>=4.0.0 <4.1.0": "4.1.0",
-      "sharp@<0.35.5": "0.35.5",
-      "source-map-js@>=1.0.0 <1.2.2": "1.2.2",
-      "simple-git@<4.0.2": "4.0.2",
-      "@simple-git/argv-parser@<2.0.1": "2.0.1",
-      "http-cache-semantics@<=4.2.0": "4.3.0",
-      "@xmldom/xmldom@<0.9.12": "0.9.12",
-      "smol-toml@<1.9.0": "1.9.1",
-      "postcss-selector-parser@<7.1.6": "7.1.7",
-      "fast-copy@>=4.0.0 <4.1.0": "4.1.2",
-      "glob@>=13.0.0 <13.0.7": "13.0.7",
-      "vite@<8.3.7": "8.3.7"
-    }
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=9.15.0"
   },
   "scripts": {
-    "prepare": "lefthook install",
-    "start": "pnpm --filter @librarian/mcp-server start",
-    "serve": "pnpm --filter @librarian/mcp-server serve",
-    "dashboard": "pnpm --filter @librarian/mcp-server serve",
-    "rebuild": "pnpm --filter @librarian/cli rebuild",
-    "seed": "pnpm --filter @librarian/cli seed",
-    "test": "pnpm -r run build && pnpm -r run test:vitest && vitest run",
-    "smoke": "node --no-warnings scripts/smoke-test.js",
-    "healthcheck": "node --no-warnings scripts/healthcheck.js",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "prepare": "lefthook install || true",
+    "build": "pnpm -r run build",
+    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "lint:fix": "eslint . --fix && prettier --write .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "pnpm -r run build && pnpm -r run typecheck",
-    "build": "pnpm -r run build",
+    "typecheck": "pnpm --filter './packages/*' run build && pnpm -r run typecheck && tsc --noEmit",
+    "knip": "knip",
+    "test": "pnpm --filter './packages/*' run build && pnpm -r run test:vitest && vitest run",
+    "test:e2e": "pnpm --filter @the-librarian/core build && pnpm --filter @the-librarian/server-node build && pnpm --filter @the-librarian/web build && pnpm --filter @the-librarian/web test:e2e",
+    "test:hermes": "cd integrations/hermes && ruff check . && ruff format --check . && python3 -m py_compile librarian/*.py tests/*.py && pytest",
     "docs:gen": "node --no-warnings scripts/docs-gen.mjs",
-    "docs:screenshots": "pnpm --filter @librarian/dashboard run screenshots",
-    "sync:versions": "node scripts/stamp-version.mjs",
-    "check:test-count": "node --no-warnings scripts/check-test-count.mjs",
-    "check:no-secrets-in-vault": "node --no-warnings scripts/check-no-secrets-in-vault.mjs",
-    "check:naming-canon": "node --no-warnings scripts/check-naming-canon.mjs",
-    "check:release": "node --no-warnings scripts/check-release.mjs",
+    "docs:screenshots": "node --no-warnings scripts/docs-screenshots.mjs",
+    "smoke:npm": "node --no-warnings scripts/smoke-npm-install.mjs",
     "check:docs": "node --no-warnings scripts/check-docs.mjs",
-    "audit:agent-ids": "node --no-warnings scripts/audit-agent-ids.mjs",
-    "backfill:agent-ids": "node --no-warnings scripts/backfill-agent-ids.mjs",
-    "measure:shelf-index-rss": "node --no-warnings --expose-gc scripts/measure-shelf-index-rss.mjs"
-  },
-  "engines": {
-    "node": ">=22.5.0",
-    "pnpm": ">=9.15.0"
+    "review:prompts": "node --no-warnings scripts/review-prompts.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@librarian/cli": "workspace:*",
-    "@librarian/core": "workspace:*",
-    "@librarian/mcp-server": "workspace:*",
+    "@types/node": "^24.10.0",
     "@vitest/eslint-plugin": "^1.6.26",
     "eslint": "^10.8.1",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-unicorn": "^73.0.0",
     "globals": "^17.9.0",
+    "knip": "^5.66.0",
     "lefthook": "^2.1.10",
     "prettier": "^3.9.6",
     "prettier-plugin-astro": "^0.14.1",
@@ -83,5 +43,10 @@
     "typescript-eslint": "^8.66.0",
     "vitest": "catalog:"
   },
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "pnpm": {
+    "overrides": {
+      "vite@<8.3.7": "8.3.7"
+    }
+  }
 }

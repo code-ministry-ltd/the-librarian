@@ -1,6 +1,6 @@
 {
   "name": "the-librarian",
-  "description": "Durable memory for Claude Code, backed by your Librarian MCP server: automatic transcript capture + recall-awareness hooks, a native-memory write-block, and three slash commands. No version field — Claude versions this plugin by git commit, so every merge auto-updates.",
+  "description": "Lossless transcript memory and token analytics for Claude Code, backed by your Librarian 2.0 MCP server: 4 read-only search/SQL tools, primer delivery, automatic client-redacted transcript and token capture, and session privacy.",
   "author": {
     "name": "Jim Sangwine",
     "email": "jim@sangwine.net"
@@ -8,5 +8,5 @@
   "homepage": "https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/claude",
   "repository": "https://github.com/code-ministry-ltd/the-librarian",
   "license": "Apache-2.0",
-  "keywords": ["memory", "handoff", "mcp", "librarian", "recall", "cross-harness"]
+  "keywords": ["memory", "mcp", "librarian", "transcripts", "analytics", "cross-harness"]
 }

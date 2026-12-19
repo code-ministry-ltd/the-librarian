@@ -1,67 +1,28 @@
 ---
-title: Aeven
-description: Connect Aeven to The Librarian using the @the-librarian/cordis-plugin bundle.
+title: Aeven (Cordis)
+description: Connect Aeven to The Librarian 2.0 via @the-librarian/cordis-plugin (native Streamable HTTP MCP, primer injection, and in-process capture).
 ---
 
-[Aeven](https://github.com/Aeven-AI/Aeven) is a Cordis-based AI agent harness. The Librarian ships
-a prebuilt Cordis bundle (`@the-librarian/cordis-plugin`) that mounts Aeven's built-in Streamable
-HTTP MCP client (`@aeven/mcp-client`) alongside awareness, primer, and journal injection, slash
-commands, and in-process automatic capture.
+Aeven connects to The Librarian 2.0 via the `@the-librarian/cordis-plugin` bundle (`cordis.avn.patch.yml`), which mounts `@aeven/mcp-client` for the 4 read-only v2 search tools alongside in-process `session/event` capture, `/librarian-private`.
 
-**When you'd use this:** you run Aeven (`avn`) and want shared memory, handoffs, journal context,
-and automatic capture alongside your other Librarian-connected tools.
+## Setup
 
-## Option 1 — Install with the Librarian CLI (recommended)
+1. Run the CLI installer:
 
 ```sh
-npx @the-librarian/cli install      # choose Aeven; paste your MCP URL + token
-npx @the-librarian/cli update       # later: pull the latest bundle
+npx @the-librarian/cli@stable install --harnesses aeven
 ```
 
-This runs `avn plugin add @the-librarian/cordis-plugin` and writes `LIBRARIAN_MCP_URL` and
-`LIBRARIAN_AGENT_TOKEN` to your shell environment.
+2. Add `@the-librarian/cordis-plugin@stable` (plain `@the-librarian/cordis-plugin` is 1.x) to your Aeven bundle (its `avn.bundle.patch` points to `cordis.avn.patch.yml`, which sets `harness: aeven`, `injectPrimer: true`, and `X-Librarian-Harness: aeven`).
 
-## Option 2 — Aeven Desktop (GUI)
+The bundle patch reads your server and token from the [settings file](/reference/settings/) the installer wrote, so there is nothing to add to your shell profile.
 
-Aeven Desktop bundles its own private `avn` host (so `avn` is not on `PATH`). Install
-`@the-librarian/cordis-plugin` directly from **Aeven Desktop's Plugins UI**, and set
-`LIBRARIAN_MCP_URL` and `LIBRARIAN_AGENT_TOKEN` in your shell profile or `$AVN_HOME/.env`.
-
-## Option 3 — Install directly with `avn` CLI
+## Backfill existing Aeven sessions
 
 ```sh
-avn plugin add @the-librarian/cordis-plugin
+librarian import --harness aeven
 ```
 
-Then export your server URL and agent bearer token before starting Aeven (or add them to
-`$AVN_HOME/.env`):
+## Session controls
 
-```sh
-export LIBRARIAN_MCP_URL="https://librarian.example.com/mcp"
-export LIBRARIAN_AGENT_TOKEN="your-agent-token"
-```
-
-If `LIBRARIAN_MCP_URL` is unset, the bundle disables the `mcp-librarian` row automatically so
-Aeven boots cleanly without errors.
-
-## What the bundle adds
-
-- **8 native MCP tools** (`mcp__librarian__recall`, `remember`, `flag_memory`, `store_handoff`,
-  `list_handoffs`, `claim_handoff`, `search_references`, `journal`) bridged by `@aeven/mcp-client`
-  with `failOnStartupError: false`.
-- **System prompt injection** — `/healthz` awareness, the Librarian primer (since `@aeven/mcp-client`
-  only hands MCP server instructions to `tool-search`), and the recent 9,500-character journal
-  window (`LIBRARIAN_JOURNAL=off` disables the journal).
-- **Slash commands** — `/handoff`, `/takeover`, and `/toggle-private` registered on `ctx.commands`.
-- **Automatic capture** — listens to `session/event` in-process and posts committed prose turns on
-  `turn/end`, respecting `[librarian:private=on|off]`, `/toggle-private`, and `session/rewind`.
-  Set `LIBRARIAN_AUTO_SAVE=false` to disable capture on this machine.
-
-## Verify
-
-1. Run `avn --dump-config` and confirm the `# == @the-librarian/cordis-plugin` layer appears.
-2. Start Aeven and ask it to `recall` something from your vault.
-3. Run `/toggle-private` to confirm private mode toggles cleanly.
-
-For configuration overrides in `cordis.patch.yml`, see the
-[Cordis integration README](https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/cordis).
+Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

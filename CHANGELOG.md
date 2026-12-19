@@ -9,15 +9,98 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
-## [1.54.10] — 2026-12-18
+## [2.0.0-beta.3](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-18)
 
-### Added
 
-- Download the Markdown vault as a ZIP from **Vault → Download vault** or run `librarian export --vault` on the Docker host. Both keep folder paths and frontmatter.
+### Features
 
-### Security
+* **web:** import 1.x vault ZIPs as searchable document collections ([8170167](https://github.com/code-ministry-ltd/the-librarian/commit/81701678df33fe6a89a143c4f2e1e4d4e3fde9a4))
 
-- Require Vite 8.3.7 or later for the dashboard and documentation builds.
+
+### Bug Fixes
+
+* **capture:** keep only compaction markers across upgrades ([c0c6602](https://github.com/code-ministry-ltd/the-librarian/commit/c0c660258107a1594d95d686b3d0148c68439e5e))
+* **capture:** restore OpenCode 2 and Antigravity live privacy ([9248bcb](https://github.com/code-ministry-ltd/the-librarian/commit/9248bcb3f98f4c731eb4e84d219b47b6e875eade))
+* **capture:** toggle privacy explicitly for each session ([56c1b59](https://github.com/code-ministry-ltd/the-librarian/commit/56c1b59e2c6b0e16cba30ebd42fcaec3ee220877))
+* **cli:** guard legacy imports before the first client update ([f383235](https://github.com/code-ministry-ltd/the-librarian/commit/f383235a1afa41b1528c03514835be447569a538))
+* **cli:** protect Hermes messages in the second privacy starts ([abe46ed](https://github.com/code-ministry-ltd/the-librarian/commit/abe46ede6c466f03e2db14edc26e4fa7399f167e))
+* **cli:** replace stale beta one Codex hooks on update ([ec8f65d](https://github.com/code-ministry-ltd/the-librarian/commit/ec8f65d78a95634f2b9ed4e3133332996970cebc))
+* **cli:** respect legacy privacy markers in transcript imports ([3e1bac2](https://github.com/code-ministry-ltd/the-librarian/commit/3e1bac2e10849adedb1f6bd5fb2b1208367bd934))
+
+## [2.0.0-beta.2](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-17)
+
+
+### Features
+
+* **capture:** define shared events, read large records and minimise tool summaries ([9ab0b55](https://github.com/code-ministry-ltd/the-librarian/commit/9ab0b5536f03e19b4fd39fc5e0ff0a1f63d32eac))
+* **cli:** select agents and install capture alongside MCP ([78b7ba4](https://github.com/code-ministry-ltd/the-librarian/commit/78b7ba49ed7f6397e61e17a8133b41bc21f87603))
+* **core:** publish segmented turns and replace complete imports atomically ([dc41e0d](https://github.com/code-ministry-ltd/the-librarian/commit/dc41e0d06d3b1de459935ad378438358a658a2d5))
+
+
+### Bug Fixes
+
+* **capture:** apply privacy before calls and retain anonymous planner usage ([547925e](https://github.com/code-ministry-ltd/the-librarian/commit/547925e6fe9019435b18ed764833e19191ff80a1))
+* **capture:** keep the SQLite busy diagnostic category ([af783d7](https://github.com/code-ministry-ltd/the-librarian/commit/af783d7686f3097d3fd01bdd65f56aa1c7da6216))
+* **capture:** match complete toggle responses including Pi ([0161b74](https://github.com/code-ministry-ltd/the-librarian/commit/0161b740875f58fcfb04794f7229178213e4f0ee))
+* **capture:** protect concurrent uploads and retry large live turns safely ([deee89c](https://github.com/code-ministry-ltd/the-librarian/commit/deee89c7102c39d898d1ccd7a492a7955704b7c2))
+* **capture:** recognise the Cordis resume response ([03ae794](https://github.com/code-ministry-ltd/the-librarian/commit/03ae7941764fb24222942e93d87b6ea188167be1))
+* **capture:** retain OpenCode summary usage and defer incomplete Pi replacements ([b056e6b](https://github.com/code-ministry-ltd/the-librarian/commit/b056e6b72a08a133581f5b59e92b88887e3efa30))
+* **capture:** reuse Claude and Antigravity file decoders for imports ([1515f6a](https://github.com/code-ministry-ltd/the-librarian/commit/1515f6adf3673b0d7695d83db02a22763168d86c))
+* **capture:** unify Pi messages and decode current OpenCode databases ([273c963](https://github.com/code-ministry-ltd/the-librarian/commit/273c9636e3832996f1b58c16df90fa7aa556213b))
+* **cli:** preserve Antigravity hooks and detect broken capture installs ([52e72b3](https://github.com/code-ministry-ltd/the-librarian/commit/52e72b37ca4a14fba5608a5c7e0daf1cde6a7909))
+* **codex:** rebuild privacy state on legacy cursor upgrades ([5260578](https://github.com/code-ministry-ltd/the-librarian/commit/52605780aa09289ee92cc9961f0233f459d4ee5b))
+* **codex:** share live and historical decoding across rollout formats ([d65dc82](https://github.com/code-ministry-ltd/the-librarian/commit/d65dc824e20134646a68bb170944fba1452d62bf))
+* **cordis:** resolve tool outcomes and usage after rewinds ([51be3cc](https://github.com/code-ministry-ltd/the-librarian/commit/51be3cc98866f592cca1365e764da3ab99fdde15))
+* **cordis:** share tool and usage decoding across live and compressed sources ([d2c65e1](https://github.com/code-ministry-ltd/the-librarian/commit/d2c65e12c4e38c582baa9a8113babef6c6a4d22e))
+* **deps:** resolve the transitive Vite audit failure in docs ([5bdc1de](https://github.com/code-ministry-ltd/the-librarian/commit/5bdc1de39044be024e8dc9d7f821ef1aa9c79a27))
+* **hermes:** decode message callbacks and SQLite history with shared conformance cases ([051d90b](https://github.com/code-ministry-ltd/the-librarian/commit/051d90bfb8ce2e8719f2dd90e1893bfc9c599632))
+* **hermes:** suppress complete resume exchanges across live and imported sessions ([13feae9](https://github.com/code-ministry-ltd/the-librarian/commit/13feae931f721391d27894e37341592be2e5aebe))
+
+## [2.0.0-beta.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-alpha.0...v2.0.0-beta.1) (2026-12-16)
+
+
+### Features
+
+* **cli:** ask who will connect, print the URLs and admin token, and give the server machine a device token ([66c589f](https://github.com/code-ministry-ltd/the-librarian/commit/66c589fb6499ccf2a74fac89eb03ca46e13f5252))
+* **cli:** rebuild @the-librarian/cli for v2.0 install, import, and connect docs ([06f172f](https://github.com/code-ministry-ltd/the-librarian/commit/06f172f627c636691e7989e5c366cda506125e9b))
+* configure 2.x from one settings file, with no environment variables ([a2941b5](https://github.com/code-ministry-ltd/the-librarian/commit/a2941b5f054225388fe748db2c867d88eee09a82))
+* **core:** add bounded session titler, usage/MCP analytics, MCP handler, Hono router, and docs-gen ([6dee7c3](https://github.com/code-ministry-ltd/the-librarian/commit/6dee7c35d27e50df841d4d4155754e992dc743d5))
+* **core:** add redact, primer, tool-breadcrumb, and model-pricing utilities ([fc5cce9](https://github.com/code-ministry-ltd/the-librarian/commit/fc5cce90ed399b9692d4bb1003db704efe96e654))
+* **core:** add SqlDb seam, 0001_initial schema, atomic migrations, and dual Node 24 + workerd test harness ([c805893](https://github.com/code-ministry-ltd/the-librarian/commit/c805893c7d27c2c0f9797324dbf7d395b88d8f48))
+* **core:** implement 4 read-only L2 retrieval tools and mcp_events telemetry ([4dbdbda](https://github.com/code-ministry-ltd/the-librarian/commit/4dbdbda0eafaa62fce2b6f25792f62e1585a8331))
+* **core:** implement ingestTranscriptDelta and deleteSession ([68d464d](https://github.com/code-ministry-ltd/the-librarian/commit/68d464d2c89ee6fa8fbab83f30a1f2b4130e3e7d))
+* **core:** implement read-only sql-guard with AST, EXPLAIN, caps, and row budget ([458ec2e](https://github.com/code-ministry-ltd/the-librarian/commit/458ec2e31454e436562e7478bcf219c171928b38))
+* **core:** per-member and per-project spend breakdowns in Usage & Spend ([63df329](https://github.com/code-ministry-ltd/the-librarian/commit/63df32956f5b01d45b71676d6737fb3d15b0282a))
+* **docker,web:** add Node 24 Alpine Dockerfile, thin Playwright smoke, and v2 screenshots ([6316bbc](https://github.com/code-ministry-ltd/the-librarian/commit/6316bbc9db59880cd5b4cb88db76fa30d8558b2a))
+* **hermes:** prefer the URL and token saved with hermes memory setup ([201af3e](https://github.com/code-ministry-ltd/the-librarian/commit/201af3ec2f99b88ffb3da2e3cef37f5d49a56bb2))
+* **integrations:** read the shelf's private-mode policy and refuse /toggle-private on org shelves ([e1edb6b](https://github.com/code-ministry-ltd/the-librarian/commit/e1edb6b3530ffe615ad89d075a126732a4ada945))
+* **integrations:** upgrade Claude, Codex, OpenCode, and Antigravity capture adapters for v2.0 ([fb111f4](https://github.com/code-ministry-ltd/the-librarian/commit/fb111f4fa590f25fcf41a13f389380d279a9ce01))
+* **integrations:** upgrade Pi, Cordis, and Hermes plugins to v2.0 ([c82ea29](https://github.com/code-ministry-ltd/the-librarian/commit/c82ea2935e71e6856b0d9d2394b068b546185e91))
+* label 2.0 as a beta and point everything 2.x installs at npm next ([fe26e14](https://github.com/code-ministry-ltd/the-librarian/commit/fe26e147a2d20b47a1c605ab7a6cb5868243b24d))
+* run on Node 22.16 or newer, not only Node 24 ([fe632bc](https://github.com/code-ministry-ltd/the-librarian/commit/fe632bc036ebcae18582fd9b08fa572c62d46b5a))
+* **server-node:** implement self-hosted Node 24 server with node:sqlite, pairing, scheduler & exports ([6257554](https://github.com/code-ministry-ltd/the-librarian/commit/62575543b7b864ae534af2834f798baad3cb9ae7))
+* **web:** build Reading Room v2 dashboard SPA and pluggable shell ([7896d11](https://github.com/code-ministry-ltd/the-librarian/commit/7896d11fe27bf743c87d86487cd84e4fd8701a31))
+
+
+### Bug Fixes
+
+* **ci:** default review-prompts cwd to process.cwd() and format Hermes provider.py ([2677a5c](https://github.com/code-ministry-ltd/the-librarian/commit/2677a5c6c28cce8d28ebcdf189b894bb7aeb98a7))
+* **cli:** address blind review findings across install, import, service, and docs ([2a02429](https://github.com/code-ministry-ltd/the-librarian/commit/2a02429cc190c08f35029796a65c7e524e6eebd1))
+* **cli:** address blind review notes on Claude Code hook wiring ([076c4d6](https://github.com/code-ministry-ltd/the-librarian/commit/076c4d675c36afb314b774478c8254a3503d26b0))
+* **cli:** classify every address one way, keep reinstall choices, keep pairing codes out of logs (blind review) ([4c32d95](https://github.com/code-ministry-ltd/the-librarian/commit/4c32d9518f8fc0919374ba90c33d688b91445e07))
+* **cli:** give Claude Code capture from `librarian install`, aimed at 2.x only ([07e079f](https://github.com/code-ministry-ltd/the-librarian/commit/07e079fb1e222e0602363d93234c17f8807c65aa))
+* **cli:** guard every 1.x data folder path, and never touch a 1.x WAL database ([a6fa60e](https://github.com/code-ministry-ltd/the-librarian/commit/a6fa60e66a137c1cca7e050cb6dba905a5441973))
+* close the remaining paths to npm latest and stop offering import-v1 (blind review) ([d8bf6a0](https://github.com/code-ministry-ltd/the-librarian/commit/d8bf6a02a95f4fc36df556c55090d06134803807))
+* **core:** address 5C blind review notes for member spend visibility, import policy, and Hermes precedence ([7e51fc5](https://github.com/code-ministry-ltd/the-librarian/commit/7e51fc52f6016fc7abe47a5d8cbc9ba7b17f007f))
+* give Node 22.16 its own CI job and refuse Node 23.0-23.10 (blind review) ([ea2db4c](https://github.com/code-ministry-ltd/the-librarian/commit/ea2db4cdf7c8bb4e8e8a6052e8ee7d3cfd906669))
+* **hermes:** honour opt-outs in Hermes's own .env; warn when Hermes names another server (blind review) ([d1fe3cb](https://github.com/code-ministry-ltd/the-librarian/commit/d1fe3cbfc127b60ff13bd2d3fc3fd4df85bc183b))
+* **integrations:** address blind review findings across Pi, Cordis, and Hermes ([3d0ed13](https://github.com/code-ministry-ltd/the-librarian/commit/3d0ed13dab035b9d2e7edc23ab7930d69e4f0e2f))
+* **integrations:** address PR 5B blind review findings for offline policy, import, and local refusal ([3352c2f](https://github.com/code-ministry-ltd/the-librarian/commit/3352c2fcc6ba4f8bb846dbfe43ff0aa444db5799))
+* keep every privacy opt-out when moving settings to client.json (blind review) ([5f307ea](https://github.com/code-ministry-ltd/the-librarian/commit/5f307ea92a8a49009dad213a94bb00fdc7e5538b))
+* **release:** address 6A blind review findings for npm provenance and release safety ([7b94817](https://github.com/code-ministry-ltd/the-librarian/commit/7b948173f4f02effb9bd62cf18ecf1eabd8f90e6))
+* **release:** make v2 installable from npm and publish every package it needs ([042d4ff](https://github.com/code-ministry-ltd/the-librarian/commit/042d4ff45afd5d545da99de61b18b409538efbae))
+* **server-node:** refuse to start in a Librarian 1.x data folder ([7d5725c](https://github.com/code-ministry-ltd/the-librarian/commit/7d5725c620662631c5864c24cae964f5ac28357c))
+* **server-node:** serve GET /shelf/policy on self-hosted servers ([05c0f60](https://github.com/code-ministry-ltd/the-librarian/commit/05c0f6087e884d4b91177452b7b707e82617a1b4))
 
 ## [1.54.9] — 2026-12-13
 
@@ -5754,7 +5837,6 @@ another.
 [1.23.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.6...v1.23.7
 [1.23.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.7...v1.23.8
 [1.23.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.23.8...v1.23.9
-[1.54.10]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.9...v1.54.10
 [1.54.9]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.8...v1.54.9
 [1.54.8]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.7...v1.54.8
 [1.54.7]: https://github.com/code-ministry-ltd/the-librarian/compare/v1.54.6...v1.54.7

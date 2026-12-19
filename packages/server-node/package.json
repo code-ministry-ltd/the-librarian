@@ -1,0 +1,51 @@
+{
+  "name": "@the-librarian/server-node",
+  "version": "2.0.0-beta.3",
+  "description": "Self-hosted Node server for The Librarian 2.0 (native node:sqlite + @the-librarian/core).",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/code-ministry-ltd/the-librarian.git",
+    "directory": "packages/server-node"
+  },
+  "engines": {
+    "node": "^22.16.0 || >=23.11.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "librarian-server": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test:vitest": "vitest run",
+    "test": "pnpm run build && pnpm run test:vitest"
+  },
+  "dependencies": {
+    "@the-librarian/core": "workspace:*",
+    "@the-librarian/web": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

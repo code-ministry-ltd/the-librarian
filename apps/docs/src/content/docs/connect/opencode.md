@@ -1,85 +1,32 @@
 ---
 title: OpenCode
-description: Connect opencode to The Librarian — shared memory and handoffs via two config entries.
+description: Connect OpenCode to The Librarian 2.0 (remote MCP, plugin capture with provider/model/cost telemetry, and session privacy).
 ---
 
-[opencode](https://opencode.ai) is an open-source terminal coding agent. It
-supports The Librarian's standard protocol (MCP) and can load the agent briefing
-from a URL, so connecting it takes **two short entries** in its config — no plugin
-required for the core experience.
+OpenCode connects to The Librarian 2.0 via its remote MCP configuration (`~/.config/opencode/opencode.json`) and the v2 capture plugin under `integrations/opencode`.
 
-**When you'd use this:** you work in opencode and want shared memory and handoffs
-across your tools.
-
-**Before you start:** you need a running Librarian server, its **MCP URL**, and an
-**agent token** — see [Install](/start-here/install/).
-
-## The easy way
+## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install      # choose OpenCode; paste your MCP URL + token
-npx @the-librarian/cli update       # later: refresh the integration
+npx @the-librarian/cli@stable install --harnesses opencode
 ```
 
-This edits your `opencode.json` (both the tools and the briefing), installs the
-optional automatic-capture plugin, and saves your server URL and token.
+This adds the `mcp.librarian` remote Streamable HTTP entry (with `Authorization` and `X-Librarian-Harness: opencode`).
 
-## The manual way
+The installer adds `~/.config/opencode/plugins/librarian-capture/` for OpenCode 2.x, or `librarian-capture.ts` in the same plugins folder for 1.x. Restart OpenCode to load it. Remove the installed entry and restart to disable capture. If you previously copied a manual plugin, remove it before installing. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
-Add these to your `opencode.json` (global at `~/.config/opencode/opencode.json`,
-or per-project), replacing the host with your server:
+## What gets captured
 
-```json
-{
-  "$schema": "https://opencode.ai/config.json",
-  "mcp": {
-    "librarian": {
-      "type": "remote",
-      "url": "https://librarian.example.com/mcp",
-      "enabled": true,
-      "headers": { "Authorization": "Bearer {env:LIBRARIAN_AGENT_TOKEN}" }
-    }
-  },
-  "instructions": ["https://librarian.example.com/primer.md"]
-}
-```
+- Verbatim prose, paired tool breadcrumbs (in-flight tool calls are held until completion), and compaction summaries.
+- Per-message `tokens` (`input`, `cache.read`, `cache.write`, `output`, `reasoning`), `providerID`/`modelID`, and `cost`.
+- Client-side secret redaction, `.librarianignore`, and client-side private-mode stripping.
 
-Set the token in your shell profile and restart opencode:
+## Backfill existing `opencode.db` sessions
 
 ```sh
-export LIBRARIAN_AGENT_TOKEN="<your-token>"
+librarian import --harness opencode
 ```
 
-The first block adds the eight tools; the `instructions` line loads The
-Librarian's briefing. (opencode fetches that briefing with a 5-second timeout — if
-your server is down it is simply skipped and your session still starts.)
+## Session controls
 
-## What you get
-
-- **Eight memory, handoff and journal tools** — recall, remember, flag,
-  store/list/claim handoffs, search references, and read the
-  [journal](/guides/journal/).
-- **The primer** — loaded into the model's instructions at session start.
-- **Plain-language control** — saying "hand this off", "pick up where I left off",
-  "save what we learned", or "go private" is the whole interface. Three optional
-  command files (`/handoff`, `/takeover`, `/toggle-private`) can be
-  copied in if you prefer typed shortcuts.
-- **Automatic capture** (optional) — a small opencode plugin can learn from your
-  sessions as they happen. It is on by default once installed, skips
-  [private mode](/guides/private-mode/), and obeys the `LIBRARIAN_AUTO_SAVE=false`
-  kill switch.
-- **The journal at session start** — the same plugin adds your recent
-  [journal](/guides/journal/) entries to the system prompt, once per session, when
-  the server's journal is on. Turn it off per machine with `LIBRARIAN_JOURNAL=off`.
-
-## Check it worked
-
-The seven `librarian` tools should appear in opencode. If not, confirm
-`LIBRARIAN_AGENT_TOKEN` is exported in the shell that launched it. To check the
-briefing serves, open `https://librarian.example.com/primer.md` in a browser (that
-one address needs no token).
-
-## Full technical reference
-
-For the exact config schema, sources, and capture details, see the
-[OpenCode integration README](https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/opencode).
+In the OpenCode 2.x terminal, use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. On OpenCode 1.x, use `!librarian private`. To resume past work, ask “Continue a session from The Librarian.”

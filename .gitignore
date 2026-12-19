@@ -6,11 +6,14 @@ data-*/
 .DS_Store
 .env
 dist/
+dist-app/
 .next/
 *.tsbuildinfo
 .e2e/
-apps/dashboard/playwright-report/
-apps/dashboard/test-results/
+.tmp/
+.wrangler/
+packages/web/playwright-report/
+packages/web/test-results/
 
 # agents
 .agents/

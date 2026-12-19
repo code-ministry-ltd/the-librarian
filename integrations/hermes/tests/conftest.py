@@ -11,6 +11,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 _HERE = Path(__file__).resolve().parent
 
 # The package root (so `import librarian.provider` works) and the tests dir
@@ -18,3 +20,14 @@ _HERE = Path(__file__).resolve().parent
 for path in (str(_HERE.parent), str(_HERE)):
     if path not in sys.path:
         sys.path.insert(0, path)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_home(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never read the real ~/.config/the-librarian/client.json of the machine running the tests."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    for key in ("XDG_CONFIG_HOME", "LIBRARIAN_CONFIG"):
+        monkeypatch.delenv(key, raising=False)

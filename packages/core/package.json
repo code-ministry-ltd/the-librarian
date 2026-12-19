@@ -1,52 +1,50 @@
 {
-  "name": "@librarian/core",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@the-librarian/core",
+  "version": "2.0.0-beta.3",
+  "description": "Pure Web-Standard TypeScript core for The Librarian 2.0 (SQLite + FTS5 transcript engine, read-only SQL guard, 4-tool MCP surface, token analytics).",
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
-  "description": "Pure storage + schemas + formatters for The Librarian.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/code-ministry-ltd/the-librarian.git",
+    "directory": "packages/core"
+  },
+  "engines": {
+    "node": "^22.16.0 || >=23.11.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./constants": {
-      "types": "./dist/constants.d.ts",
-      "import": "./dist/constants.js"
-    },
-    "./caller-identity": {
-      "types": "./dist/caller-identity.d.ts",
-      "import": "./dist/caller-identity.js"
-    },
-    "./schemas": {
-      "types": "./dist/schemas/index.d.ts",
-      "import": "./dist/schemas/index.js"
-    },
-    "./store-internal": {
-      "types": "./dist/store/index.d.ts",
-      "import": "./dist/store/index.js"
     }
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "prepare": "tsc -p tsconfig.json",
     "build": "tsc -p tsconfig.json",
-    "test:vitest": "vitest run",
-    "test": "pnpm run build && pnpm run test:vitest",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "defuddle": "^0.19.2",
-    "diff": "^9.0.0",
-    "fflate": "^0.8.2",
-    "gray-matter": "^4.0.3",
-    "node-llama-cpp": "^3.19.1",
-    "zod": "^4.6.7"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
+    "test:node": "vitest run --config vitest.config.ts",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts",
+    "test:vitest": "pnpm run test:node && pnpm run test:workerd",
+    "test": "pnpm run build && pnpm run test:vitest"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
+    "@cloudflare/vitest-plugin": "^1.4.4",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/node": "^24.10.0",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "^4.151.1"
   },
-  "license": "Apache-2.0"
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "hono": "^5.0.2"
+  }
 }

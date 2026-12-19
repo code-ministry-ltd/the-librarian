@@ -1,13 +1,16 @@
 name: Release
 
-# Every merge to main is a release candidate. A new version is complete only
-# after its tag exists, the all-in-one image has survived a registry round trip,
-# and the GitHub release has been created. A rerun of the same release commit can
-# recover a partial failure; a later no-bump merge remains a clean no-op.
-
+# Main prepares draft GitHub releases. Only a manual run publishes stable 2.x.
+# Keep GitHub Latest and npm latest on 1.x for existing installations.
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Stable v2 release tag to publish, for example v2.0.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,333 +20,72 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare-release:
-    name: Prepare version tag
+  release-please:
+    name: Maintain rolling Release PR and prepare draft release
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.ver.outputs.version }}
-      tag: ${{ steps.ver.outputs.tag }}
-      candidate: ${{ steps.candidate.outputs.candidate }}
-
+      pull-requests: write
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - name: Require a draft release
+        run: jq -e '.packages["."].draft == true' release-please-config.json
+
+      - uses: googleapis/release-please-action@v4
         with:
-          fetch-depth: 0
-          fetch-tags: true
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.17.1"
-
-      - name: Read version from package.json
-        id: ver
-        run: |
-          VERSION="$(node -p "require('./package.json').version")"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Classify this commit
-        id: candidate
-        env:
-          TAG: ${{ steps.ver.outputs.tag }}
-        run: |
-          set -euo pipefail
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            TAG_COMMIT="$(git rev-list -n 1 "$TAG")"
-            if [ "$TAG_COMMIT" = "$GITHUB_SHA" ]; then
-              echo "candidate=true" >> "$GITHUB_OUTPUT"
-              echo "tag_exists=true" >> "$GITHUB_OUTPUT"
-              echo "$TAG already identifies this commit — recovering or verifying the release."
-            else
-              echo "candidate=false" >> "$GITHUB_OUTPUT"
-              echo "tag_exists=true" >> "$GITHUB_OUTPUT"
-              echo "$TAG identifies $TAG_COMMIT, not $GITHUB_SHA — no version bump; nothing to release."
-            fi
-          else
-            echo "candidate=true" >> "$GITHUB_OUTPUT"
-            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
-            echo "$TAG is new — preparing the release."
-          fi
-
-      - name: Validate release hygiene
-        if: steps.candidate.outputs.candidate == 'true'
-        run: node scripts/check-release.mjs
-
-      - name: Create annotated version tag
-        if: >-
-          steps.candidate.outputs.candidate == 'true' &&
-          steps.candidate.outputs.tag_exists == 'false'
-        env:
-          TAG: ${{ steps.ver.outputs.tag }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG"
-          git push origin "$TAG"
-          echo "Created $TAG."
-
-  publish-docker:
-    name: Publish all-in-one image to GHCR
-    needs: prepare-release
-    if: needs.prepare-release.outputs.candidate == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE_NAME: ghcr.io/code-ministry-ltd/the-librarian
-      VERSION: ${{ needs.prepare-release.outputs.version }}
-      TAG: ${{ needs.prepare-release.outputs.tag }}
-      VERSION_REF: ghcr.io/code-ministry-ltd/the-librarian:v${{ needs.prepare-release.outputs.version }}
-    outputs:
-      digest: ${{ steps.digest.outputs.digest }}
-      digest_ref: ${{ steps.digest.outputs.digest_ref }}
-
-    steps:
-      - name: Check out the exact release tag
-        uses: actions/checkout@v4
-        with:
-          ref: "v${{ needs.prepare-release.outputs.version }}"
-          fetch-depth: 0
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Check whether the immutable version already exists
-        id: image
-        run: |
-          set -euo pipefail
-          STATUS_FILE="${{ runner.temp }}/version-image-inspect.txt"
-          for attempt in 1 2 3; do
-            if docker buildx imagetools inspect "$VERSION_REF" >"$STATUS_FILE" 2>&1; then
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              echo "$VERSION_REF already exists — it will be verified, never overwritten."
-              exit 0
-            fi
-
-            # Only an explicit registry not-found response permits the first
-            # write. Auth, network and rate-limit failures are indeterminate and
-            # must fail closed so a version tag can never be overwritten.
-            if node scripts/classify-image-inspect-failure.mjs "$STATUS_FILE" "$VERSION_REF"; then
-              echo "exists=false" >> "$GITHUB_OUTPUT"
-              echo "$VERSION_REF does not exist — it will be built once."
-              exit 0
-            fi
-
-            if [ "$attempt" -lt 3 ]; then
-              echo "Registry lookup attempt $attempt was indeterminate; retrying."
-              sleep $((attempt * 2))
-            fi
-          done
-
-          echo "Registry lookup was indeterminate; refusing to risk overwriting $VERSION_REF." >&2
-          sed 's/^/registry: /' "$STATUS_FILE" >&2
-          exit 1
-
-      - name: Generate release image metadata
-        id: metadata
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.IMAGE_NAME }}
-          flavor: latest=false
-          tags: type=raw,value=v${{ env.VERSION }}
-          labels: |
-            org.opencontainers.image.title=The Librarian
-            org.opencontainers.image.description=The Librarian all-in-one server and dashboard
-            org.opencontainers.image.source=https://github.com/code-ministry-ltd/the-librarian
-            org.opencontainers.image.url=https://github.com/code-ministry-ltd/the-librarian
-            org.opencontainers.image.documentation=https://code-ministry-ltd.github.io/the-librarian/
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=${{ env.VERSION }}
-            org.opencontainers.image.licenses=Apache-2.0
-
-      - name: Build and push the immutable version
-        if: steps.image.outputs.exists == 'false'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/all-in-one.Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: ${{ env.VERSION_REF }}
-          labels: ${{ steps.metadata.outputs.labels }}
-          provenance: mode=max
-          sbom: true
-
-      - name: Pull the published version back from GHCR
-        run: docker pull "$VERSION_REF"
-
-      - name: Verify version and source metadata
-        run: |
-          set -euo pipefail
-          ACTUAL_VERSION="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$VERSION_REF")"
-          ACTUAL_REVISION="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$VERSION_REF")"
-          if [ "$ACTUAL_VERSION" != "$VERSION" ]; then
-            echo "Version label mismatch: expected $VERSION, got $ACTUAL_VERSION" >&2
-            exit 1
-          fi
-          if [ "$ACTUAL_REVISION" != "$GITHUB_SHA" ]; then
-            echo "Revision label mismatch: expected $GITHUB_SHA, got $ACTUAL_REVISION" >&2
-            exit 1
-          fi
-
-      - name: Smoke the pulled version
-        env:
-          LIBRARIAN_SMOKE_CONTAINER_NAME: librarian-release-${{ github.run_id }}-${{ github.run_attempt }}
-        run: node scripts/smoke-docker-image.mjs "$VERSION_REF"
-
-      - name: Resolve the verified manifest digest
-        id: digest
-        run: |
-          set -euo pipefail
-          INSPECT="$(docker buildx imagetools inspect "$VERSION_REF")"
-          DIGEST="$(printf '%s\n' "$INSPECT" | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)"
-          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Could not resolve a canonical manifest digest for $VERSION_REF" >&2
-            printf '%s\n' "$INSPECT" >&2
-            exit 1
-          fi
-          DIGEST_REF="$IMAGE_NAME@$DIGEST"
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-          echo "digest_ref=$DIGEST_REF" >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$DIGEST_REF" > "${{ runner.temp }}/docker-image-digest.txt"
-          echo "Verified $DIGEST_REF"
-
-      - name: Compare an existing release digest receipt
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
-        run: |
-          set -euo pipefail
-          RECEIPT_DIR="${{ runner.temp }}/existing-release-receipt"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            mkdir -p "$RECEIPT_DIR"
-            if gh release download "$TAG" --pattern docker-image-digest.txt --dir "$RECEIPT_DIR" >/dev/null 2>&1; then
-              EXPECTED="$(tr -d '\r\n' < "$RECEIPT_DIR/docker-image-digest.txt")"
-              if [ "$EXPECTED" != "$DIGEST_REF" ]; then
-                echo "Immutable image digest mismatch: release records $EXPECTED, registry has $DIGEST_REF" >&2
-                exit 1
-              fi
-            fi
-          fi
-
-      - name: Promote latest to the verified digest
-        env:
-          DIGEST: ${{ steps.digest.outputs.digest }}
-          DIGEST_REF: ${{ steps.digest.outputs.digest_ref }}
-        run: |
-          set -euo pipefail
-          git fetch --depth=1 origin main
-          CURRENT_VERSION="$(git show FETCH_HEAD:package.json | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
-          if [ "$CURRENT_VERSION" != "$VERSION" ]; then
-            echo "Skipping latest promotion: main is v$CURRENT_VERSION, this recovery run is v$VERSION."
-            exit 0
-          fi
-
-          docker buildx imagetools create --tag "$IMAGE_NAME:latest" "$DIGEST_REF"
-          LATEST_INSPECT="$(docker buildx imagetools inspect "$IMAGE_NAME:latest")"
-          LATEST_DIGEST="$(printf '%s\n' "$LATEST_INSPECT" | sed -n 's/^Digest:[[:space:]]*//p' | head -n 1)"
-          if [ "$LATEST_DIGEST" != "$DIGEST" ]; then
-            echo "latest digest mismatch: expected $DIGEST, got $LATEST_DIGEST" >&2
-            exit 1
-          fi
-          echo "Promoted $IMAGE_NAME:latest to $DIGEST_REF"
-
-  github-release:
-    name: Create GitHub release
-    needs: [prepare-release, publish-docker]
-    if: needs.prepare-release.outputs.candidate == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.prepare-release.outputs.tag }}
-      DIGEST_REF: ${{ needs.publish-docker.outputs.digest_ref }}
-
-    steps:
-      - name: Check out the exact release tag
-        uses: actions/checkout@v4
-        with:
-          ref: "v${{ needs.prepare-release.outputs.version }}"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.17.1"
-
-      - name: Extract release notes from CHANGELOG
-        run: node scripts/check-release.mjs --notes > "${{ runner.temp }}/notes.md"
-
-      - name: Create or verify the GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "$TAG GitHub release already exists — verifying its Docker digest receipt."
-          else
-            gh release create "$TAG" --title "$TAG" --notes-file "${{ runner.temp }}/notes.md"
-          fi
-
-          RECEIPT="${{ runner.temp }}/docker-image-digest.txt"
-          printf '%s\n' "$DIGEST_REF" > "$RECEIPT"
-          EXISTING_DIR="${{ runner.temp }}/release-receipt"
-          mkdir -p "$EXISTING_DIR"
-          if gh release download "$TAG" --pattern docker-image-digest.txt --dir "$EXISTING_DIR" >/dev/null 2>&1; then
-            EXISTING="$(tr -d '\r\n' < "$EXISTING_DIR/docker-image-digest.txt")"
-            if [ "$EXISTING" != "$DIGEST_REF" ]; then
-              echo "Release receipt mismatch: expected $EXISTING, verified $DIGEST_REF" >&2
-              exit 1
-            fi
-          else
-            gh release upload "$TAG" "$RECEIPT"
-          fi
-          echo "Released $TAG with $DIGEST_REF."
-
-  # Publish public npm packages only after the tag, verified Docker artefact and
-  # GitHub release all exist. Registry checks make this job independently
-  # idempotent after a partial failure. Private workspaces are never published.
   publish-npm:
-    name: Publish public packages to npm
-    needs: [prepare-release, github-release]
-    if: needs.prepare-release.outputs.candidate == 'true'
+    name: Publish stable packages and GitHub release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
-      contents: read
-      # Required so the npm CLI can fetch a GHA ID token and exchange it for a
-      # short-lived publish token (trusted publishing, see the publish step).
+      contents: write
       id-token: write
-
     steps:
-      - name: Check out the exact release tag
-        uses: actions/checkout@v4
-        with:
-          ref: "v${{ needs.prepare-release.outputs.version }}"
+      - name: Find the reviewed release commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v2\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.* ]]
+          RELEASE="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft,isPrerelease,targetCommitish)"
+          SHA="$(jq -er 'select(.isDraft and (.isPrerelease | not)) | .targetCommitish' <<< "$RELEASE")"
+          RELEASE_ID="$(jq -er '.databaseId' <<< "$RELEASE")"
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          STATUS="$(gh api "repos/$GITHUB_REPOSITORY/compare/$SHA...main" --jq .status)"
+          [[ "$STATUS" == identical || "$STATUS" == ahead ]]
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "id=$RELEASE_ID" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          # Node 24 ships npm >= 11.5, which implements the registry's OIDC
-          # token exchange for trusted publishing (see the publish step).
+          ref: ${{ steps.release.outputs.sha }}
+
+      - name: Verify the release commit and version
+        env:
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          TAG_REFS="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          TAG_SHA="$(awk 'END { print $1 }' <<< "$TAG_REFS")"
+          [[ -z "$TAG_SHA" || "$TAG_SHA" == "$SHA" ]]
+          jq -e --arg version "$VERSION" '."." == $version' .release-please-manifest.json
+
+      - uses: actions/setup-node@v4
+        with:
           node-version: "24"
-          # Points npm at the public registry; the publish step authenticates
-          # via the npmjs.com trusted-publisher grant, not a token.
           registry-url: https://registry.npmjs.org
 
       - name: Enable corepack (pnpm)
@@ -351,40 +93,93 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build the CLI and Cordis plugin
+      - name: Install and build
         run: |
-          pnpm --filter @the-librarian/cli build
-          pnpm --filter @the-librarian/cordis-plugin build
+          pnpm install --frozen-lockfile
+          # Only what gets published (the docs site and other apps can't block a release).
+          pnpm --filter "@the-librarian/cli..." --filter @the-librarian/cordis-plugin --filter @the-librarian/pi-extension run build
 
-      # Trusted publishing: in CI, `npm publish` (npm >= 11.5) fetches a GHA
-      # ID token (audience npm:registry.npmjs.org — needs the id-token: write
-      # permission above), exchanges it at the registry's
-      # /-/npm/v1/oidc/token/exchange endpoint against the trusted-publisher
-      # grant, and publishes with the resulting short-lived token. pnpm has no
-      # exchange flow (it would send the raw runner token and 404), so publish
-      # with npm directly — both packages have no runtime deps, so no pnpm
-      # workspace rewriting is needed. A failed exchange logs verbosely and
-      # falls through to an unauthenticated publish, which 404s — if this step
-      # 404s, run it with `npm publish --loglevel verbose` once to see the
-      # exchange error.
-      - name: Publish public packages to npm (trusted publishing; idempotent)
+      - name: Fresh-machine install smoke against the release commit
+        run: pnpm smoke:npm
+
+      - name: Check npm supports trusted publishing to dist-tags (>= 11.21.0)
         run: |
           set -euo pipefail
-          # The root package version is the release source of truth. Stamp it
-          # into every public workspace package immediately before publication.
-          node scripts/stamp-version.mjs
-          V="$(node -p "require('./package.json').version")"
-          for SPEC in "@the-librarian/cli:packages/installer-cli" "@the-librarian/pi-extension:integrations/pi" "@the-librarian/cordis-plugin:integrations/cordis"; do
+          node -e 'const [a,b]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>=21))?0:1)' "$(npm --version)" \
+            || npm install -g npm@^11.21.0
+          npm --version
+
+      - name: Publish public packages (trusted publishing; idempotent)
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          # Only needed for a package's first publish, before its npm trusted publisher
+          # (this repo + .github/workflows/release.yml) can be configured.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          check_legacy_tags() {
+            for PKG in @the-librarian/cli @the-librarian/pi-extension; do
+              npm view "$PKG" dist-tags --json --prefer-online \
+                | jq -e '(.latest | test("^1\\.")) and (.next | test("^2\\..*-"))'
+            done
+          }
+          check_legacy_tags
+          OUT="${RUNNER_TEMP}/tarballs"
+          mkdir -p "${OUT}"
+          PACKAGES=()
+          TARBALLS=()
+          # Prepare every package before writing to the registry. The CLI goes last.
+          for SPEC in \
+            "@the-librarian/core:packages/core" \
+            "@the-librarian/web:packages/web" \
+            "@the-librarian/server-node:packages/server-node" \
+            "@the-librarian/cordis-plugin:integrations/cordis" \
+            "@the-librarian/pi-extension:integrations/pi" \
+            "@the-librarian/cli:packages/cli"; do
             PKG="${SPEC%%:*}"
             DIR="${SPEC#*:}"
-            if npm view "${PKG}@${V}" version >/dev/null 2>&1; then
-              echo "${PKG}@${V} already on npm — nothing to publish."
-            else
-              echo "Publishing ${PKG}@${V}…"
-              (cd "${DIR}" && npm publish --access public --no-git-checks)
-              echo "Published ${PKG}@${V}."
+            VERSIONS="$(npm view "$PKG" versions --json --prefer-online)"
+            jq -e 'type == "array"' <<< "$VERSIONS" >/dev/null
+            if jq -e --arg version "$VERSION" 'index($version) != null' <<< "$VERSIONS" >/dev/null; then
+              [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]] || {
+                echo "::error::$PKG@$VERSION already exists but its stable tag points elsewhere."
+                exit 1
+              }
+              continue
             fi
+            TARBALL="$(cd "$DIR" && pnpm pack --pack-destination "$OUT" | tail -n1)"
+            tar -xOf "$TARBALL" package/package.json \
+              | jq -e --arg name "$PKG" --arg version "$VERSION" '.name == $name and .version == $version'
+            PACKAGES+=("$PKG")
+            TARBALLS+=("$TARBALL")
           done
+          for INDEX in "${!PACKAGES[@]}"; do
+            PKG="${PACKAGES[$INDEX]}"
+            npm publish "${TARBALLS[$INDEX]}" --access public --tag stable --provenance
+            for ATTEMPT in {1..6}; do
+              if [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]]; then
+                break
+              fi
+              if [[ "$ATTEMPT" == 6 ]]; then
+                echo "::error::Expected $PKG@stable to resolve to $VERSION."
+                exit 1
+              fi
+              sleep 10
+            done
+          done
+          check_legacy_tags
+
+      - name: Publish the GitHub release without marking it Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          RELEASE_API="repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID"
+          gh api "$RELEASE_API" | jq -e --arg tag "$TAG" --arg sha "$SHA" \
+            '.draft and (.prerelease | not) and .tag_name == $tag and .target_commitish == $sha'
+          gh api --method PATCH "$RELEASE_API" --silent \
+            -F draft=false -f make_latest=false -f tag_name="$TAG" -f target_commitish="$SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == v1.* ]]

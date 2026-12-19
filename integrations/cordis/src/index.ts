@@ -1,11 +1,12 @@
-// Cordis plugin entrypoint for Aeven and DeepSeek Harness.
+// Cordis plugin entrypoint for Aeven and DeepSeek Harness (The Librarian 2.0).
 //
 // Mounts optionally against whatever Cordis services the active profile provides:
-// - `systemPrompt`: awareness banner, recent journal window, and optional primer
-// - `commands`: `/handoff`, `/takeover`, and `/toggle-private`
-// - `session/event` & `session/disposed`: in-process fail-soft transcript capture
+// - `systemPrompt`: awareness banner and optional v2 primer (zero journal injection)
+// - `commands`: `/librarian-private`
+// - `session/event` & `session/disposed`: in-process fail-soft transcript + usage capture
 //
-// The 8 MCP tools are bridged natively by `@aeven/mcp-client` (via
+// The 4 read-only MCP tools (`list_sessions`, `search_sessions`, `read_session`,
+// `query_sessions`) are bridged natively by `@aeven/mcp-client` (via
 // `cordis.avn.patch.yml`) or `@deepseek-ai/dsh-mcp-client` (via
 // `cordis.dsh.patch.yml`), keeping zero schema duplication and zero runtime
 // dependencies on harness-specific packages.
@@ -14,7 +15,13 @@ import type { Context } from "@deepseek-ai/cordis";
 import { createCaptureController } from "./capture.js";
 import { registerCommands } from "./commands.js";
 import { Config, resolveRuntimeConfig } from "./config.js";
-import { buildPromptState, registerPromptSection, type PromptState } from "./prompt.js";
+import {
+  buildPromptState,
+  cachedPolicy,
+  cordisDataDir,
+  registerPromptSection,
+  type PromptState,
+} from "./prompt.js";
 import { PrivateModeRegistry } from "./private-mode.js";
 import type {
   CordisCommandRuntime,
@@ -31,13 +38,8 @@ export {
 } from "./config.js";
 export { createCaptureController, deriveProject, extractProse } from "./capture.js";
 export { registerCommands } from "./commands.js";
-export { buildPromptState, FALLBACK_PRIMER, fitJournal, registerPromptSection } from "./prompt.js";
-export {
-  PRIVATE_OFF_MARKER,
-  PRIVATE_ON_MARKER,
-  PrivateModeRegistry,
-  scanPrivateMarker,
-} from "./private-mode.js";
+export { buildPromptState, FALLBACK_PRIMER, registerPromptSection } from "./prompt.js";
+export { PrivateModeRegistry } from "./private-mode.js";
 export type * from "./types.js";
 
 export const name = "the-librarian";
@@ -51,24 +53,29 @@ interface CordisDynamicContext {
 export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
   const parsed = Config(rawConfig);
   const runtime = resolveRuntimeConfig(parsed);
-  const privateMode = new PrivateModeRegistry();
+  const privateMode = new PrivateModeRegistry(runtime.harness);
   const host = ctx as unknown as CordisDynamicContext;
 
+  const dataDir = cordisDataDir();
   let promptState: PromptState = {
-    health: { reachable: false, captureEnabled: false, journalSupported: false },
+    health: { reachable: false, captureEnabled: false },
+    // Start from the cached shelf policy so an org's ban applies before the refresh resolves.
+    policy: cachedPolicy(runtime, dataDir),
     text: "",
   };
   let disposed = false;
 
-  if (runtime.configured) {
-    void buildPromptState(runtime)
-      .then((next) => {
-        if (!disposed) promptState = next;
-      })
-      .catch(() => {
-        // Fail-soft: keep empty/degraded state without throwing.
-      });
-  }
+  const policyReady = runtime.configured
+    ? buildPromptState(runtime, fetch, dataDir)
+        .then((next) => {
+          if (!disposed) promptState = next;
+        })
+        .catch(() => {
+          // Fail-soft: keep empty/degraded state without throwing.
+        })
+    : Promise.resolve();
+
+  const isPrivateModeAllowed = (): boolean => promptState.policy.allowPrivateMode;
 
   host.inject(["systemPrompt"], (promptCtx) => {
     const systemPrompt = promptCtx.systemPrompt as CordisSystemPromptService | undefined;
@@ -79,14 +86,14 @@ export function apply(ctx: Context, rawConfig: Partial<Config> = {}): void {
   host.inject(["commands"], (commandCtx) => {
     const commands = commandCtx.commands as CordisCommandRuntime | undefined;
     if (!commands || typeof commands.register !== "function") return;
-    registerCommands(commands, privateMode);
+    if (runtime.configured)
+      registerCommands(commands, privateMode, async () => {
+        await policyReady;
+        return promptState.policy;
+      });
   });
 
-  const capture = createCaptureController(
-    runtime,
-    privateMode,
-    () => promptState.health.journalSupported,
-  );
+  const capture = createCaptureController(runtime, privateMode, isPrivateModeAllowed);
 
   host.on("session/event", (session, event) => {
     capture.onSessionEvent(session as CordisSession, event as CordisSessionEvent);

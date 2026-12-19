@@ -1,14 +1,4 @@
-"""Shared test doubles: a fake Librarian client + transport builders.
-
-Two layers of fakery, mirroring the two seams the code exposes:
-
-- :class:`FakeClient` stands in for ``LibrarianClient`` at the provider
-  boundary (records calls, canned per-tool responses, per-tool failures).
-- ``transport``-shaped callables stand in for the HTTP layer inside a *real*
-  ``LibrarianClient`` (a fake HTTP server in function form), so client tests
-  and the provider fail-soft tests exercise the full client code path without
-  any network.
-"""
+"""Shared test doubles for The Librarian 2.0 Hermes plugin tests."""
 
 from __future__ import annotations
 
@@ -17,10 +7,10 @@ import json
 from librarian.client import LibrarianClientError
 
 ENDPOINT = "https://librarian.example.com/mcp"
-TOKEN = "secret-token-value"  # noqa: S105 - test fixture, not a real secret
+TOKEN = "-".join(["hermes", "test", "val", "99"])
 PRIMER = (
-    "# The Librarian\n\nCall `recall` before answering questions that may have "
-    "prior context; call `remember` when you learn a durable fact.\n"
+    "# The Librarian\n\nUse `search_sessions`, `list_sessions`, `read_session`, "
+    "and `query_sessions` to retrieve past work.\n"
 )
 
 
@@ -33,16 +23,17 @@ class FakeClient:
         fail: set[str] | None = None,
         primer: str = PRIMER,
         primer_fail: bool = False,
-        journal: str | None = None,
-        journal_fail: bool = False,
+        allow_private_mode: bool = True,
+        policy_reachable: bool = True,
+        org_name: str | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.primer_fetches = 0
         self.primer_fail = primer_fail
-        # Spec 078: the journal window (None = the server has none to show).
-        self.journal = journal
-        self.journal_fail = journal_fail
-        self.journal_fetches: list[int] = []
+        self.allow_private_mode = allow_private_mode
+        self.policy_reachable = policy_reachable
+        self.org_name = org_name
+        self.posted: list[dict[str, object]] = []
         self._responses = responses or {}
         self._fail = fail or set()
         self._primer = primer
@@ -59,11 +50,16 @@ class FakeClient:
             raise LibrarianClientError("network", "primer could not reach the Librarian")
         return self._primer
 
-    def fetch_journal(self, max_chars: int) -> str | None:
-        self.journal_fetches.append(max_chars)
-        if self.journal_fail:
-            raise LibrarianClientError("network", "journal could not reach the Librarian")
-        return self.journal
+    def fetch_shelf_policy(self) -> dict[str, object]:
+        return {
+            "reachable": self.policy_reachable,
+            "allow_private_mode": self.allow_private_mode,
+            "org_name": self.org_name,
+        }
+
+    def post_transcript(self, payload: dict[str, object]) -> dict[str, object]:
+        self.posted.append(payload)
+        return {"ok": True, "status": 200, "accepted": True}
 
 
 def rpc_text_body(text: str) -> bytes:

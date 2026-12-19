@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignore": [
+    "packages/cli/src/import/{capture-helpers,codex,claude,antigravity,pi,opencode,cordis-events}.d.mts",
+    "integrations/pi/extensions/librarian/transcript-capture.{mjs,d.mts}",
+    "integrations/cordis/src/cordis-events.{mjs,d.mts}",
+    "apps/docs/**",
+    "integrations/cordis/src/capture-helpers.{mjs,d.mts}",
+    "integrations/pi/extensions/librarian/capture-helpers.{mjs,d.mts}"
+  ],
+  "ignoreBinaries": ["ruff", "python3", "pytest"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "project": ["scripts/**/*.mjs"]
+    },
+    "packages/core": {
+      "entry": ["tests/workerd/worker.ts", "vitest*.config.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts"],
+      "ignoreDependencies": ["cloudflare", "wrangler"]
+    },
+    "packages/server-node": {
+      "ignoreDependencies": ["@the-librarian/web"]
+    }
+  }
+}

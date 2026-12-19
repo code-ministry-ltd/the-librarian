@@ -5,11 +5,13 @@
         "type": "command",
         "command": "node ./scripts/on-session-start.mjs",
         "timeout": 10
-      },
+      }
+    ],
+    "PreInvocation": [
       {
         "type": "command",
-        "command": "node ./scripts/on-session-start-journal.mjs",
-        "timeout": 10
+        "command": "node ./scripts/on-private.mjs",
+        "timeout": 5
       }
     ],
     "Stop": [

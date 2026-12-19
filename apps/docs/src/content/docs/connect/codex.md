@@ -1,96 +1,34 @@
 ---
-title: Codex
-description: Connect OpenAI Codex to The Librarian — shared memory and handoffs, no plugin code.
+title: OpenAI Codex
+description: Connect OpenAI Codex CLI to The Librarian 2.0 (Streamable HTTP MCP, token_count analytics, and client-redacted capture).
 ---
 
-[Codex](https://developers.openai.com/codex) is OpenAI's coding agent. It supports
-The Librarian's standard protocol (MCP) directly, so connecting it is **one
-configuration block — no plugin, no code**.
+Codex connects to The Librarian 2.0 via `[mcp_servers.librarian]` in `~/.codex/config.toml` and captures rollout JSONL transcripts, OpenAI `token_count` telemetry (including cached input and reasoning tokens), tool breadcrumbs, and `context_compacted` markers.
 
-**When you'd use this:** you work in Codex and want shared memory and handoffs
-alongside your other tools.
-
-**Before you start:** you need a running Librarian server, its **MCP URL**, and an
-**agent token** — see [Install](/start-here/install/).
-
-## The easy way
+## Automatic setup (recommended)
 
 ```sh
-npx @the-librarian/cli install      # choose Codex; paste your MCP URL + token
-npx @the-librarian/cli update       # later: refresh the integration
+npx @the-librarian/cli@stable install --harnesses codex
 ```
 
-This writes the configuration block for you and installs the automatic-capture
-hooks. Capture needs one extra opt-in: see [Automatic capture](#automatic-capture)
-below.
+The installer enables `[features] codex_hooks = true` and upserts `[mcp_servers.librarian]` + `[mcp_servers.librarian.http_headers]` (`Authorization` and `X-Librarian-Harness: codex`) in `~/.codex/config.toml` without disturbing other MCP entries.
 
-## The manual way
+The installer merges capture commands into `~/.codex/hooks.json`. Restart Codex, inspect the new commands and approve trusted hooks when prompted. To disable capture, remove only the commands pointing into `the-librarian/codex-hooks` and restart Codex. Run `librarian doctor` to check the capture files. Use a fresh test session to confirm delivery.
 
-Add this to `~/.codex/config.toml`:
+If Codex already uses Librarian 1.x, the installer keeps its connection and hooks. Add `--switch-codex` to the 2.0 install command when you want to move Codex to 2.0.
 
-```toml
-[mcp_servers.librarian]
-url = "https://librarian.example.com/mcp"
-bearer_token_env_var = "LIBRARIAN_AGENT_TOKEN"
-```
+## What gets captured
 
-The token is referenced by **name** here, never written as a value — Codex sends
-it only in the request header. Set it in your shell profile and restart Codex:
+- User prompts, assistant output, failure-aware tool breadcrumbs, and `context_compacted` markers.
+- OpenAI `last_token_usage` deltas (`input_uncached = input_tokens - cached_input_tokens`, `cache_read`, `output`, `reasoning`) attributed to the active model from `turn_context` / `session_meta`.
+- Client-side secret redaction, `.librarianignore`, and client-side private-mode stripping (`!librarian private`).
+
+## Backfill existing rollouts
 
 ```sh
-export LIBRARIAN_AGENT_TOKEN="<your-token>"
+librarian import --harness codex
 ```
 
-The `/mcp` panel should now list `librarian` with eight tools.
+## Session controls
 
-## What you get
-
-- **Eight memory, handoff and journal tools** — recall, remember, flag,
-  store/list/claim handoffs, search references, and read the
-  [journal](/guides/journal/).
-- **The primer** — Codex presents The Librarian's briefing as guidance alongside
-  the tools, so the recall/remember loop and the handoff protocol ride into every
-  session with no setup.
-- **The journal at session start** — when the server's [journal](/guides/journal/)
-  is on, each new, resumed or compacted session starts with your recent entries
-  (installed with the capture hooks below). Older entries are left out and Codex
-  is told to use the `journal` tool for them. Turn it off per machine with `LIBRARIAN_JOURNAL=off`.
-- **Plain-language control** — Codex has no slash commands, so you simply say what
-  you want: "hand this off", "pick up where I left off", "save what we learned",
-  "go private". The agent maps each to the right action.
-
-## Automatic capture
-
-Codex can capture your conversation automatically, the same way Claude Code does.
-The installer wires the hooks, but Codex will not **fire** them until you turn the
-feature on — add this to `~/.codex/config.toml` and restart Codex:
-
-```toml
-[features]
-codex_hooks = true
-```
-
-Capture is on by default once enabled, skips [private mode](/guides/private-mode/),
-and can be switched off per machine with `LIBRARIAN_AUTO_SAVE=false`.
-
-:::note[Verified transcript handling]
-The hook fields and native rollout JSONL parser are verified against Codex 0.144.3.
-The adapter captures visible user and assistant prose once, excluding duplicate
-records, developer context, reasoning, and tool traffic. If a future Codex version
-uses an unknown record or payload variant—or writes a malformed complete record—
-capture fails quietly and holds its byte cursor for a compatible update instead of
-discarding unread data. Upgrading from 1.4.1 reconstructs private-mode state from
-the consumed prefix locally without uploading that prefix. Explicit memory
-(telling the agent to remember) works regardless.
-:::
-
-## Check it worked
-
-Open Codex's `/mcp` panel; a healthy Librarian lists exactly **seven** tools. If
-it does not appear, confirm `LIBRARIAN_AGENT_TOKEN` is set in the shell that
-launched Codex.
-
-## Full technical reference
-
-For the complete configuration reference and capture details, see the
-[Codex integration README](https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/codex).
+Use `!librarian private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

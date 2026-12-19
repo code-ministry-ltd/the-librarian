@@ -39,6 +39,52 @@ export async function readSessionMessages(client, sessionId) {
   }
 }
 
+// The 2.x SDK returns typed messages directly. Adapt them to the same parser
+// used by the legacy SDK and historical import.
+export async function readV2SessionMessages(session, sessionID) {
+  const messages = await session.context({ sessionID });
+  if (!Array.isArray(messages)) return [];
+  return messages.flatMap((message) => {
+    const { id, time, type } = message;
+    if (type === "user") {
+      return [{ info: { id, time, role: "user" }, parts: [{ type: "text", text: message.text }] }];
+    }
+    if (type === "shell" && typeof message.exit === "number") {
+      const status = message.exit === 0 ? "completed" : "error";
+      return [
+        {
+          info: { id, time, role: "assistant" },
+          parts: [{ type: "tool", name: "shell", state: { status, exitCode: message.exit } }],
+        },
+      ];
+    }
+    if (type !== "assistant" && (type !== "compaction" || message.status !== "completed")) {
+      return [];
+    }
+    const info = {
+      id,
+      time,
+      role: "assistant",
+      summary: type === "compaction",
+      tokens: message.tokens,
+      cost: message.cost,
+      modelID: message.model?.id,
+      providerID: message.model?.providerID,
+    };
+    const parts = (message.content ?? []).map((part) => {
+      if (part.type !== "tool") return part;
+      return {
+        ...part,
+        state: {
+          status: part.state.status === "streaming" ? "pending" : part.state.status,
+          error: part.state.error?.message,
+        },
+      };
+    });
+    return [{ info, parts }];
+  });
+}
+
 /**
  * Does this OpenCode event signal that THIS session's conversation has gone idle
  * (the closest stable end-of-turn-batch signal OpenCode exposes)? Used as the

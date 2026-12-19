@@ -1,83 +1,26 @@
 ---
-title: Hermes
-description: Connect a Hermes agent to The Librarian with the stdlib-only Memory Provider.
+title: Hermes Agent
+description: Connect NousResearch Hermes Agent to The Librarian 2.0 (stdlib-only Python memory provider, 4 read-only tools, and client-redacted capture).
 ---
 
-[Hermes](https://github.com/NousResearch/hermes-agent) is an open agent framework.
-The Librarian plugs into it as a **Memory Provider** — a small Python adapter
-(Python 3.11+, no extra packages to install) that proxies the eight tools to your
-server and feeds the agent its briefing.
+The Hermes plugin (`integrations/hermes/librarian/`) is a pure Python stdlib memory provider and standalone plugin (`kind: standalone`) exposing The Librarian 2.0's 4 read-only search tools, authenticated `/primer.md` system-prompt block (zero journal injection), `/librarian-private` commands, and client-redacted `sync_turn` auto-capture.
 
-**When you'd use this:** you run a Hermes agent and want it to share The
-Librarian's memory and handoffs with your other tools.
+## Setup
 
-**Before you start:** you need a running Librarian server, its **MCP URL**, and an
-**agent token** — see [Install](/start-here/install/).
+Configure the provider inside Hermes: run `hermes memory setup` (or use the Hermes Web Dashboard), choose "librarian", and enter your Librarian `/mcp` URL and agent token. Hermes keeps the token in its own secret store.
 
-## The easy way
+If you also use other harnesses, `npx @the-librarian/cli@stable install --harnesses hermes` writes The Librarian's [settings file](/reference/settings/) instead, and writes nothing into Hermes. The provider uses that file only when Hermes has no URL and token of its own; settings saved in Hermes always win.
 
-```sh
-npx @the-librarian/cli install      # choose Hermes; paste your MCP URL + token
-npx @the-librarian/cli update       # later: refresh the provider
-```
+Either way, any opt-out wins: turning off *Auto-Capture Turns* in Hermes, `autoSave: false` in the settings file, or `LIBRARIAN_AUTO_SAVE=false` in Hermes's `.env` (as 1.x advised) stops capture. `LIBRARIAN_ALLOW_PRIVATE_MODE=false` there, or `allowPrivateMode: false` in the settings file, refuses private mode.
 
-This copies the provider into `~/.hermes/plugins/librarian` and sets it as your
-memory provider in the Hermes config.
+Hermes stores the token as `LIBRARIAN_AGENT_TOKEN` in its `.env`. If that line is missing, Hermes falls back to the same name in your shell, which Librarian 1.x exports, so save the token in Hermes when the two versions share a machine.
 
-## Configuring in Hermes Desktop
-
-After installing (or updating) the plugin, restart Hermes so the backend loads
-the provider module. In **Hermes Desktop**, open **Memory & Context → Persistent
-memory**, pick **Librarian** as the **Memory Provider**, and enter your **MCP
-Endpoint URL** and **Agent Bearer Token** (click **Full config…** for optional
-`Agent ID`, `Default Project Key`, and `Request Timeout` settings):
-
-![Hermes Desktop Memory & Context settings showing The Librarian memory provider](../../../assets/connect/hermes-desktop-settings.png)
-
-## Configuring in the Hermes Web Dashboard
-
-In the **Hermes Web Dashboard**, select **librarian** as the **Memory Provider**, enter your **Endpoint** URL and **Token** (plus optional **Agent ID**, **Project Key**, **Auto Save**, **Journal**, and **Timeout** settings), and click **Save Memory Provider**. Once saved, the status badge shows **ready** and **active**:
-
-![Hermes Web Dashboard Memory Provider settings showing The Librarian ready and active](../../../assets/connect/hermes-dashboard-settings.jpg)
-
-## The manual way
-
-Hermes discovers memory providers by scanning a plugins directory, so installing
-is a copy plus a config change:
+## Backfill existing `state.db` sessions
 
 ```sh
-# 1. Put the provider where Hermes looks for plugins:
-cp -r integrations/hermes/librarian ~/.hermes/plugins/librarian
-
-# 2. Provide the token (never written into a config file):
-export LIBRARIAN_AGENT_TOKEN="<your-agent-token>"
-
-# 3. Activate and point it at your server:
-hermes memory setup          # pick "librarian", enter the endpoint
+librarian import --harness hermes
 ```
 
-## What you get
+## Session controls
 
-- **Eight memory, handoff and journal tools** — recall, remember, flag,
-  store/list/claim handoffs, search references, and read the
-  [journal](/guides/journal/), each proxied to your server.
-- **The primer in the system prompt** — fetched from your server and added to the
-  agent's prompt, so it learns the recall/remember loop and the handoff,
-  and private-mode protocols.
-- **The journal at session start** — when the server's [journal](/guides/journal/)
-  is on, your recent entries follow the primer, fetched once per session. Entries
-  are labelled with the git repository Hermes runs in, if any. Turn it off per machine with `LIBRARIAN_JOURNAL=off`.
-- **Automatic capture** — after each completed turn Hermes hands the provider both
-  halves of the exchange and the adapter ships it to your server for the curator
-  to mine. On by default; opt out with `LIBRARIAN_AUTO_SAVE=false`. Private mode is
-  honoured per exchange.
-- **Fail-soft everywhere** — if your server is unreachable the briefing degrades to
-  empty and tool calls return a tidy error, never blocking a turn.
-
-This is one of the best-tested capture paths: the installed Hermes agent has been
-confirmed to feed the provider on every completed turn.
-
-## Full technical reference
-
-For the configuration fields, security posture, and development notes, see the
-[Hermes integration README](https://github.com/code-ministry-ltd/the-librarian/tree/main/integrations/hermes).
+Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. To resume past work, ask “Continue a session from The Librarian.”

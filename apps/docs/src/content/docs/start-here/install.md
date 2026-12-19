@@ -1,110 +1,102 @@
 ---
-title: Install
-description: Stand up a Librarian server and connect your first agent, in a few commands.
+title: Install & Connect
+description: Set up a Librarian 2.0 server, connect your other machines to it, and keep them up to date.
 ---
 
-Getting started takes two steps: **run a server** (the small service your agents
-talk to), then **connect a harness** (your AI tool) to it. Both are driven by one
-command-line tool, `librarian`, which you run with `npx` — no permanent install
-required.
 
-You need [Node.js](https://nodejs.org) (version 22 or newer) on the machines
-involved, and [Docker](https://docs.docker.com/get-docker/) on whichever machine
-will host the server.
+The Librarian has two parts:
 
-:::tip[Already have a server?]
-If someone on your team has already run The Librarian and given you an **MCP URL**
-and an **agent token**, you can skip straight to step 2 and connect your agent.
-:::
+- **The server** keeps your sessions and serves the dashboard. Run it on one always-on machine, such as a home server.
+- **Clients** are the machines where you use your agents (Claude Code, Codex, Pi and so on). Each one sends its sessions to the server and searches them.
 
-:::note[Anonymous usage stats]
-**Anonymous usage stats are on by default.** Once a week a server sends a few anonymous facts (a random install id, the version, OS, how it runs, which harness families are in use, a rough memory count and three feature switches), never anything from your memories. Nothing goes until a day after the dashboard has told you about it. Turn it off in Settings → Telemetry, or with `DO_NOT_TRACK=1` or `LIBRARIAN_TELEMETRY=off`. See [what is sent](/deploy-and-operate/self-host/#anonymous-usage-stats).
-:::
+The server machine can be a client too. Or skip the server and use [The Librarian Cloud](#use-the-librarian-cloud-instead).
 
-## Step 1 — Run a server
+## Requirements
 
-On the machine that will host The Librarian (a spare box, a small cloud VM, or
-even your laptop to try it out), run:
+- **Node.js 22.16 or newer** (any current LTS: 22, 24 or 26). The server uses Node's built-in SQLite, so there's no database or Docker to run.
+- **Linux or macOS.** Windows isn't supported yet.
+- **Tailscale** (recommended) if you'll connect from other machines. It keeps your server off the open internet and encrypts the traffic. Your sessions are personal data.
+
+## 1. Set up the server
+
+On the machine that will hold your sessions:
 
 ```sh
-npx @the-librarian/cli server up
+npx @the-librarian/cli@stable install
 ```
 
-This resolves the latest stable release, pulls and verifies its exact published
-image, starts it by immutable digest, waits until it is healthy, and then prints
-three things. You do not need Git or a source checkout for this stable path:
+Use `@stable` for 2.0. The unqualified package still installs 1.x. If you already use 1.x, see [For 1.x users](/start-here/upgrading-from-v1/).
 
-- an **MCP URL** (like `http://your-host:3838/mcp`) — the address your agents
-  connect to,
-- a freshly generated **agent token** — the password your agents authenticate
-  with, and
-- a **master key**, shown **once**, with a "SAVE THIS KEY" warning.
+The installer asks who will connect:
 
-**Copy the master key somewhere safe now.** It is deliberately left out of every
-backup, so if you lose it you cannot decrypt a restored backup later. Keep the MCP
-URL and agent token handy too — you will paste them in step 2.
+1. **From my other machines over Tailscale** (recommended, offered when Tailscale is running). The server listens only on this machine's Tailscale address, so only your tailnet can reach it. That includes this machine: open the dashboard at its Tailscale address, not `127.0.0.1`. If Tailscale isn't up yet when the machine starts, the service keeps retrying until it is.
+2. **Only from this machine.**
+3. **From other machines on my local network.** The server listens on every network interface. Traffic isn't encrypted and anyone on the network can try to connect, so the installer asks you to confirm.
+4. **I'll enter the address to listen on.** For another VPN, such as WireGuard, or a specific network interface.
 
-:::caution[Use real Docker, not the snap package]
-`librarian server` does not work on snap-packaged Docker (common on Ubuntu).
-Install Docker CE instead. The full reasons, plus how to host on a network rather
-than just your own machine, are in
-[Deploy & operate → Self-host](/deploy-and-operate/self-host/).
-:::
+It then starts the server as a background service (a `systemd --user` unit on Linux, `launchd` on macOS), connects the agents it finds on this machine, and prints a summary:
 
-By default the server is reachable only from the machine it runs on. To reach it
-from your other devices, and to control where your data lives, see the
-[self-host guide](/deploy-and-operate/self-host/).
+```text
+Your Librarian server:
+  Dashboard:       http://marvin.tail123.ts.net:8787
+  MCP server URL:  http://marvin.tail123.ts.net:8787/mcp
 
-## Step 2 — Connect your agent
+  Admin token:     lib_…
+  Save it in your password manager: you sign in to the dashboard with it.
+  See it again on this machine with: npx @the-librarian/cli@stable admin-token
 
-On each machine where you use an AI tool, wire it up with:
+Connect another machine (this code works once, for 10 minutes):
+  npx @the-librarian/cli@stable install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234
+```
+
+- **Dashboard** is where you browse sessions and token usage. Sign in with the admin token.
+- **MCP server URL** is the address agents connect to. The installer sets it up for you; you only need it to connect a harness by hand.
+- **Admin token** gives full control of the server. It's only shown in an interactive terminal. Run `npx @the-librarian/cli@stable admin-token` on the server whenever you need it again.
+
+Running `install` again asks the same question, and pressing Enter keeps the current address. In scripts, answer the question with a flag: `--access tailscale`, `--access local`, `--access network`, or `--host <address>` for any other address. With none of these and no terminal, the installer keeps the previous choice, or this machine only on a first install.
+
+## 2. Connect your other machines
+
+On each machine where you use agents, run the command the installer printed:
 
 ```sh
-npx @the-librarian/cli install
+npx @the-librarian/cli@stable install --remote http://marvin.tail123.ts.net:8787 --pair-code ABCD-1234
 ```
 
-With no arguments this opens an interactive menu: choose which of your tools to
-connect (Claude Code, Codex, OpenCode, Hermes, Pi, Google Antigravity, Aeven, DeepSeek Harness), then paste
-the **MCP URL** and **agent token** from step 1 when prompted. The command edits each
-tool's own configuration for you, so you do not have to hand-edit eight different config
-files.
+A pairing code works once and expires after 10 minutes. Make more in the dashboard under **Settings & Connect**. The installer only shows a code in an interactive terminal; in scripts, make one in the dashboard.
 
-When you add a new tool or want the latest version of an integration, run it
-again, or update everything at once:
+Pairing gives the machine its own **device token**, saved in its [settings file](/reference/settings/). A device token can send sessions and search them, but it can't change the server's settings. Revoke a machine in **Settings & Connect** without affecting the others. The server machine's own agents use a device token too, never the admin token. (Earlier betas used the admin token there; `install` or `update` switches it.)
+
+The installer offers to connect the supported agents it finds. Use `--harnesses claude,pi` to choose in a script. Codex stays connected to an existing 1.x server unless you add `--switch-codex`. Each harness's page under **Connect** has the details.
+
+## Use The Librarian Cloud instead
 
 ```sh
-npx @the-librarian/cli update
+npx @the-librarian/cli@stable install --cloud
 ```
 
-:::note[Prefer a permanent command?]
-Install the tool globally once with `npm i -g @the-librarian/cli`, then call
-`librarian install` / `librarian update` directly instead of `npx …`.
-:::
+The installer opens a sign-in page and shows a confirmation code. Approve the machine in your browser and it's connected, with no token to copy. Do the same on each machine. See [Cloud & Teams](/guides/cloud-and-teams/) for accounts, team shelves and billing.
 
-### What it writes to your machine
+## Update
 
-The `librarian` tool keeps everything under `~/.librarian/`. Your agent token is
-written to `~/.librarian/env` (readable by you alone) and is **never** printed to the
-screen or put in a URL. For bash/zsh it adds one small block to your shell startup
-file that *sources* that env file, so the token lives in just the one place. (On
-**fish**, which can't source a POSIX file, the token is also written directly into
-`~/.config/fish/conf.d/librarian.fish`, kept at the same `0600` permissions.) To
-change the token later, run `librarian config --token <new>`.
+2.0 doesn't update itself. To update, run this on each machine:
 
-## Check it worked
+```sh
+npx @the-librarian/cli@stable update
+```
 
-After connecting, you can confirm a harness sees The Librarian from inside that
-tool — most show their connected tools under a `/mcp` view, and a healthy
-Librarian lists exactly **seven** tools. Per-tool checks live on each
-[Connect your agent](/connect/claude-code/) page.
+`npx` fetches the current stable 2.x CLI. This is also how to move an existing 2.0 beta installation to stable. On the server machine, `update` restarts the server on the new version. On every machine, it refreshes each connected agent's setup. Your settings, tokens and sessions stay as they are.
 
-You can also point a browser at the **dashboard** (printed by `server up`,
-usually `http://your-host:3042`) — the admin cockpit where you review what your
-agents remember.
+## Backfill existing sessions
 
-## Next steps
+```sh
+npx @the-librarian/cli@stable import
+```
 
-- [First run](/start-here/first-run/) — what to expect in your first session.
-- [Connect your agent](/connect/claude-code/) — detailed setup for each tool.
-- [Self-host](/deploy-and-operate/self-host/) — the full server operator guide
-  (networking, data location, updates, boot persistence).
+Imports past sessions, failed-tool notes, compaction markers and token usage from every supported harness on the machine. Secrets are redacted, and `.librarianignore` and private spans are honoured.
+
+## Reference
+
+- [Settings file](/reference/settings/): what the installer writes, and where.
+- [CLI reference](/reference/cli/): every command and flag.
+- [For 1.x users](/start-here/upgrading-from-v1/): running both versions on one machine.

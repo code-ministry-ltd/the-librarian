@@ -1,15 +1,8 @@
-# Hermes plugin manifest (schema confirmed against NousResearch/hermes-agent:
-# plugins/memory/*/plugin.yaml + hermes_cli/plugins_cmd.py). Fields: name,
-# version, description, requires_env, pip_dependencies. A memory provider is
-# recognised by living in a plugin dir whose __init__.py calls
-# register_memory_provider (directory scan, not the manifest).
-#
-# `hermes plugins install` names the install dir from `name` below, so this
-# lands at ~/.hermes/plugins/librarian/ regardless of where it was copied from.
+# Hermes plugin manifest (schema confirmed against NousResearch/hermes-agent).
 manifest_version: 2
 name: librarian
 label: The Librarian
-version: "1.54.6"
+version: "2.0.0-beta.3" # x-release-please-version
 requires_hermes: ">=0.21.6"
 author: Code Ministry Ltd
 homepage: https://librarian-docs.codeministry.net/connect/hermes/
@@ -17,24 +10,9 @@ license: Apache-2.0
 tags:
   - memory
   - mcp
-  - journal
-  - handoff
-description: Memory Provider backed by The Librarian — the 8-verb surface (recall, remember, flag_memory, store_handoff, list_handoffs, claim_handoff, search_references, journal) plus the operator-editable primer and the recent journal window in the system prompt.
-# kind: standalone is REQUIRED here even though we're a memory provider. Without
-# it, Hermes auto-coerces any user-installed plugin whose __init__.py mentions
-# `register_memory_provider`/`MemoryProvider` to kind: "exclusive"
-# (hermes_cli/plugins.py), and then the general PluginManager skips exclusive
-# plugins entirely — so the optional slash commands never register. register()
-# in __init__.py guards every registration, so each loader (memory + general)
-# wires what its context supports.
+  - transcripts
+  - analytics
+description: Lossless transcript archive and token-analytics provider backed by The Librarian 2.0 — 4 read-only search tools (list_sessions, search_sessions, read_session, query_sessions), v2 primer delivery, session privacy, and client-redacted auto-capture.
+# kind: standalone is REQUIRED so both the memory-provider loader and the general
+# plugin loader (for session privacy) activate this plugin.
 kind: standalone
-# requires_env drives the install-time secret prompt. The endpoint is collected
-# by `hermes memory setup` (get_config_schema), not here. Private mode stays an
-# in-conversation marker the LLM honours (rethink D11), and the primer rides
-# system_prompt_block. Phase 2B: the provider's sync_turn / on_session_end hooks
-# now auto-capture each completed turn to the server's POST /transcript door
-# (default-on; opt out with LIBRARIAN_AUTO_SAVE=false). No extra config/env is
-# needed — the transcript URL is derived from the same endpoint the MCP uses,
-# and the bearer token is the same LIBRARIAN_AGENT_TOKEN below.
-requires_env:
-  - LIBRARIAN_AGENT_TOKEN

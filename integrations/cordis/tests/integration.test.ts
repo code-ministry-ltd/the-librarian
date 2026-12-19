@@ -1,23 +1,15 @@
 import fs from "node:fs";
-import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Context } from "@deepseek-ai/cordis";
-import {
-  DEFAULT_SHELF,
-  INTAKE_ENABLED_KEY,
-  JOURNAL_ENABLED_KEY,
-  appendEpisode,
-  transcriptBufferPath,
-  transcriptHarnessMarkerPath,
-} from "@librarian/core";
-import { createLibrarianServer, type LibrarianServer } from "@librarian/mcp-server";
+import { startLibrarianServer, type RunningLibrarianServer } from "@the-librarian/server-node";
 import yaml from "js-yaml";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { extractProse } from "../src/capture.js";
+import { createCaptureController, extractProse } from "../src/capture.js";
+import { Config, resolveRuntimeConfig } from "../src/config.js";
 import * as cordisPlugin from "../src/index.js";
-import { PRIVATE_OFF_MARKER, PRIVATE_ON_MARKER } from "../src/private-mode.js";
+import { PrivateModeRegistry } from "../src/private-mode.js";
 import type {
   CordisAgent,
   CordisCommandDefinition,
@@ -27,9 +19,11 @@ import type {
   CordisSessionEvent,
   CordisSystemPromptService,
 } from "../src/types.js";
+const PRIVATE_OFF_MARKER = "[librarian:private=off]",
+  PRIVATE_ON_MARKER = "[librarian:private=on]";
+import { configEnv } from "./config-env.js";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const TEST_TOKEN = ["cordis", "live", "agent", "val"].join("-");
 
 // Custom js-yaml schema accepting Aeven / DSH `!!js` tagged scalars so we can
 // parse and validate both bundle patches with strict structural assertions.
@@ -44,12 +38,13 @@ const jsDoubleBangType = new yaml.Type("tag:yaml.org,2002:js", {
 const CORDIS_YAML_SCHEMA = yaml.DEFAULT_SCHEMA.extend([jsTagType, jsDoubleBangType]);
 
 const cleanupDirs: string[] = [];
-const runningServers: LibrarianServer[] = [];
+const runningServers: RunningLibrarianServer[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (runningServers.length > 0) {
     const srv = runningServers.pop();
-    if (srv) await srv.stop();
+    if (srv) await srv.close();
   }
   while (cleanupDirs.length > 0) {
     const dir = cleanupDirs.pop();
@@ -58,52 +53,23 @@ afterEach(async () => {
 });
 
 async function startLocalLibrarian(): Promise<{
-  server: LibrarianServer;
+  server: RunningLibrarianServer;
   dataDir: string;
   mcpUrl: string;
+  token: string;
 }> {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-cordis-e2e-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-cordis-v2-"));
   cleanupDirs.push(dataDir);
-  const server = createLibrarianServer({
+  vi.stubEnv("XDG_STATE_HOME", dataDir);
+  const server = await startLibrarianServer({
     dataDir,
-    secretKey: null,
     host: "127.0.0.1",
     port: 0,
-    trpcHost: "127.0.0.1",
-    trpcPort: 0,
-    adminToken: "",
-    agentToken: TEST_TOKEN,
-    agentTokenMap: new Map(),
-    allowedOrigins: [],
-    allowNoAuth: false,
-    maxBodyBytes: 1024 * 1024,
-    backupTickMs: 0,
-    intakePollMs: 0,
-    groomingPollMs: 0,
-    transcriptSweepTickMs: 0,
+    maintenanceIntervalMs: 0,
   });
   runningServers.push(server);
-  server.store.setSetting(INTAKE_ENABLED_KEY, "true");
-  server.store.setSetting(JOURNAL_ENABLED_KEY, "true");
-  appendEpisode(server.store.systemJournal(DEFAULT_SHELF), "2026-11-28", {
-    key: "cordis-c1#s1",
-    time: "12:00",
-    harness: "aeven",
-    project: "demo-repo",
-    bullets: ["Verified Cordis plugin journal injection."],
-  });
-
-  server.start();
-  const port = await new Promise<number>((resolve, reject) => {
-    const pub = server.internals.publicServer;
-    if (pub.listening) {
-      resolve((pub.address() as AddressInfo).port);
-      return;
-    }
-    pub.once("listening", () => resolve((pub.address() as AddressInfo).port));
-    pub.once("error", reject);
-  });
-  return { server, dataDir, mcpUrl: `http://127.0.0.1:${port}/mcp` };
+  const token = server.configStore.getConfig().adminToken;
+  return { server, dataDir, mcpUrl: `${server.url}/mcp`, token };
 }
 
 function createCordisHost(opts: { withCommands?: boolean } = {}) {
@@ -146,7 +112,7 @@ function createCordisHost(opts: { withCommands?: boolean } = {}) {
   return { ctx, sections, commands, emitSessionEvent, emitSessionDisposed };
 }
 
-async function waitFor(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitFor(predicate: () => boolean, timeoutMs = 4_000): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (predicate()) return;
@@ -168,6 +134,39 @@ describe("extractProse", () => {
   });
 });
 
+/**
+ * Evaluate the patch's `!!js` MCP-row values the way the harness does (an expression with the
+ * `process` global), against a given environment, and check they come from client.json alone.
+ */
+function expectMcpRowReadsClientJson(mcpRow: Record<string, unknown> | undefined): void {
+  const config = mcpRow?.config as { url: { __js: string }; headers: Record<string, unknown> };
+  const evaluate = (js: unknown, env: Record<string, string>): unknown =>
+    new Function("process", `return (${(js as { __js: string }).__js});`)({
+      env,
+      getBuiltinModule: (id: string) => process.getBuiltinModule(id),
+    });
+  const oneX = {
+    LIBRARIAN_MCP_URL: "https://one-x.example/mcp",
+    LIBRARIAN_AGENT_TOKEN: ["one", "x", "val"].join("-"),
+  };
+  const token = ["two", "x", "val"].join("-");
+  const withFile = {
+    ...configEnv({ mcpUrl: "https://two-x.example/mcp", token }),
+    ...oneX,
+  };
+  expect(evaluate(mcpRow?.disabled, withFile)).toBe(false);
+  expect(evaluate(config.url, withFile)).toBe("https://two-x.example/mcp");
+  expect(evaluate(config.headers.Authorization, withFile)).toBe(`Bearer ${token}`);
+
+  const noFile = { LIBRARIAN_CONFIG: path.join(os.tmpdir(), "no-such-librarian.json"), ...oneX };
+  expect(evaluate(mcpRow?.disabled, noFile)).toBe(true);
+  expect(evaluate(config.headers.Authorization, noFile)).toBe("");
+
+  // A file with a URL but no token mounts nothing (no unauthenticated MCP client).
+  const noToken = configEnv({ mcpUrl: "https://two-x.example/mcp", token: "  " });
+  expect(evaluate(mcpRow?.disabled, noToken)).toBe(true);
+}
+
 describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", () => {
   it("wires @aeven/mcp-client + aeven harness with injectPrimer:true in cordis.avn.patch.yml", () => {
     const raw = fs.readFileSync(path.join(PACKAGE_ROOT, "cordis.avn.patch.yml"), "utf8");
@@ -180,10 +179,12 @@ describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", ()
     const pluginRow = rows.find((r) => r.id === "the-librarian");
 
     expect(mcpRow?.name).toBe("@aeven/mcp-client");
-    expect(mcpRow?.disabled).toEqual({ __js: "!process.env.LIBRARIAN_MCP_URL" });
-    expect((mcpRow?.config as Record<string, unknown>)?.serverName).toBe("librarian");
-    expect((mcpRow?.config as Record<string, unknown>)?.transport).toBe("streamable-http");
-    expect((mcpRow?.config as Record<string, unknown>)?.failOnStartupError).toBe(false);
+    expectMcpRowReadsClientJson(mcpRow);
+    const mcpCfg = mcpRow?.config as Record<string, unknown>;
+    expect(mcpCfg?.serverName).toBe("librarian");
+    expect(mcpCfg?.transport).toBe("streamable-http");
+    expect(mcpCfg?.failOnStartupError).toBe(false);
+    expect((mcpCfg?.headers as Record<string, unknown>)?.["X-Librarian-Harness"]).toBe("aeven");
 
     expect(pluginRow?.name).toBe("@the-librarian/cordis-plugin");
     expect((pluginRow?.config as Record<string, unknown>)?.harness).toBe("aeven");
@@ -201,10 +202,14 @@ describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", ()
     const pluginRow = rows.find((r) => r.id === "the-librarian");
 
     expect(mcpRow?.name).toBe("@deepseek-ai/dsh-mcp-client");
-    expect(mcpRow?.disabled).toEqual({ __js: "!process.env.LIBRARIAN_MCP_URL" });
-    expect((mcpRow?.config as Record<string, unknown>)?.serverName).toBe("librarian");
-    expect((mcpRow?.config as Record<string, unknown>)?.transport).toBe("streamable-http");
-    expect((mcpRow?.config as Record<string, unknown>)?.failOnStartupError).toBe(false);
+    expectMcpRowReadsClientJson(mcpRow);
+    const mcpCfg = mcpRow?.config as Record<string, unknown>;
+    expect(mcpCfg?.serverName).toBe("librarian");
+    expect(mcpCfg?.transport).toBe("streamable-http");
+    expect(mcpCfg?.failOnStartupError).toBe(false);
+    expect((mcpCfg?.headers as Record<string, unknown>)?.["X-Librarian-Harness"]).toBe(
+      "deepseek-harness",
+    );
 
     expect(pluginRow?.name).toBe("@the-librarian/cordis-plugin");
     expect((pluginRow?.config as Record<string, unknown>)?.harness).toBe("deepseek-harness");
@@ -212,17 +217,17 @@ describe("dual bundle patches (cordis.avn.patch.yml & cordis.dsh.patch.yml)", ()
   });
 });
 
-describe("Cordis plugin live integration against local Librarian server", () => {
-  it("injects awareness, primer, and journal, ships non-private turns, suppresses private turns, and honours session/rewind", async () => {
-    const { dataDir, mcpUrl } = await startLocalLibrarian();
+describe("Cordis plugin live integration against real v2 server-node (Layer 3)", () => {
+  it("injects v2 primer (zero journal), captures turns + failed tool breadcrumbs + usage, redacts secrets, strips private turns on wire, and honours session/rewind", async () => {
+    const { server, mcpUrl, token } = await startLocalLibrarian();
     const { ctx, sections, commands, emitSessionEvent, emitSessionDisposed } = createCordisHost();
 
     const fiber = ctx.plugin(cordisPlugin, {
       harness: "aeven",
       endpoint: mcpUrl,
-      token: TEST_TOKEN,
+      token,
+      machine: "cordis-box",
       injectPrimer: true,
-      injectJournal: true,
       autoSave: true,
     });
 
@@ -233,17 +238,19 @@ describe("Cordis plugin live integration against local Librarian server", () => 
     };
 
     await waitFor(() => getPromptText().includes("The Librarian is connected"));
-    expect(getPromptText()).toContain("Verified Cordis plugin journal injection.");
-    expect(getPromptText()).toContain("recall");
+    expect(getPromptText()).toContain("search_sessions");
+    expect(getPromptText()).toContain("read_session");
+    expect(getPromptText()).not.toContain("flag_memory");
 
-    const session: CordisSession = { id: "cordis-live-sess-1", header: { cwd: PACKAGE_ROOT } };
+    const fakeSecret = ["sk", "proj", "cordistestsecret9876543210"].join("-");
+    const session: CordisSession = { id: "cordis-live-v2-1", header: { cwd: PACKAGE_ROOT } };
     const agent: CordisAgent = {
       session,
       followup: vi.fn(),
       inject: vi.fn(),
     };
 
-    // Turn 1: public turn with a rewound draft message that must be dropped.
+    // Turn 1: rewound draft dropped, secret redacted, failed tool breadcrumb + usage captured.
     emitSessionEvent(session, { seq: 0, type: "turn/start", data: { turn: 1 } });
     emitSessionEvent(session, {
       seq: 1,
@@ -262,7 +269,7 @@ describe("Cordis plugin live integration against local Librarian server", () => 
       data: {
         id: "m2",
         role: "user",
-        content: [{ type: "text", text: "We decided to use Cordis dual patches." }],
+        content: [{ type: "text", text: `Deploy with ${fakeSecret} on Cordis.` }],
         source: { kind: "user" },
       },
     });
@@ -272,36 +279,92 @@ describe("Cordis plugin live integration against local Librarian server", () => 
       data: {
         turn: 1,
         step: 1,
+        model: "deepseek-reasoner",
+        provider: "deepseek",
         message: {
           role: "assistant",
           content: [
             { type: "thinking", text: "hidden chain of thought" },
-            { type: "text", text: "Agreed, one npm package serves both harnesses." },
+            { type: "text", text: "Running migration script." },
+            { type: "tool_use", id: "tc-1", name: "bash", input: { command: "pnpm migrate" } },
           ],
+          usage: {
+            prompt_tokens: 1500,
+            prompt_tokens_details: { cached_tokens: 1000 },
+            completion_tokens: 200,
+            completion_tokens_details: { reasoning_tokens: 50 },
+          },
         },
       },
     });
     emitSessionEvent(session, {
       seq: 5,
+      type: "tool/result",
+      data: {
+        tool_use_id: "tc-1",
+        is_error: true,
+        error: "Error: SQLITE_BUSY database is locked",
+      },
+    });
+    emitSessionEvent(session, {
+      seq: 6,
       type: "turn/end",
       data: { turn: 1, reason: { kind: "complete" } },
     });
 
-    const bufPath = transcriptBufferPath(dataDir, "cordis-live-sess-1");
-    await waitFor(() => fs.existsSync(bufPath));
-    const afterTurn1 = fs.readFileSync(bufPath, "utf8");
-    expect(afterTurn1).toContain("We decided to use Cordis dual patches.");
-    expect(afterTurn1).toContain("Agreed, one npm package serves both harnesses.");
-    expect(afterTurn1).not.toContain("Draft that gets rewound");
-    expect(afterTurn1).not.toContain("hidden chain of thought");
-    expect(
-      JSON.parse(
-        fs.readFileSync(transcriptHarnessMarkerPath(dataDir, "cordis-live-sess-1"), "utf8"),
-      ),
-    ).toEqual({ harness: "aeven", project: "the-librarian" });
+    const authHeaders = { authorization: `Bearer ${token}` };
+    const fetchSession = async () => {
+      const res = await fetch(
+        `${server.url}/api/sessions/aeven:cordis-box:cordis-live-v2-1?mode=window&limit=50`,
+        {
+          headers: authHeaders,
+        },
+      );
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        session: { harness: string; project: string; machine: string };
+        turns: Array<{
+          role: string;
+          text: string;
+          tool_name: string | null;
+          tool_ok: number | null;
+        }>;
+      };
+    };
 
-    // Toggle private mode ON via /toggle-private -> Turn 2 must NEVER land.
-    const toggleCmd = commands.get("toggle-private");
+    const waitForSession = async (
+      predicate: (data: NonNullable<Awaited<ReturnType<typeof fetchSession>>>) => boolean,
+    ): Promise<NonNullable<Awaited<ReturnType<typeof fetchSession>>>> => {
+      const deadline = Date.now() + 4_000;
+      while (Date.now() < deadline) {
+        const data = await fetchSession();
+        if (data && predicate(data)) return data;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error("Timed out waiting for captured session");
+    };
+
+    const t1Data = await waitForSession((d) => d.turns.length >= 3);
+
+    expect(t1Data.session).toMatchObject({
+      harness: "aeven",
+      project: "the-librarian",
+      machine: "cordis-box",
+    });
+
+    const t1Rows = t1Data.turns;
+    const joinedT1 = t1Rows.map((r) => r.text).join("\n");
+    expect(joinedT1).toContain("[REDACTED:");
+    expect(joinedT1).not.toContain(fakeSecret);
+    expect(joinedT1).not.toContain("Draft that gets rewound");
+    expect(joinedT1).not.toContain("hidden chain of thought");
+    const toolRow = t1Rows.find((r) => r.role === "tool");
+    expect(toolRow?.tool_name).toBe("bash");
+    expect(toolRow?.tool_ok).toBe(0);
+    expect(toolRow?.text).toContain("SQLITE_BUSY");
+
+    // Toggle private mode ON via /librarian-private -> Turn 2 prose stripped, anonymous usage captured.
+    const toggleCmd = commands.get("librarian-private");
     expect(toggleCmd).toBeDefined();
     await toggleCmd!.handler({
       commandId: "cmd-priv-on",
@@ -311,9 +374,9 @@ describe("Cordis plugin live integration against local Librarian server", () => 
       signal: new AbortController().signal,
     });
 
-    emitSessionEvent(session, { seq: 6, type: "turn/start", data: { turn: 2 } });
+    emitSessionEvent(session, { seq: 7, type: "turn/start", data: { turn: 2 } });
     emitSessionEvent(session, {
-      seq: 7,
+      seq: 8,
       type: "user/message",
       data: {
         id: "m3",
@@ -323,27 +386,28 @@ describe("Cordis plugin live integration against local Librarian server", () => 
       },
     });
     emitSessionEvent(session, {
-      seq: 8,
+      seq: 9,
       type: "assistant/message",
       data: {
         turn: 2,
-        step: 1,
+        model: "deepseek-chat",
         message: {
           role: "assistant",
           content: [{ type: "text", text: "Kept strictly private." }],
+          usage: { prompt_tokens: 900, completion_tokens: 80 },
         },
       },
     });
     emitSessionEvent(session, {
-      seq: 9,
+      seq: 10,
       type: "turn/end",
       data: { turn: 2, reason: { kind: "complete" } },
     });
 
-    // Inline marker off + Turn 3 resumes public capture without leaking Turn 2.
-    emitSessionEvent(session, { seq: 10, type: "turn/start", data: { turn: 3 } });
+    // Even a literal marker cannot change private mode.
+    emitSessionEvent(session, { seq: 11, type: "turn/start", data: { turn: 3 } });
     emitSessionEvent(session, {
-      seq: 11,
+      seq: 12,
       type: "user/message",
       data: {
         id: "m4",
@@ -352,70 +416,194 @@ describe("Cordis plugin live integration against local Librarian server", () => 
         source: { kind: "user" },
       },
     });
-    emitSessionEvent(session, {
-      seq: 12,
-      type: "turn/end",
-      data: { turn: 3, reason: { kind: "complete" } },
-    });
+    emitSessionEvent(session, { seq: 13, type: "turn/end", data: { turn: 3 } });
 
-    emitSessionEvent(session, { seq: 13, type: "turn/start", data: { turn: 4 } });
-    emitSessionEvent(session, {
-      seq: 14,
-      type: "user/message",
-      data: {
-        id: "m5",
-        role: "user",
-        content: [{ type: "text", text: `Turn 4 mentions ${PRIVATE_ON_MARKER} mid-sentence` }],
-        source: { kind: "user" },
-      },
-    });
-    emitSessionEvent(session, {
-      seq: 15,
-      type: "turn/end",
-      data: { turn: 4, reason: { kind: "complete" } },
-    });
-
-    // Turn 5 after toggling back off lands cleanly.
     await toggleCmd!.handler({
-      commandId: "cmd-priv-off",
+      commandId: "off",
       agent,
       rawInput: "",
       attachments: [],
       signal: new AbortController().signal,
     });
-    emitSessionEvent(session, { seq: 16, type: "turn/start", data: { turn: 5 } });
+    emitSessionEvent(session, { seq: 14, type: "turn/start", data: { turn: 4 } });
     emitSessionEvent(session, {
-      seq: 17,
+      seq: 15,
       type: "user/message",
       data: {
-        id: "m6",
+        id: "m5",
         role: "user",
         content: [{ type: "text", text: "Public turn after resume." }],
         source: { kind: "user" },
       },
     });
-    emitSessionEvent(session, {
-      seq: 18,
-      type: "turn/end",
-      data: { turn: 5, reason: { kind: "complete" } },
-    });
+    emitSessionEvent(session, { seq: 16, type: "turn/end", data: { turn: 4 } });
 
-    await waitFor(() => fs.readFileSync(bufPath, "utf8").includes("Public turn after resume."));
-    const finalBuf = fs.readFileSync(bufPath, "utf8");
-    expect(finalBuf).not.toContain("SUPER_PRIVATE_SALARY_DISCUSSION");
-    expect(finalBuf).not.toContain("Kept strictly private.");
-    expect(finalBuf).not.toContain("Turn 4 mentions");
+    let finalData: Awaited<ReturnType<typeof fetchSession>> = null;
+    {
+      const deadline = Date.now() + 4_000;
+      while (Date.now() < deadline) {
+        finalData = await fetchSession();
+        if (finalData?.turns.some((r) => r.text.includes("Public turn after resume."))) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    }
+    const allText = (finalData?.turns ?? []).map((r) => r.text).join("\n");
+    expect(allText).toContain("Public turn after resume.");
+    expect(allText).not.toContain("SUPER_PRIVATE_SALARY_DISCUSSION");
+    expect(allText).not.toContain("Kept strictly private.");
+    expect(allText).not.toContain(PRIVATE_OFF_MARKER);
+
+    // Verify public + anonymous private usage rows via the analytics API!
+    const month = new Date().toISOString().slice(0, 7);
+    const usageRes = (await (
+      await fetch(`${server.url}/api/analytics/usage?month=${month}`, { headers: authHeaders })
+    ).json()) as {
+      overview: {
+        input_uncached: number;
+        cache_read: number;
+        output: number;
+        reasoning: number;
+        private_calls: number;
+      };
+    };
+    expect(usageRes.overview).toMatchObject({
+      input_uncached: 1400, // 500 public + 900 private
+      cache_read: 1000,
+      output: 230, // 150 visible public + 80 private
+      reasoning: 50,
+      private_calls: 1,
+    });
 
     emitSessionDisposed(session);
     await fiber.dispose();
   });
 
-  it("boots fail-soft on a headless Cordis context (no commands) when unconfigured or unreachable", async () => {
+  it("strips real session_id and prose on the wire during private mode and respects .librarianignore", async () => {
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-cordis-ignore-"));
+    cleanupDirs.push(workDir);
+    const ignoredRepo = path.join(workDir, "secret-repo");
+    fs.mkdirSync(path.join(ignoredRepo, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(ignoredRepo, ".librarianignore"), "*\n");
+
+    const sent: string[] = [];
+    const fetchSpy: typeof fetch = vi.fn(async (_url, init) => {
+      sent.push(String(init?.body ?? ""));
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const runtime = resolveRuntimeConfig(
+      Config({
+        harness: "cordis",
+        endpoint: "http://127.0.0.1:3847/mcp",
+        token: ["wire", "spy", "val"].join("-"),
+        machine: "spy-box",
+      }),
+      {},
+    );
+    const priv = new PrivateModeRegistry();
+    const ctrl = createCaptureController(runtime, priv, () => true, fetchSpy);
+
+    // 1. Ignored project -> zero wire traffic.
+    const ignoredSession: CordisSession = { id: "ignored-sess", header: { cwd: ignoredRepo } };
+    ctrl.onSessionEvent(ignoredSession, { seq: 0, type: "turn/start" });
+    ctrl.onSessionEvent(ignoredSession, {
+      seq: 1,
+      type: "user/message",
+      data: { content: [{ type: "text", text: "Should never ship" }], source: { kind: "user" } },
+    });
+    ctrl.onSessionEvent(ignoredSession, { seq: 2, type: "turn/end" });
+
+    // 2. Private-only session -> wire payload contains ONLY anonymous usage, zero session_id or prose.
+    const privSession: CordisSession = { id: "ultra-secret-session-id-99" };
+    vi.stubEnv("XDG_STATE_HOME", workDir);
+    priv.toggle(privSession.id);
+    ctrl.onSessionEvent(privSession, { seq: 0, type: "turn/start" });
+    ctrl.onSessionEvent(privSession, {
+      seq: 1,
+      type: "user/message",
+      data: {
+        content: [{ type: "text", text: `${PRIVATE_ON_MARKER} Private payroll memo` }],
+        source: { kind: "user" },
+      },
+    });
+    ctrl.onSessionEvent(privSession, {
+      seq: 2,
+      type: "assistant/message",
+      data: {
+        model: "deepseek-chat",
+        message: {
+          content: [{ type: "text", text: "Private reply" }],
+          usage: { input_tokens: 120, output_tokens: 30 },
+        },
+      },
+    });
+    ctrl.onSessionEvent(privSession, { seq: 3, type: "turn/end" });
+    ctrl.onSessionDisposed(privSession);
+
+    await waitFor(() => sent.length === 1);
+    expect(sent[0]).not.toContain("ultra-secret-session-id-99");
+    expect(sent[0]).not.toContain("Private payroll memo");
+    expect(sent[0]).not.toContain("Private reply");
+    expect(sent[0]).not.toContain("Should never ship");
+    expect(JSON.parse(sent[0]!)).toMatchObject({ is_private: true, turns: [] });
+    ctrl.dispose();
+  });
+
+  it("captures session/compact markers and honours allowPrivateMode=false org compliance", async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const fetchSpy: typeof fetch = vi.fn(async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const runtime = resolveRuntimeConfig(
+      Config({
+        harness: "cordis",
+        endpoint: "http://127.0.0.1:3847/mcp",
+        token: ["comp", "spy", "val"].join("-"),
+        machine: "audit-box",
+      }),
+      {},
+    );
+    const priv = new PrivateModeRegistry();
+    const ctrl = createCaptureController(runtime, priv, () => false, fetchSpy);
+    const sess: CordisSession = { id: "cordis-audit-1" };
+
+    ctrl.onSessionEvent(sess, { seq: 0, type: "turn/start" });
+    ctrl.onSessionEvent(sess, {
+      seq: 1,
+      type: "user/message",
+      data: {
+        content: [{ type: "text", text: `${PRIVATE_ON_MARKER} Audited discussion` }],
+        source: { kind: "user" },
+      },
+    });
+    ctrl.onSessionEvent(sess, {
+      seq: 2,
+      type: "session/compact",
+      data: { summary: "Compacted audit history." },
+    });
+    ctrl.onSessionEvent(sess, { seq: 3, type: "turn/end" });
+    ctrl.onSessionDisposed(sess);
+
+    await waitFor(() => sent.length === 2);
+    expect(sent[0]).toMatchObject({
+      conv_id: "cordis-audit-1",
+      turns: [
+        { seq: 1, role: "user", text: `${PRIVATE_ON_MARKER} Audited discussion` },
+        { seq: 2, role: "compaction", text: "Context compacted." },
+      ],
+    });
+    expect(sent[1]).toMatchObject({ conv_id: "cordis-audit-1", ended: true });
+    ctrl.dispose();
+  });
+
+  it("boots fail-soft on a headless Cordis context (no commands) when unreachable", async () => {
     const { ctx, sections, emitSessionEvent } = createCordisHost({ withCommands: false });
     const fiber = ctx.plugin(cordisPlugin, {
       harness: "deepseek-harness",
       endpoint: "http://127.0.0.1:1/mcp",
-      token: TEST_TOKEN,
+      token: ["cordis", "offline", "val"].join("-"),
       timeoutMs: 250,
     });
 

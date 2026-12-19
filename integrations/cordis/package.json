@@ -1,11 +1,11 @@
 {
   "name": "@the-librarian/cordis-plugin",
-  "version": "1.54.0",
+  "version": "2.0.0-beta.3",
   "private": false,
   "publishConfig": {
     "access": "public"
   },
-  "description": "Cordis plugin bundle for Aeven and DeepSeek Harness: native Streamable HTTP MCP wiring, primer and journal injection, /handoff /takeover /toggle-private slash commands, and fail-soft automatic transcript capture for The Librarian.",
+  "description": "Cordis plugin bundle for Aeven and DeepSeek Harness: native Streamable HTTP MCP wiring, v2 primer delivery, session privacy, and fail-soft client-redacted transcript capture for The Librarian 2.0.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",
@@ -33,9 +33,9 @@
     "dsh",
     "avn",
     "memory",
-    "handoff",
     "mcp",
     "librarian",
+    "transcripts",
     "cross-harness"
   ],
   "avn": {
@@ -55,7 +55,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"import('node:fs').then(f=>{for(const file of ['cordis-events.mjs','cordis-events.d.mts'])f.copyFileSync('src/'+file,'dist/'+file);f.copyFileSync('src/capture-helpers.mjs','dist/capture-helpers.mjs');f.copyFileSync('src/capture-helpers.d.mts','dist/capture-helpers.d.mts');})\"",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.tests.json",
     "test:vitest": "vitest run",
     "test": "pnpm run test:vitest"
@@ -67,11 +67,10 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.1.0",
     "@deepseek-ai/schemastery": "^3.19.0",
-    "@librarian/core": "workspace:*",
-    "@librarian/mcp-server": "workspace:*",
-    "@types/node": "^26.2.0",
-    "js-yaml": "^4.1.1",
+    "@the-librarian/server-node": "workspace:*",
     "@types/js-yaml": "^4.0.9",
+    "@types/node": "^24.10.0",
+    "js-yaml": "^4.1.1",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

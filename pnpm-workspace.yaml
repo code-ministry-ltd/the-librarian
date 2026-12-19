@@ -1,41 +1,9 @@
 packages:
   - "packages/*"
   - "apps/*"
-  - "clients/*"
   - "integrations/pi"
   - "integrations/cordis"
 
 catalog:
   typescript: ^6.0.3
-  vite: ^8.3.7
-  vitest: ^4.1.11
-
-# pnpm 11 reads dependency-resolution settings here; keep these selectors in
-# sync with package.json#pnpm.overrides while Docker and CI remain on pnpm 9.
-overrides:
-  "typescript": "^6.0.3"
-  "js-yaml@>=3.0.0 <3.15.2": "3.15.2"
-  "js-yaml@>=4.0.0 <4.3.2": "4.3.2"
-  "nanoid@>=3.0.0 <3.3.17": "3.3.17"
-  "nanoid@>=5.0.0 <5.1.16": "5.1.16"
-  "postcss@<=8.5.25": "8.5.26"
-  "sharp@<0.35.5": "0.35.5"
-  "source-map-js@>=1.0.0 <1.2.2": "1.2.2"
-  "simple-git@<4.0.2": "4.0.2"
-  "@simple-git/argv-parser@<2.0.1": "2.0.1"
-  "http-cache-semantics@<=4.2.0": "4.3.0"
-  "svgo@>=4.0.0 <4.1.0": "4.1.0"
-  "tar@<8.1.8": "8.1.8"
-  "cross-spawn@>=7.0.0 <7.1.2": "7.1.2"
-  "form-data@>=4.0.0 <4.0.6": "4.0.6"
-  "undici@>=8.0.0 <8.12.2": "8.12.2"
-  "devalue@<5.9.3": "5.9.3"
-  "ws@>=8.0.0 <8.21.3": "8.21.3"
-  "@babel/core@<7.29.7": "7.29.7"
-  "protobufjs@<7.6.5": "7.6.5"
-  "@xmldom/xmldom@<0.9.12": "0.9.12"
-  "smol-toml@<1.9.0": "1.9.1"
-  "postcss-selector-parser@<7.1.6": "7.1.7"
-  "fast-copy@>=4.0.0 <4.1.0": "4.1.2"
-  "glob@>=13.0.0 <13.0.7": "13.0.7"
-  "vite@<8.3.7": "8.3.7"
+  vitest: ^4.1.12

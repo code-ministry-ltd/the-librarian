@@ -4,14 +4,27 @@
     "name": "Jim Sangwine",
     "email": "jim@sangwine.net"
   },
-  "description": "The Librarian — durable memory + cross-harness handoffs for Claude Code, served by your own Librarian MCP server.",
+  "description": "The Librarian 1.x plugin for Claude Code. Install 2.0 through the Librarian CLI.",
   "plugins": [
     {
       "name": "the-librarian",
-      "source": "./integrations/claude",
-      "description": "Durable memory for Claude Code: automatic transcript capture + recall-awareness hooks, a native-memory write-block, the MCP server config, and three slash commands (/handoff, /takeover, /toggle-private).",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/code-ministry-ltd/the-librarian.git",
+        "path": "integrations/claude",
+        "ref": "v1"
+      },
+      "description": "The Librarian 1.x plugin for durable memory, capture and cross-harness handoffs.",
       "license": "Apache-2.0",
-      "keywords": ["memory", "handoff", "mcp", "librarian", "recall", "cross-harness"]
+      "keywords": [
+        "memory",
+        "transcripts",
+        "search",
+        "mcp",
+        "librarian",
+        "token-analytics",
+        "cross-harness"
+      ]
     }
   ]
 }

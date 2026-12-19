@@ -1,125 +1,71 @@
-// Per-session auto-capture state — the adapter's only durable capture state.
-// Phase 2B / T-Pi. Records, PER SESSION (keyed by Pi's getSessionId()):
-//   - `seq`     : the adapter's monotonic delta counter for the /transcript
-//                 contract payload.
-//   - `private` : whether the previous delta ended inside an open `[private=on]`
-//                 span (carry-forward, so an unterminated span stays private into
-//                 the next delta — even across a process restart within a session).
-//
-// There is NO byte offset (unlike the Claude cursor): the `agent_end` hook hands
-// the adapter the completed turn IN-PAYLOAD, so there is nothing to re-read. The
-// state is NON-CRITICAL: if lost, the next delta restarts at seq 0 / public and
-// idempotency rests on the server/curator's fact-level dedup + advance-on-ack. So
-// every read is fail-soft (a missing/corrupt file reads as a fresh start).
-//
-// Concurrency (spec §4.11 / SC5): keyed by the SESSION ID ONLY (never `$USER`/
-// cwd), so N concurrent same-machine sessions get N distinct files. Pruning is
-// AGE-BASED — never "clear all" (that would clobber a live sibling session).
-//
-// RUNTIME-IMPORT NOTE: only `node:` builtins + relative paths here, so the module
-// loads in a git/local Pi install with no node_modules (tests/runtime-imports).
+// Pi per-session capture state (atomic 0600 file).
 
 import fs from "node:fs";
 import path from "node:path";
+import { pruneOldCursors, safeSegment } from "./capture-helpers.mjs";
 
-/** A session's durable capture state. */
-export interface CaptureState {
+interface CaptureState {
   seq: number;
-  private: boolean;
+  turnSeq: number;
+  hasPublic: boolean;
 }
 
-/** The capture-state directory under the plugin data dir. */
-export function captureDir(dataDir: string): string {
-  return path.join(dataDir, "capture");
+function stateDir(dataDir: string): string {
+  return path.join(dataDir, "cursors");
 }
 
-/**
- * Reduce a session id to a single safe path segment so a hostile/odd id can't
- * traverse out of `capture/`. Mirrors the server's `sanitizeConvId`, the Claude
- * cursor's `safeSegment`, and the Hermes `_safe_segment`.
- */
-function safeSegment(sessionId: string): string {
-  const cleaned = String(sessionId ?? "")
-    .replace(/[^a-zA-Z0-9._-]/g, "_")
-    .replace(/\.\.+/g, "_") // collapse any `..` run — never a parent-dir reference
-    .replace(/^\.+/, "_") // never a leading dot (no `.` / dotfiles)
-    .slice(0, 200);
-  return cleaned || "unknown";
+export function statePath(dataDir: string, convId: string): string {
+  return path.join(stateDir(dataDir), safeSegment(convId));
 }
 
-/** Absolute path of a session's capture-state file. */
-export function captureStatePath(dataDir: string, sessionId: string): string {
-  return path.join(captureDir(dataDir), `${safeSegment(sessionId)}.json`);
+function freshCaptureState(): CaptureState {
+  return { seq: 0, turnSeq: 0, hasPublic: false };
 }
 
-/**
- * Read a session's capture state. Fail-soft: a missing or unparseable file reads
- * as a fresh start (`{seq:0, private:false}`) — re-shipping is safe (the
- * server/curator dedup), so this never throws.
- */
-export function readCaptureState(dataDir: string, sessionId: string): CaptureState {
-  const fresh: CaptureState = { seq: 0, private: false };
+export function readCaptureState(dataDir: string, convId: string): CaptureState {
   try {
-    const raw = fs.readFileSync(captureStatePath(dataDir, sessionId), "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return fresh;
-    const obj = parsed as { seq?: unknown; private?: unknown };
+    const raw = fs.readFileSync(statePath(dataDir, convId), "utf8");
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const seq =
+      typeof parsed.seq === "number" && Number.isInteger(parsed.seq) && parsed.seq >= 0
+        ? parsed.seq
+        : 0;
     return {
-      seq: Number.isInteger(obj.seq) && (obj.seq as number) >= 0 ? (obj.seq as number) : 0,
-      private: obj.private === true,
+      seq,
+      turnSeq:
+        typeof parsed.turnSeq === "number" &&
+        Number.isInteger(parsed.turnSeq) &&
+        parsed.turnSeq >= 0
+          ? parsed.turnSeq
+          : 0,
+      hasPublic: typeof parsed.hasPublic === "boolean" ? parsed.hasPublic : seq > 0,
     };
   } catch {
-    return fresh;
+    return freshCaptureState();
   }
 }
 
-/**
- * Persist a session's capture state. Written atomically (tmp + rename) so a crash
- * mid-write can never leave a torn file a concurrent run misreads. Fail-soft: a
- * write failure is swallowed (the caller already shipped; a lost state file only
- * costs an idempotent re-ship next delta).
- */
-export function writeCaptureState(dataDir: string, sessionId: string, state: CaptureState): void {
+export function writeCaptureState(dataDir: string, convId: string, state: CaptureState): void {
   try {
-    const dir = captureDir(dataDir);
-    fs.mkdirSync(dir, { recursive: true });
-    const target = captureStatePath(dataDir, sessionId);
+    const dir = stateDir(dataDir);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const target = statePath(dataDir, convId);
     const tmp = `${target}.tmp-${process.pid}`;
     fs.writeFileSync(
       tmp,
-      JSON.stringify({ seq: state.seq, private: Boolean(state.private) }),
-      "utf8",
+      JSON.stringify({
+        seq: state.seq,
+        turnSeq: state.turnSeq,
+        hasPublic: Boolean(state.hasPublic),
+      }),
+      { encoding: "utf8", mode: 0o600 },
     );
     fs.renameSync(tmp, target);
   } catch {
-    // Non-critical state; a lost file self-heals via re-ship + dedup.
+    // Non-critical state; self-heals via idempotent re-ship.
   }
 }
 
-/**
- * Age-based pruning (SC5-adjacent housekeeping): drop state files whose mtime is
- * older than `maxAgeMs`. NEVER "clear all" — a fresh sibling file (a concurrently
- * running session) must survive. Fail-soft: a missing dir or an un-stat-able file
- * is skipped, never thrown.
- */
-export function pruneOldState(dataDir: string, maxAgeMs = 7 * 24 * 60 * 60 * 1000): void {
-  const dir = captureDir(dataDir);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return; // no capture dir yet — nothing to prune
-  }
-  const cutoff = Date.now() - maxAgeMs;
-  for (const name of names) {
-    const file = path.join(dir, name);
-    try {
-      const stat = fs.statSync(file);
-      if (stat.isFile() && stat.mtimeMs < cutoff) {
-        fs.rmSync(file, { force: true });
-      }
-    } catch {
-      // Race with a concurrent session writing/rotating — skip it.
-    }
-  }
+export function pruneOldState(dataDir: string, maxAgeMs: number, keepId?: string): void {
+  pruneOldCursors(dataDir, maxAgeMs, keepId ?? null);
 }

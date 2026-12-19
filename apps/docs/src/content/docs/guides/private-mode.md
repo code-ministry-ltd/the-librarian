@@ -1,60 +1,31 @@
 ---
 title: Private mode
-description: Pause all memory writes for part of a conversation — nothing is remembered while it's on.
+description: Pause Librarian capture for the current conversation and resume it later.
 ---
 
-Sometimes you want to talk to your agent without any of it being remembered. **Private
-mode** does exactly that: while it is on, the agent makes **no writes** to The
-Librarian on its own — nothing is remembered, nothing is flagged. The one exception is
-an *explicit* handoff: if you ask to hand off while private, the agent confirms with
-you first and stores it only on your say-so (see below). Privacy is the point of The
-Librarian, so this control is deliberately simple and always available.
+Wait for the current turn to finish, then enter the command in the conversation.
 
-## Turning it on and off
+| Harness | Command |
+| --- | --- |
+| Claude Code, Codex CLI, OpenCode 1.x, Pi | `!librarian private` |
+| OpenCode 2.x terminal, Antigravity CLI, Hermes, Æven, DeepSeek Harness | `/librarian-private` |
 
-Just say so. "Go private", "off the record", or "don't remember this" turns it on;
-"back on the record" turns it off. Where the `/toggle-private` command exists you
-can use that too. Under the hood the agent marks the conversation with
-`[librarian:private=on]` and, later, `[librarian:private=off]`.
+Wait for **The Librarian — Privacy is now ON.** before sharing anything private. Run the same command again for **Privacy is now OFF.** Only this conversation changes. A resumed session keeps its setting. A new session starts with capture enabled. Quoting a command in a message has no effect.
 
-The default, when nothing has been said, is **off** — normal operation.
+While private, The Librarian removes the conversation text, tool calls, project and session ID before upload. Anonymous token counts can still contribute to Usage & Spend. Your harness still sends prompts to its model and may keep its own transcript on disk.
 
-## What is paused, and what isn't
+## If the command is unavailable
 
-- **Paused on the agent's own initiative:** remembering facts, storing handoffs, and
-  flagging memories — the agent will not do any of these unprompted while private.
-- **Still allowed:** recalling memories, searching references and reading the
-  [journal](/guides/journal/). You can still ask "what do we know about X?" while
-  private.
-- **Asks first, then proceeds:** an *explicit* `/handoff` is your
-  override. Ask to hand off while private and the agent does not silently skip it —
-  it confirms you really want this conversation written, then stores it only on a
-  yes. Private mode blocks *automatic* writes, not a deliberate, confirmed one.
+Run the shell command inside the harness. The CLI refuses to guess the session from the working directory or the most recent transcript. If the shell doesn't supply a unique session ID, privacy stays unchanged. On Unix, check that `~/.local/bin` is on PATH and `librarian --version` reports 2.x. Pi handles the command directly. Hermes requires the general plugin loader in addition to the memory provider. Æven and DeepSeek require a front end with the command registry enabled.
 
-There is one honest caveat worth knowing: those *read* queries (recall, reference
-search and the journal) still reach the server, so the **search text appears in the
-server's logs** even in private mode. Private mode stops new memories being
-written; it does not make a read invisible to the server you own. If you ask, the
-agent will tell you this.
+## Historical imports
 
-## Two things to watch
+Keep the privacy records in `~/.local/state/the-librarian/<harness>/privacy/` (or under `$XDG_STATE_HOME`) with the transcripts. These local timestamps let `librarian import` skip private intervals after normal capture resumes. The importer also honors the legacy v1 `[librarian:private=on]` and `[librarian:private=off]` transcript markers: it drops marker turns and every turn from `on` through `off` on the client, keeps public turns before and after, and sends private usage anonymously. If a transcript has neither privacy records nor legacy markers, the importer cannot reconstruct private intervals; exclude known private conversations without either before importing or resuming them.
 
-- **Long conversations that get compacted.** If your tool compresses a long
-  conversation and drops the private marker, the agent falls back to *off*. If you
-  need a hard guarantee, avoid compaction during a private stretch.
-- **Mentioning the marker counts as toggling it.** Automatic capture (and the
-  server) match the literal text `[librarian:private=on]` / `[librarian:private=off]`
-  anywhere in a turn — they do not try to tell a real command apart from prose that
-  merely quotes it. So even *talking about* `[librarian:private=on]` mid-sentence
-  pauses capture from that point, until a later turn contains the off-marker. This
-  is deliberate: erring toward *not* capturing is the safe direction. If capture
-  seems to have stopped, check whether a recent turn mentioned the on-marker, and
-  send the off-marker to resume.
+## When privacy is disabled
 
-## Private mode and automatic capture
+A team administrator can disable privacy for the shelf. A local `allowPrivateMode: false` setting also disables it. The command then refuses the change and the client captures all turns, including on import. To stop automatic capture, set `autoSave` to `false` in [client settings](/reference/settings/).
 
-[Automatic capture](/start-here/first-run/#it-remembers-as-you-work) respects
-private mode the same way — a private turn is **never** shipped, and a
-private-then-public sequence never retroactively sends the private turns. In fact
-capture errs *more* cautiously than the agent: when it cannot be sure whether a turn
-was private, it treats it as private and skips it.
+## Continue a conversation
+
+Ask your agent “Continue a session from The Librarian.” Give a hint such as a project, date or harness to narrow the list. The agent can load a clear match directly or let you choose from recent sessions.

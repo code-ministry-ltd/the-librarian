@@ -1,21 +1,26 @@
-# DeepSeek Harness bundle patch for @the-librarian/cordis-plugin.
+# DeepSeek Harness bundle patch for @the-librarian/cordis-plugin (The Librarian 2.0).
 #
 # Mounts DeepSeek Harness's built-in Streamable HTTP MCP client for The
-# Librarian's 8 tools (disabled automatically when LIBRARIAN_MCP_URL is unset,
-# and fail-soft on startup outages), plus the shared Cordis plugin for
-# awareness/journal injection, /handoff /takeover /toggle-private commands, and
-# automatic capture. dsh-mcp-client injects MCP initialize.instructions natively,
-# so injectPrimer defaults to false here.
+# Librarian's 4 read-only search tools (`list_sessions`, `search_sessions`,
+# `read_session`, `query_sessions` — disabled automatically when
+# The Librarian's client.json is missing, and fail-soft on startup outages), plus the
+# shared Cordis plugin for v2 awareness injection (zero journal), `/librarian-private`, and client-redacted transcript + token usage
+# capture. dsh-mcp-client injects MCP initialize.instructions natively, so
+# injectPrimer defaults to false here.
+# The server URL and token come from The Librarian's settings file (written by
+# `librarian install`; LIBRARIAN_CONFIG names another), never from LIBRARIAN_MCP_URL /
+# LIBRARIAN_AGENT_TOKEN, which Librarian 1.x exports for its own server.
 - insert:
     - id: mcp-librarian
       name: "@deepseek-ai/dsh-mcp-client"
-      disabled: !!js "!process.env.LIBRARIAN_MCP_URL"
+      disabled: !!js "!(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); const c = JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); const url = typeof c.mcpUrl === 'string' ? c.mcpUrl.trim() : ''; const token = typeof c.token === 'string' ? c.token.trim() : ''; return url && token ? { url, token } : {}; } catch { return {}; } })().url"
       config:
         serverName: librarian
         transport: streamable-http
-        url: !!js "process.env.LIBRARIAN_MCP_URL"
+        url: !!js "(() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); const c = JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); const url = typeof c.mcpUrl === 'string' ? c.mcpUrl.trim() : ''; const token = typeof c.token === 'string' ? c.token.trim() : ''; return url && token ? { url, token } : {}; } catch { return {}; } })().url"
         headers:
-          Authorization: !!js "process.env.LIBRARIAN_AGENT_TOKEN ? `Bearer ${process.env.LIBRARIAN_AGENT_TOKEN}` : ''"
+          Authorization: !!js "((s) => (s.token ? `Bearer ${s.token}` : ''))((() => { try { const path = process.getBuiltinModule('node:path'); const file = process.env.LIBRARIAN_CONFIG || path.join(process.env.XDG_CONFIG_HOME || path.join(process.getBuiltinModule('node:os').homedir(), '.config'), 'the-librarian', 'client.json'); const c = JSON.parse(process.getBuiltinModule('node:fs').readFileSync(file, 'utf8')); const url = typeof c.mcpUrl === 'string' ? c.mcpUrl.trim() : ''; const token = typeof c.token === 'string' ? c.token.trim() : ''; return url && token ? { url, token } : {}; } catch { return {}; } })())"
+          X-Librarian-Harness: deepseek-harness
         failOnStartupError: false
 
     - id: the-librarian
