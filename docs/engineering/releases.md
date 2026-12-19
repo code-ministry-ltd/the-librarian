@@ -4,9 +4,7 @@
 
 Open normal PRs against the production branch. Keep version files and the changelog under release-please. Use Conventional Commit titles and complete the review and CI before merging. Release-please maintains a rolling Release PR on `main` and creates a GitHub draft when the Release PR merges. It leaves the registry untouched.
 
-Start the first stable Release PR with `release-as: 2.0.0`. Remove that override after the first stable release so later Release PRs can choose their own versions.
-
-GitHub skips workflows for Release PRs created by its Actions token. Run CI on the Release PR branch with `gh workflow run ci.yml --ref <release-pr-branch>` and confirm the PR's latest SHA passed. This includes the oldest supported Node version, the Linux and macOS packaged-install smokes, the Node and workerd tests, and the docs and web smoke. Keep the required check names in branch protection in sync with CI.
+GitHub skips workflows for Release PRs created by its Actions token. Run CI on the Release PR branch with `gh workflow run ci.yml --ref <release-pr-branch>` and confirm the PR's latest SHA passed. This includes the oldest supported Node version, the Linux and macOS packaged-install smokes, the Node and workerd tests, and the docs and web smoke. Keep the required check names in branch protection in sync with CI. If GitHub still reports the checks as missing after the manual run passes, push an empty commit to the Release PR branch and wait for its push checks.
 
 ## Stable 2.x
 
