@@ -7,7 +7,7 @@ You can keep using The Librarian 1.x. The 1.x CLI, Docker image and existing Cla
 
 ## What changes in 2.0
 
-1.x collects curated memories, references, handoffs and journal entries in a Markdown vault. 2.0 archives conversations and token usage from supported AI agent harnesses. That includes writing, research, planning, coding, and everyday questions. It gives your agents four read-only tools to search and resume sessions. You can also import a 1.x vault as searchable documents. Its notes remain available, including the text of handoffs and journal entries. 2.0 uses conversational session resume in place of the old handoff workflow.
+1.x collects curated memories, references, handoffs and journal entries in a Markdown vault. 2.0 captures every conversation and tracks token usage in supported AI agent harnesses. It gives your agents four read-only tools to search and resume sessions. You can also import a 1.x vault as searchable documents. Its notes remain available, including the text of handoffs and journal entries. 2.0 uses conversational session resume in place of the old handoff workflow.
 
 ## Move your vault to 2.0
 
