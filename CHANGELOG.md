@@ -9,6 +9,24 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.0.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.3...v2.0.0) (2026-12-19)
+
+
+### Features
+
+* **release:** prepare the opt-in Librarian 2.0 launch ([0c3dcfe](https://github.com/code-ministry-ltd/the-librarian/commit/0c3dcfe50eeb0e9cbc07807a94451139f203c005))
+* **release:** prepare the opt-in Librarian 2.0 launch ([5f0a2d3](https://github.com/code-ministry-ltd/the-librarian/commit/5f0a2d3475187bdb11412691bc140465769e50a3))
+* **vault:** download the Markdown vault as a ZIP ([a16b7d0](https://github.com/code-ministry-ltd/the-librarian/commit/a16b7d0e5d7f432ce1dbf0c2f4df814cc7d57c59))
+
+
+### Bug Fixes
+
+* **dashboard:** isolate vault download identity per request ([9490831](https://github.com/code-ministry-ltd/the-librarian/commit/949083114c511c00f3cc1678bf1933d69034b4b2))
+* **dashboard:** wrap header controls on narrow screens with notices ([d55e14c](https://github.com/code-ministry-ltd/the-librarian/commit/d55e14c56eec311700cf1392632e1b814373a7db))
+* **deps:** align the workspace Vite security override ([1f21ef0](https://github.com/code-ministry-ltd/the-librarian/commit/1f21ef05532c3b471c7335dd0f686d76fab9c28d))
+* **deps:** require patched Vite for 1.x builds ([8f1a4ae](https://github.com/code-ministry-ltd/the-librarian/commit/8f1a4ae62e2b6559b055a6d877af586068428f4b))
+* **release:** clear launch CI parsing findings ([cde2e01](https://github.com/code-ministry-ltd/the-librarian/commit/cde2e012ed8828cfa05484ac01703ff8f6da8004))
+
 ## [2.0.0-beta.3](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-18)
 
 
