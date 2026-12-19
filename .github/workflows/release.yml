@@ -43,7 +43,7 @@ jobs:
     name: Publish stable packages and GitHub release
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: write
       id-token: write
@@ -156,11 +156,12 @@ jobs:
           for INDEX in "${!PACKAGES[@]}"; do
             PKG="${PACKAGES[$INDEX]}"
             npm publish "${TARBALLS[$INDEX]}" --access public --tag stable --provenance
-            for ATTEMPT in {1..6}; do
-              if [[ "$(npm view "$PKG@stable" version --prefer-online)" == "$VERSION" ]]; then
+            # npm can acknowledge a publish before its public metadata is visible.
+            for ATTEMPT in {1..31}; do
+              if [[ "$(npm view "$PKG" dist-tags --json --prefer-online | jq -r '.stable // ""')" == "$VERSION" ]]; then
                 break
               fi
-              if [[ "$ATTEMPT" == 6 ]]; then
+              if [[ "$ATTEMPT" == 31 ]]; then
                 echo "::error::Expected $PKG@stable to resolve to $VERSION."
                 exit 1
               fi
