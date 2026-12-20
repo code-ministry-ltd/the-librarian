@@ -2,8 +2,8 @@
  * Editorial palette for The Librarian 2.0 — "The Reading Room":
  * - Manuscript (light): warm paper + ink, AA-compliant deepened verdigris rubric
  *   (#2c7468 ≈ 4.9:1 on #f5f1e8), structural copper (#b87333, never state).
- * - Scriptorium (dark): deep candlelit teal canvas (#0e2a36), warm parchment ink,
- *   cyan rubric (#7dd3c0 ≈ 8.5:1), polished copper (#d49872).
+ * - Scriptorium (dark): Cordovan & Sage aged leather canvas (#191412), warm paper ink,
+ *   banker's-lamp sage rubric (#86be9b ≈ 8.6:1), burnished copper (#d19263).
  *
  * Uses CSS `light-dark()` so every color token has a single source of truth and
  * automatically tracks `<meta name="color-scheme">` and system preference with zero JS.
@@ -15,39 +15,39 @@
   --font-body: "Newsreader", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --rr-body: light-dark(#f5f1e8, #0e2a36);
-  --rr-surface: light-dark(#faf7f0, #163847);
-  --rr-ink: light-dark(#1a1612, #e8d9b8);
-  --rr-ink-muted: light-dark(#52493f, #c7ba9c);
-  --rr-hairline: light-dark(rgba(26, 22, 18, 0.14), rgba(232, 217, 184, 0.16));
-  --rr-hairline-strong: light-dark(rgba(26, 22, 18, 0.28), rgba(232, 217, 184, 0.32));
-  --rr-mono-fill: light-dark(#ede7d8, #1a3a48);
-  --rr-row-hover: light-dark(rgba(26, 22, 18, 0.035), rgba(232, 217, 184, 0.045));
-  --rr-rail-fill: light-dark(rgba(26, 22, 18, 0.025), rgba(232, 217, 184, 0.03));
-  --rr-selected-wash: light-dark(rgba(44, 116, 104, 0.09), rgba(125, 211, 192, 0.11));
+  --rr-body: light-dark(#f5f1e8, #191412);
+  --rr-surface: light-dark(#faf7f0, #231c19);
+  --rr-ink: light-dark(#1a1612, #ede3d0);
+  --rr-ink-muted: light-dark(#52493f, #bfb19c);
+  --rr-hairline: light-dark(rgba(26, 22, 18, 0.14), rgba(237, 227, 208, 0.15));
+  --rr-hairline-strong: light-dark(rgba(26, 22, 18, 0.28), rgba(237, 227, 208, 0.3));
+  --rr-mono-fill: light-dark(#ede7d8, #2c2420);
+  --rr-row-hover: light-dark(rgba(26, 22, 18, 0.035), rgba(237, 227, 208, 0.045));
+  --rr-rail-fill: light-dark(rgba(26, 22, 18, 0.025), rgba(237, 227, 208, 0.03));
+  --rr-selected-wash: light-dark(rgba(44, 116, 104, 0.09), rgba(134, 190, 155, 0.12));
 
   /* Rubric accent (AA in both palettes) */
-  --ink-accent: light-dark(#2c7468, #7dd3c0);
-  --ink-accent-hover: light-dark(#1f5449, #a6e4d6);
-  --ink-accent-subdued: light-dark(#5b6b50, #86a697);
+  --ink-accent: light-dark(#2c7468, #86be9b);
+  --ink-accent-hover: light-dark(#1f5449, #a3d4b5);
+  --ink-accent-subdued: light-dark(#5b6b50, #7c9e89);
 
   /* Structural copper (hardware only — never state) */
-  --ink-copper: light-dark(#b87333, #d49872);
-  --ink-copper-soft: light-dark(rgba(184, 115, 51, 0.34), rgba(212, 152, 114, 0.36));
+  --ink-copper: light-dark(#b87333, #d19263);
+  --ink-copper-soft: light-dark(rgba(184, 115, 51, 0.34), rgba(209, 146, 99, 0.38));
 
   /* Semantic alert tone for failed tool breadcrumbs / destructive actions (AA in both palettes) */
-  --rr-danger: light-dark(#9e2a2b, #ffaba1);
-  --rr-danger-wash: light-dark(rgba(158, 42, 43, 0.09), rgba(240, 138, 126, 0.12));
+  --rr-danger: light-dark(#9e2a2b, #f29086);
+  --rr-danger-wash: light-dark(rgba(158, 42, 43, 0.09), rgba(242, 144, 134, 0.12));
 
   /* Singular illuminated glow (focus ring & active tab only) */
-  --glow-accent: 0 0 12px light-dark(rgba(44, 116, 104, 0.35), rgba(125, 211, 192, 0.45));
-  --glow-accent-subtle: 0 0 6px light-dark(rgba(44, 116, 104, 0.22), rgba(125, 211, 192, 0.28));
+  --glow-accent: 0 0 12px light-dark(rgba(44, 116, 104, 0.35), rgba(134, 190, 155, 0.42));
+  --glow-accent-subtle: 0 0 6px light-dark(rgba(44, 116, 104, 0.22), rgba(134, 190, 155, 0.26));
 
   /* Chart stack tones (patina & library inks) */
-  --chart-cache-read: light-dark(#2c7468, #7dd3c0);
-  --chart-input: light-dark(#b87333, #d49872);
-  --chart-cache-write: light-dark(#6d7d60, #86a697);
-  --chart-output: light-dark(#3b4b54, #b9ab8c);
+  --chart-cache-read: light-dark(#2c7468, #86be9b);
+  --chart-input: light-dark(#b87333, #d19263);
+  --chart-cache-write: light-dark(#6d7d60, #729e91);
+  --chart-output: light-dark(#3b4b54, #bfb19c);
 
   /* Legacy alias tokens preserved from v1 tokens.css */
   --ink-surface: var(--rr-surface);

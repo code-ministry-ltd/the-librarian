@@ -49,32 +49,32 @@ h6,
 
 :root,
 ::backdrop {
-  /* Neutral ramp: parchment ink on a deep-teal field. */
-  --sl-color-white: #f4ecd9;
-  --sl-color-gray-1: #e8d9b8;
-  --sl-color-gray-2: #ddcfaf;
-  --sl-color-gray-3: #b9ab8c;
-  --sl-color-gray-4: #8a9a90;
-  --sl-color-gray-5: #2d4d59;
-  --sl-color-gray-6: #1a3a48;
-  --sl-color-black: #0e2a36;
+  /* Neutral ramp: aged paper ink on a Cordovan leather field. */
+  --sl-color-white: #f5ede0;
+  --sl-color-gray-1: #ede3d0;
+  --sl-color-gray-2: #dfd3be;
+  --sl-color-gray-3: #bfb19c;
+  --sl-color-gray-4: #8f8272;
+  --sl-color-gray-5: #3c322c;
+  --sl-color-gray-6: #2c2420;
+  --sl-color-black: #191412;
 
-  /* Rubric accent: cyan (the verdigris family, lit for the cool field). */
-  --sl-color-accent-low: #163f43;
-  --sl-color-accent: #7dd3c0;
-  --sl-color-accent-high: #a6e4d6;
+  /* Rubric accent: banker's-lamp sage (the verdigris family on cordovan). */
+  --sl-color-accent-low: #233329;
+  --sl-color-accent: #86be9b;
+  --sl-color-accent-high: #a3d4b5;
 
-  /* Semantic surfaces — warm objects in a cool room. `--sl-color-bg` follows
+  /* Semantic surfaces — warm paper on aged cordovan leather. `--sl-color-bg` follows
      `--sl-color-black` via Starlight's own indirection, so it re-resolves to
      the paper field when `[data-theme='light']` overrides black below. */
-  --sl-color-text: #e8d9b8;
-  --sl-color-text-accent: #7dd3c0;
-  --sl-color-bg-nav: #163847;
-  --sl-color-bg-sidebar: #163847;
-  --sl-color-bg-inline-code: #1a3a48;
-  --sl-color-hairline-light: #2d4d59;
-  --sl-color-hairline: #1a3a48;
-  --sl-color-hairline-shade: #0a2029;
+  --sl-color-text: #ede3d0;
+  --sl-color-text-accent: #86be9b;
+  --sl-color-bg-nav: #231c19;
+  --sl-color-bg-sidebar: #231c19;
+  --sl-color-bg-inline-code: #2c2420;
+  --sl-color-hairline-light: #3c322c;
+  --sl-color-hairline: #2c2420;
+  --sl-color-hairline-shade: #14100e;
 }
 
 /* ---- Manuscript (light) ----------------------------------------------- */
@@ -124,10 +124,10 @@ h6,
  * tests/a11y.spec.ts.
  */
 :root:not([data-theme="light"]) {
-  --ec-codeBg: #0b242e;
-  --ec-frm-edBg: #0b242e;
-  --ec-frm-edTabBarBg: #0b242e;
-  --ec-frm-trmBg: #0b242e;
+  --ec-codeBg: #14100e;
+  --ec-frm-edBg: #14100e;
+  --ec-frm-edTabBarBg: #14100e;
+  --ec-frm-trmBg: #14100e;
 }
 
 /* ---- On-brand pass: retire the "default Starlight" tells ---------------- */
@@ -149,8 +149,8 @@ h6,
  * frames, never action or state. */
 :root,
 ::backdrop {
-  --reading-room-copper: #d49872; /* polished copper for the cool field */
-  --reading-room-copper-soft: rgba(212, 152, 114, 0.34);
+  --reading-room-copper: #d19263; /* burnished copper on cordovan */
+  --reading-room-copper-soft: rgba(209, 146, 99, 0.36);
 }
 :root[data-theme="light"],
 [data-theme="light"] ::backdrop {
