@@ -38,6 +38,69 @@ export function runIngestContract(createDb: () => SqlDb): void {
   migrate(db);
   checkSnapshot(db);
 
+  // Multiple new and repeated usage events share rollups without losing individual records.
+  const batch = {
+    conv_id: "batch-rollup",
+    harness: "batch-test",
+    turns: [{ role: "user" as const, text: "Batch accounting", ts: "2026-12-14T00:00:00Z" }],
+    usage: [
+      { id: "batch-a", ts: "2026-12-14T00:00:00Z", model: "batch-model", output: 3, cost_usd: 0.1 },
+      { id: "batch-b", ts: "2026-12-14T01:00:00Z", model: "batch-model", output: 5, cost_usd: 0.2 },
+      { id: "batch-c", ts: "2026-12-15T00:00:00Z", model: "batch-model", output: 7, cost_usd: 0.3 },
+    ],
+  };
+  expect(ingestTranscriptDelta(db, batch).usageInserted).toBe(3);
+  expect(ingestTranscriptDelta(db, batch).usageDeduplicated).toBe(3);
+  const mixed = ingestTranscriptDelta(db, {
+    ...batch,
+    turns: [],
+    usage: [
+      batch.usage[0]!,
+      {
+        id: "batch-d",
+        ts: "2026-12-14T02:00:00Z",
+        model: "batch-model",
+        input_uncached: 11,
+        cache_read: 12,
+        cache_write: 13,
+        output: 14,
+        reasoning: 15,
+        cost_usd: 0.4,
+      },
+    ],
+  });
+  expect(mixed.usageInserted).toBe(1);
+  expect(mixed.usageDeduplicated).toBe(1);
+  const totals = db.exec<{
+    day: string;
+    call_count: number;
+    output: number;
+    input_uncached: number;
+    cache_read: number;
+    cache_write: number;
+    reasoning: number;
+    cost_usd_exact: number;
+  }>(
+    "SELECT day, call_count, output, input_uncached, cache_read, cache_write, reasoning, cost_usd_exact FROM usage_daily WHERE model = ? ORDER BY day",
+    ["batch-model"],
+  ).rows;
+  expect(totals).toHaveLength(2);
+  expect(totals[0]).toMatchObject({
+    day: "2026-12-14",
+    call_count: 3,
+    output: 22,
+    input_uncached: 11,
+    cache_read: 12,
+    cache_write: 13,
+    reasoning: 15,
+  });
+  expect(totals[0]?.cost_usd_exact).toBeCloseTo(0.7);
+  expect(totals[1]).toMatchObject({ day: "2026-12-15", call_count: 1, output: 7 });
+  expect(db.exec("SELECT id FROM usage_events WHERE model = ?", ["batch-model"]).rows).toHaveLength(
+    4,
+  );
+  deleteSession(db, "batch-rollup");
+
   const secretToken = mk("gh", "p_", "z".repeat(36));
 
   // 1. Happy path + incremental multi-delta session lifecycle:
