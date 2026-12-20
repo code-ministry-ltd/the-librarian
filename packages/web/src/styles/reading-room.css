@@ -659,7 +659,7 @@ dialog.rr-dialog:modal {
 }
 
 dialog.rr-dialog::backdrop {
-  background: rgba(10, 20, 26, 0.58);
+  background: rgba(18, 12, 10, 0.62);
   overflow: hidden;
   overscroll-behavior: contain;
 }
