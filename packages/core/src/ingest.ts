@@ -464,6 +464,20 @@ function upsertUsageEvents(
 ): { usageInserted: number; usageDeduplicated: number } {
   let usageInserted = 0;
   let usageDeduplicated = 0;
+  const buckets = new Map<
+    string,
+    {
+      sample: PreparedUsage;
+      project: string;
+      count: number;
+      input: number;
+      read: number;
+      write: number;
+      output: number;
+      reasoning: number;
+      cost: number;
+    }
+  >();
 
   for (const u of params.preparedUsage) {
     const eventSessionId = u.isPrivate === 1 ? null : params.sessionId;
@@ -505,18 +519,43 @@ function upsertUsageEvents(
     }
 
     usageInserted += 1;
+    const project = eventProject ?? "";
+    const key = JSON.stringify([u.day, u.model, project]);
+    const bucket = buckets.get(key) ?? {
+      sample: u,
+      project,
+      count: 0,
+      input: 0,
+      read: 0,
+      write: 0,
+      output: 0,
+      reasoning: 0,
+      cost: 0,
+    };
+    bucket.count += 1;
+    bucket.input += u.inputUncached;
+    bucket.read += u.cacheRead;
+    bucket.write += u.cacheWrite;
+    bucket.output += u.output;
+    bucket.reasoning += u.reasoning;
+    bucket.cost += u.costUsd ?? 0;
+    buckets.set(key, bucket);
+  }
+
+  for (const bucket of buckets.values()) {
+    const u = bucket.sample;
     db.exec(
       `INSERT INTO usage_daily (
          day, month, member_id, harness, model, project, machine,
          call_count, input_uncached, cache_read, cache_write, output, reasoning, cost_usd_exact
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (day, member_id, harness, model, project, machine) DO UPDATE SET
-         call_count     = call_count + excluded.call_count,
+         call_count = call_count + excluded.call_count,
          input_uncached = input_uncached + excluded.input_uncached,
-         cache_read     = cache_read + excluded.cache_read,
-         cache_write    = cache_write + excluded.cache_write,
-         output         = output + excluded.output,
-         reasoning      = reasoning + excluded.reasoning,
+         cache_read = cache_read + excluded.cache_read,
+         cache_write = cache_write + excluded.cache_write,
+         output = output + excluded.output,
+         reasoning = reasoning + excluded.reasoning,
          cost_usd_exact = cost_usd_exact + excluded.cost_usd_exact`,
       [
         u.day,
@@ -524,14 +563,15 @@ function upsertUsageEvents(
         params.memberId ?? "",
         params.harness,
         u.model,
-        eventProject ?? "",
+        bucket.project,
         params.machine ?? "",
-        u.inputUncached,
-        u.cacheRead,
-        u.cacheWrite,
-        u.output,
-        u.reasoning,
-        u.costUsd ?? 0,
+        bucket.count,
+        bucket.input,
+        bucket.read,
+        bucket.write,
+        bucket.output,
+        bucket.reasoning,
+        bucket.cost,
       ],
     );
   }
