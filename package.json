@@ -1,6 +1,6 @@
 {
   "name": "the-librarian",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "A lossless, agent-agnostic transcript memory and token-analytics layer for AI agents.",
   "private": true,
   "type": "module",

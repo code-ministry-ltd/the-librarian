@@ -9,6 +9,18 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.0.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0...v2.0.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **hermes:** require per-profile account setup and preserve private spans ([e2fbd6a](https://github.com/code-ministry-ltd/the-librarian/commit/e2fbd6ad7c13552dbc668d7bf11bc79ef5de5467))
+
+
+### Performance Improvements
+
+* **core:** batch daily usage rollups ([3e163b7](https://github.com/code-ministry-ltd/the-librarian/commit/3e163b7cd33c01a9fe9d213726d73194b16fbead))
+
 ## [2.0.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0-beta.3...v2.0.0) (2026-12-19)
 
 
