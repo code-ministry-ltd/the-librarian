@@ -22,7 +22,7 @@ from typing import Any
 # NOTE: submodule imports stay inside register() so bare imports of __init__.py
 # without a package context remain clean.
 
-__version__ = "2.0.1"  # x-release-please-version
+__version__ = "2.0.0"  # x-release-please-version
 
 __all__ = ["__version__", "register"]
 

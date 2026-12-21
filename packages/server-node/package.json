@@ -1,6 +1,6 @@
 {
   "name": "@the-librarian/server-node",
-  "version": "2.0.1",
+  "version": "2.0.0",
   "description": "Self-hosted Node server for The Librarian 2.0 (native node:sqlite + @the-librarian/core).",
   "type": "module",
   "license": "Apache-2.0",

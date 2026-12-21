@@ -1,6 +1,6 @@
 {
   "name": "@the-librarian/web",
-  "version": "2.0.1",
+  "version": "2.0.0",
   "description": "Shared Vite + React dashboard for The Librarian 2.0 (Reading Room visual identity).",
   "private": false,
   "publishConfig": {
