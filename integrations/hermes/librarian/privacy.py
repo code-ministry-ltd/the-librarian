@@ -20,6 +20,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .capture_state import read_capture_state
+
 PRIVATE_ON = "[librarian:private=on]"
 PRIVATE_OFF = "[librarian:private=off]"
 
@@ -510,7 +512,14 @@ def privacy_history(
         times = json.loads(_ledger(session_id, env, hermes_home).read_text())
     except FileNotFoundError:
         # Preserve private spans recorded before Hermes began scoping its ledger by profile.
-        return privacy_history(session_id, env) if hermes_home else []
+        if not hermes_home:
+            return []
+        shared = privacy_history(session_id, env)
+        if shared:
+            return shared
+        # 1.54.6 recorded no start time. Treat the private span as open from the
+        # earliest valid ledger boundary so delayed exchanges stay private after OFF.
+        return [1] if read_capture_state(hermes_home, session_id).get("private") else []
     if (
         not isinstance(times, list)
         or not times

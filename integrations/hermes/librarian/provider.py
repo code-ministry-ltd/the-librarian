@@ -1050,6 +1050,7 @@ class LibrarianProvider(_Base):
             home,
             conv_id,
             {
+                **prior,
                 "seq": next_seq,
                 "turn_seq": end_turn_seq,
                 "has_public": has_public,
