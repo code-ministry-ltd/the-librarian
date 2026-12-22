@@ -8,6 +8,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from librarian.capture_state import read_capture_state
 from librarian.client import LibrarianClient
 from librarian.privacy import PRIVATE_OFF, PRIVATE_ON, toggle_privacy
@@ -161,6 +163,102 @@ def test_upgrade_from_1_54_6_keeps_private_capture_private_until_explicitly_disa
     restarted.sync_turn("Public follow-up", "Visible reply", ts="2099-01-01T00:00:00Z")
     assert len(after_restart) == 2
     assert after_restart[1]["payload"]["turns"][0]["text"] == "Public follow-up"
+
+
+@pytest.mark.parametrize("reason", ["branch", "compression"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_continuing_a_private_conversation_under_a_new_id_stays_private(
+    tmp_path: Path, reason: str, legacy: bool
+) -> None:
+    parent, child = "hermes-sess-100", "hermes-sess-101"
+    provider, sent = _make_recording_provider(tmp_path)
+    if legacy:
+        legacy_file = tmp_path / "librarian-plugin" / "capture" / f"{parent}.json"
+        legacy_file.parent.mkdir(parents=True)
+        legacy_file.write_text('{"seq": 8, "private": true}', encoding="utf-8")
+    else:
+        assert provider.toggle_session_privacy(parent).endswith("ON.")
+
+    provider.on_session_switch(child, parent_session_id=parent, reset=False, reason=reason)
+    usage = {"model": "test-model", "input_tokens": 12}
+    provider.sync_turn("Carried private question", "Hidden reply", usage=usage)
+    assert [request["payload"]["turns"] for request in sent] == [[]]
+    assert sent[0]["payload"]["is_private"] is True
+    assert child not in sent[0]["raw"]
+
+    # Turning the new conversation public leaves the original private.
+    assert provider.toggle_session_privacy(child).endswith("OFF.")
+    provider.sync_turn("Public follow-up", "Visible reply", ts="2099-01-01T00:00:00Z")
+    assert sent[1]["payload"]["turns"][0]["text"] == "Public follow-up"
+    provider.sync_turn("Original question", "Hidden reply", session_id=parent, usage=usage)
+    assert sent[2]["payload"]["turns"] == []
+
+
+def test_branch_keeps_closed_private_spans_and_resumes_public_capture(tmp_path: Path) -> None:
+    parent, child = "hermes-sess-100", "hermes-sess-101"
+    provider, sent = _make_recording_provider(tmp_path)
+    before = "2000-01-01T00:00:00Z"
+    provider.toggle_session_privacy(parent)
+    during = time.time()
+    time.sleep(0.002)
+    provider.toggle_session_privacy(parent)
+    provider.on_session_switch(child, parent_session_id=parent, reason="branch")
+    usage = {"model": "test-model", "input_tokens": 12}
+    provider.sync_turn("Copied private question", "Hidden reply", ts=during, usage=usage)
+    provider.sync_turn("Earlier public question", "Visible reply", ts=before)
+    provider.sync_turn("Later public question", "Visible reply", ts="2099-01-01T00:00:00Z")
+    assert [[t["text"] for t in r["payload"]["turns"]] for r in sent] == [
+        [],
+        ["Earlier public question", "Visible reply"],
+        ["Later public question", "Visible reply"],
+    ]
+
+
+def test_branch_with_unreadable_parent_privacy_starts_private(tmp_path: Path) -> None:
+    provider, sent = _make_recording_provider(tmp_path)
+    provider.toggle_session_privacy("hermes-sess-100")
+    [ledger] = (tmp_path / "librarian" / "privacy").glob("*.json")
+    ledger.write_text("not json", encoding="utf-8")
+    provider.on_session_switch(
+        "hermes-sess-101", parent_session_id="hermes-sess-100", reason="branch"
+    )
+    provider.sync_turn("Private question", "Hidden reply")
+    assert sent == []
+    assert provider.toggle_session_privacy("hermes-sess-101").endswith("OFF.")
+
+
+def test_capture_pauses_until_inherited_privacy_can_be_saved(tmp_path: Path) -> None:
+    child = "hermes-sess-101"
+    provider, sent = _make_recording_provider(tmp_path)
+    legacy_file = tmp_path / "librarian-plugin" / "capture" / "hermes-sess-100.json"
+    legacy_file.parent.mkdir(parents=True)
+    legacy_file.write_text('{"seq": 8, "private": true}', encoding="utf-8")
+    blocker = tmp_path / "librarian"
+    blocker.write_text("A file here stops the privacy directory being created.", encoding="utf-8")
+
+    provider.on_session_switch(child, parent_session_id="hermes-sess-100", reason="compression")
+    usage = {"model": "test-model", "input_tokens": 12}
+    provider.sync_turn("Private question", "Hidden reply", usage=usage)
+    assert sent == []
+    assert "paused" in provider.toggle_session_privacy(child)
+
+    blocker.unlink()
+    provider.sync_turn("Still private question", "Hidden reply", usage=usage)
+    assert [request["payload"]["turns"] for request in sent] == [[]]
+    assert provider.toggle_session_privacy(child).endswith("OFF.")
+
+
+@pytest.mark.parametrize(("reason", "reset"), [("resume", False), ("new_session", True)])
+def test_switching_to_a_different_conversation_does_not_inherit_privacy(
+    tmp_path: Path, reason: str, reset: bool
+) -> None:
+    provider, sent = _make_recording_provider(tmp_path)
+    provider.toggle_session_privacy("hermes-sess-100")
+    provider.on_session_switch(
+        "hermes-sess-101", parent_session_id="hermes-sess-100", reset=reset, reason=reason
+    )
+    provider.sync_turn("Unrelated public question", "Visible reply")
+    assert sent[0]["payload"]["turns"][0]["text"] == "Unrelated public question"
 
 
 def test_never_ships_ended_for_private_only_session(tmp_path: Path, monkeypatch: Any) -> None:

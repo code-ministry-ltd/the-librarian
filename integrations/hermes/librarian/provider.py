@@ -611,6 +611,7 @@ class LibrarianProvider(_Base):
         self._org_name: str | None = None
         self._turn_lock = threading.Lock()
         self._pending_turns: deque[tuple[str, str, int]] = deque(maxlen=64)
+        self._uninherited: dict[str, str] = {}  # child session ID -> parent session ID
 
     @property
     def name(self) -> str:
@@ -731,12 +732,34 @@ class LibrarianProvider(_Base):
         with self._turn_lock:
             self._pending_turns.append((conv_id, text, started_ms))
 
-    def on_session_switch(self, new_session_id: str, **kwargs: Any) -> None:
+    def on_session_switch(
+        self, new_session_id: str, *, parent_session_id: str = "", reason: str = "", **kwargs: Any
+    ) -> None:
         del kwargs
+        # Only these continue the parent conversation; /new and /resume move to another one.
+        if new_session_id and parent_session_id and reason in ("branch", "compression"):
+            self._uninherited[new_session_id] = parent_session_id
+            self._carry_privacy(new_session_id)
         if new_session_id:
             self._session_id = new_session_id
         with self._turn_lock:
             self._pending_turns.clear()
+
+    def _carry_privacy(self, session_id: str) -> bool:
+        """Copy the parent's privacy if it is still owed. False means capture must wait."""
+        parent_id = self._uninherited.get(session_id)
+        if parent_id is None:
+            return True
+        home = self._hermes_home or self._resolve_hermes_home()
+        if not home:
+            return False
+        try:
+            _privacy.inherit_privacy(parent_id, session_id, self._env, hermes_home=home)
+        except Exception:  # noqa: BLE001 - fail-soft
+            self._log("warn", "librarian: could not carry privacy over; capture is paused")
+            return False
+        self._uninherited.pop(session_id, None)
+        return True
 
     def shutdown(self) -> None:
         self._client = None
@@ -841,6 +864,8 @@ class LibrarianProvider(_Base):
             self.initialize(session_id, hermes_home=home)
         if not self._config:
             return "Set up The Librarian for this Hermes profile with `hermes memory setup`."
+        if not self._carry_privacy(session_id):
+            return "The Librarian could not save this conversation's privacy. Capture is paused."
         history = _privacy.privacy_history(session_id, self._env, hermes_home=home)
         if len(history) % 2 == 0 and not self._allow_private_mode():
             return _privacy.private_mode_refusal(
@@ -952,6 +977,8 @@ class LibrarianProvider(_Base):
 
         cwd = _resolve_cwd()
         if _privacy.is_project_ignored(cwd, self._env):
+            return
+        if not self._carry_privacy(conv_id):
             return
 
         prior = _capture_state.read_capture_state(home, conv_id)
