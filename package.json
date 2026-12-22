@@ -46,7 +46,9 @@
   "license": "Apache-2.0",
   "pnpm": {
     "overrides": {
-      "vite@<8.3.7": "8.3.7"
+      "vite@<8.3.7": "8.3.7",
+      "svgo@4.1.0>css-select": "^7.0.0",
+      "svgo@4.1.0>css-what": "^8.1.0"
     }
   }
 }
