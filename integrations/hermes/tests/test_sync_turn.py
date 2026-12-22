@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +128,39 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
     provider.on_session_end()
     assert len(sent) == 5
     assert sent[4]["payload"]["ended"] is True
+
+
+def test_upgrade_from_1_54_6_keeps_private_capture_private_until_explicitly_disabled(
+    tmp_path: Path,
+) -> None:
+    session_id = "hermes-sess-100"
+    # The exact capture-file schema and location written by 1.54.6.
+    legacy_file = tmp_path / "librarian-plugin" / "capture" / f"{session_id}.json"
+    legacy_file.parent.mkdir(parents=True)
+    legacy_file.write_text('{"seq": 8, "private": true}', encoding="utf-8")
+    old = time.time() - 31 * 24 * 60 * 60
+    os.utime(legacy_file, (old, old))
+
+    provider, sent = _make_recording_provider(tmp_path)
+    usage = {"model": "test-model", "input_tokens": 12}
+    provider.sync_turn("First legacy private question", "Hidden reply", usage=usage)
+    provider.on_session_end()
+
+    restarted, after_restart = _make_recording_provider(tmp_path)
+    restarted.sync_turn("Second legacy private question", "Hidden reply", usage=usage)
+    assert len(sent) == len(after_restart) == 1
+    for request in sent + after_restart:
+        assert request["payload"]["is_private"] is True
+        assert request["payload"]["turns"] == []
+        assert request["payload"]["usage"][0]["input_uncached"] == 12
+        assert session_id not in request["raw"]
+        assert "private question" not in request["raw"]
+        assert "Hidden reply" not in request["raw"]
+
+    assert restarted.toggle_session_privacy(session_id).endswith("OFF.")
+    restarted.sync_turn("Public follow-up", "Visible reply", ts="2099-01-01T00:00:00Z")
+    assert len(after_restart) == 2
+    assert after_restart[1]["payload"]["turns"][0]["text"] == "Public follow-up"
 
 
 def test_never_ships_ended_for_private_only_session(tmp_path: Path, monkeypatch: Any) -> None:

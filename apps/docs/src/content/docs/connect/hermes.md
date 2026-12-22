@@ -23,6 +23,6 @@ librarian import --harness hermes
 
 Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this session. To continue a past conversation, ask “Continue a session from The Librarian.”
 
-Hermes stores each profile's privacy timestamps under `$HERMES_HOME/librarian/privacy/`. The importer honors these records and timestamps from the previous shared state location. If private mode is disabled while a conversation is already private, capture pauses until you turn private mode off for that conversation.
+Hermes stores each profile's privacy timestamps under `$HERMES_HOME/librarian/privacy/`. The importer honors these records and timestamps from the previous shared state location. Live capture also honors private conversations carried over from version 1.54.6. Use `/librarian-private` in that conversation to end the private span and resume capture for future messages. If private mode is disabled while a conversation is already private, capture pauses until you turn private mode off for that conversation.
 
 In private mode, automatic capture strips conversation content, tool calls, the project name, and the real session ID before upload. The usage-only upload includes token data, timestamps, model, harness, an anonymized event ID, and the machine label. It authenticates with the profile's agent token.
