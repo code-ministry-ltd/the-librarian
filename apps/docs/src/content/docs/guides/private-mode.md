@@ -10,7 +10,7 @@ Wait for the current turn to finish, then enter the command in the conversation.
 | Claude Code, Codex CLI, OpenCode 1.x, Pi | `!librarian private` |
 | OpenCode 2.x terminal, Antigravity CLI, Hermes, Æven, DeepSeek Harness | `/librarian-private` |
 
-Wait for **The Librarian — Privacy is now ON.** before sharing anything private. Run the same command again for **Privacy is now OFF.** Only this conversation changes. A resumed session keeps its setting. A new session starts with capture enabled. Quoting a command in a message has no effect.
+Wait for **The Librarian — Privacy is now ON.** before sharing anything private. Run the same command again for **Privacy is now OFF.** Only this conversation changes. A resumed session keeps its setting. A new session starts with capture enabled. For branches of a private Hermes conversation, see [Hermes](/connect/hermes/). Quoting a command in a message has no effect.
 
 While private, The Librarian removes the conversation text, tool calls, project and session ID before upload. Anonymous token counts can still contribute to Usage & Spend. Your harness still sends prompts to its model and may keep its own transcript on disk.
 

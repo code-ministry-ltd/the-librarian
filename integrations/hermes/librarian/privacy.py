@@ -534,14 +534,34 @@ def toggle_privacy(
     session_id: str, env: Mapping[str, str] | None = None, *, hermes_home: str | None = None
 ) -> bool:
     """Same atomic, per-session UTC millisecond boundaries as the JS importer."""
-    file = _ledger(session_id, env, hermes_home)
-    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     times = privacy_history(session_id, env, hermes_home=hermes_home)
     times.append(time.time_ns() // 1_000_000)
+    _write_ledger(_ledger(session_id, env, hermes_home), times)
+    return bool(len(times) % 2)
+
+
+def inherit_privacy(
+    parent_id: str,
+    child_id: str,
+    env: Mapping[str, str] | None = None,
+    *,
+    hermes_home: str | None = None,
+) -> None:
+    """Carry every boundary to a conversation that continues under a new ID. Hermes copies
+    earlier messages with their timestamps, so closed spans must stay private on import too."""
+    try:
+        times = privacy_history(parent_id, env, hermes_home=hermes_home)
+    except ValueError:
+        times = [1]  # An unreadable record cannot show the conversation was public.
+    if times and not privacy_history(child_id, env, hermes_home=hermes_home):
+        _write_ledger(_ledger(child_id, env, hermes_home), times)
+
+
+def _write_ledger(file: Path, times: list[int]) -> None:
+    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=file.parent, delete=False) as writer:
         json.dump(times, writer)
     Path(writer.name).replace(file)
-    return bool(len(times) % 2)
 
 
 def parse_ts_ms(value: Any) -> int | None:

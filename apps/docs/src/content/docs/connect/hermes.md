@@ -25,4 +25,6 @@ Use `/librarian-private` to toggle [privacy](/guides/private-mode/) for this ses
 
 Hermes stores each profile's privacy timestamps under `$HERMES_HOME/librarian/privacy/`. The importer honors these records and timestamps from the previous shared state location. Live capture also honors private conversations carried over from version 1.54.6. Use `/librarian-private` in that conversation to end the private span and resume capture for future messages. If private mode is disabled while a conversation is already private, capture pauses until you turn private mode off for that conversation.
 
+A conversation branched from a private one with `/branch` in the Hermes CLI stays private, as does one that gets a new ID when Hermes compresses its context automatically. Hermes doesn’t tell plugins about the original conversation when you branch in its desktop app or a messaging gateway, or when you run `/compress` in a gateway with in-place compaction turned off. In those cases, use `/librarian-private` in the new conversation before sharing anything private.
+
 In private mode, automatic capture strips conversation content, tool calls, the project name, and the real session ID before upload. The usage-only upload includes token data, timestamps, model, harness, an anonymized event ID, and the machine label. It authenticates with the profile's agent token.
