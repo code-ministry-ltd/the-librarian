@@ -9,6 +9,15 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.0.2](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.1...v2.0.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** resolve the domutils and parse5 audit failures in docs ([e0ab7af](https://github.com/code-ministry-ltd/the-librarian/commit/e0ab7af5e806a216b9d3c1b08343800fed289ec9))
+* **hermes:** keep branched and compressed private conversations private ([4d54c67](https://github.com/code-ministry-ltd/the-librarian/commit/4d54c670ac18338da79b0b0c05a249b4ecdc4f0f))
+* **hermes:** preserve private conversations on upgrade from 1.54.6 ([4d8f97c](https://github.com/code-ministry-ltd/the-librarian/commit/4d8f97cabbbf521ab09483c4c9202c7a56eaa635))
+
 ## [2.0.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0...v2.0.1) (2026-12-20)
 
 
