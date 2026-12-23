@@ -1,6 +1,6 @@
 // Canonical CLI usage text (consumed by `scripts/docs-gen.mjs`) and zero-dep arg parser.
 
-export const CLI_VERSION = "2.0.1"; // x-release-please-version
+export const CLI_VERSION = "2.0.2"; // x-release-please-version
 /** A pre-release (`2.0.0-beta.N`) is a 2.0 beta, published to npm `next`. */
 const IS_PRERELEASE = CLI_VERSION.includes("-");
 /** 1.x uses npm latest. 2.x uses next for betas and stable for releases. */
