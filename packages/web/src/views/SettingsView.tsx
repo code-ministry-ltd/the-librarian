@@ -506,14 +506,23 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
                   Run on the machine to pair
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 4 }}>
-                  <code className="rr-mono" style={{ overflowWrap: "anywhere" }}>
+                  <code id="pair-command" className="rr-mono" style={{ overflowWrap: "anywhere" }}>
                     {pairCommand}
                   </code>
                   <button
                     type="button"
                     className="rr-btn rr-btn-sm"
                     onClick={() => {
-                      void navigator.clipboard.writeText(pairCommand).then(() => setCopied(true));
+                      // The Clipboard API needs a secure origin; over plain http, select the
+                      // command so it can be copied by hand.
+                      const selectCommand = () => {
+                        const el = document.getElementById("pair-command");
+                        if (el) window.getSelection()?.selectAllChildren(el);
+                      };
+                      if (!navigator.clipboard) return selectCommand();
+                      navigator.clipboard
+                        .writeText(pairCommand)
+                        .then(() => setCopied(true), selectCommand);
                     }}
                   >
                     {copied ? "Copied" : "Copy"}
