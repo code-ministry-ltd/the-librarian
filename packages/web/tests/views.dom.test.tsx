@@ -320,9 +320,14 @@ describe("Reading Room interactive dashboard views (happy-dom + real server-node
     // Generate Tailscale pairing code.
     fireEvent.click(screen.getByRole("button", { name: /new pairing code/i }));
     expect(await screen.findByText(/single-use pairing code/i)).toBeTruthy();
+    expect(
+      screen.getByText(
+        new RegExp(`install --remote ${window.location.origin} --pair-code [A-Z0-9-]+`),
+      ),
+    ).toBeTruthy();
 
     // 6. Theme toggle updates `<meta name="color-scheme">` and `data-theme`.
-    fireEvent.click(screen.getByRole("button", { name: /switch to scriptorium dark theme/i }));
+    fireEvent.click(screen.getByRole("button", { name: /switch to dark theme/i }));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
       "dark",
