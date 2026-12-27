@@ -112,9 +112,6 @@ jobs:
       - name: Publish public packages (trusted publishing; idempotent)
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          # Only needed for a package's first publish, before its npm trusted publisher
-          # (this repo + .github/workflows/release.yml) can be configured.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           check_legacy_tags() {
