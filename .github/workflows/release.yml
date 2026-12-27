@@ -30,8 +30,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Require a draft release
-        run: jq -e '.packages["."].draft == true' release-please-config.json
+      # Drafts get no Git tag until published; without one, release-please can't find
+      # the latest release and opens a bogus 2.0.0 Release PR.
+      - name: Require a tagged draft release
+        run: jq -e '.packages["."] | .draft == true and ."force-tag-creation" == true' release-please-config.json
 
       - uses: googleapis/release-please-action@v4
         with:
