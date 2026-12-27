@@ -192,12 +192,17 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
   });
 
   const [pairingErr, setPairingErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const pairCommand = latestPairing
+    ? `${CLI_INSTALL_COMMAND} --remote ${window.location.origin} --pair-code ${latestPairing.code}`
+    : "";
 
   const pairingCreate = useMutation({
     mutationFn: () => api.createPairingCode(),
     onSuccess: (rec) => {
       setPairingErr(null);
       setLatestPairing(rec);
+      setCopied(false);
       void qc.invalidateQueries({ queryKey: ["devices"] });
     },
     onError: (err) =>
@@ -496,6 +501,23 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
                   <span className="rr-mono rr-muted">
                     Expires {formatDateTime(latestPairing.expires_at)}
                   </span>
+                </div>
+                <span className="rr-label" style={{ display: "block", marginTop: 12 }}>
+                  Run on the machine to pair
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 4 }}>
+                  <code className="rr-mono" style={{ overflowWrap: "anywhere" }}>
+                    {pairCommand}
+                  </code>
+                  <button
+                    type="button"
+                    className="rr-btn rr-btn-sm"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(pairCommand).then(() => setCopied(true));
+                    }}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
                 </div>
               </div>
             ) : null}
