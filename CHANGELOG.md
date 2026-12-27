@@ -9,6 +9,22 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.1.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.1...v2.1.0) (2026-12-27)
+
+
+### Features
+
+* **web:** show a copyable install command with each pairing code ([82eeec7](https://github.com/code-ministry-ltd/the-librarian/commit/82eeec7ba6de0be7a98c7cfb34ba0eed48eb6075))
+
+
+### Bug Fixes
+
+* **deps:** override docs-site parse5 and domutils past new advisories ([b18981c](https://github.com/code-ministry-ltd/the-librarian/commit/b18981ca8e244fc395b24deba2c8ae89bad7feaf))
+* **deps:** resolve the domutils and parse5 audit failures in docs ([e0ab7af](https://github.com/code-ministry-ltd/the-librarian/commit/e0ab7af5e806a216b9d3c1b08343800fed289ec9))
+* **hermes:** keep branched and compressed private conversations private ([4d54c67](https://github.com/code-ministry-ltd/the-librarian/commit/4d54c670ac18338da79b0b0c05a249b4ecdc4f0f))
+* **hermes:** preserve private conversations on upgrade from 1.54.6 ([4d8f97c](https://github.com/code-ministry-ltd/the-librarian/commit/4d8f97cabbbf521ab09483c4c9202c7a56eaa635))
+* **web:** select the pairing command when the clipboard is unavailable ([4acc8f5](https://github.com/code-ministry-ltd/the-librarian/commit/4acc8f5c1eb3865b256ea486712928b30c860f94))
+
 ## [2.0.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.0...v2.0.1) (2026-12-20)
 
 
