@@ -239,7 +239,7 @@ test("Scriptorium dark theme toggles, persists across reload, and meets WCAG 2.1
   await page.getByRole("button", { name: /enter reading room/i }).click();
   await expect(page.getByText(/Diagnose SQLite read-only/i)).toBeVisible();
 
-  await page.getByRole("button", { name: /switch to scriptorium dark theme/i }).click();
+  await page.getByRole("button", { name: /switch to dark theme/i }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute("content", "dark");
 
