@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import time
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ import pytest
 from librarian.capture_state import read_capture_state
 from librarian.client import LibrarianClient
 from librarian.privacy import PRIVATE_OFF, PRIVATE_ON, toggle_privacy
-from librarian.provider import LibrarianConfig, LibrarianProvider
+from librarian.provider import LibrarianConfig, LibrarianProvider, load_config
 from tests._helpers import ENDPOINT, TOKEN
 
 
@@ -24,6 +25,7 @@ def _make_recording_provider(
     fail_statuses: list[int] | None = None,
     env: dict[str, str] | None = None,
     auto_save: bool = True,
+    config: LibrarianConfig | None = None,
 ) -> tuple[LibrarianProvider, list[dict[str, Any]]]:
     sent: list[dict[str, Any]] = []
     statuses = list(fail_statuses or [])
@@ -44,7 +46,9 @@ def _make_recording_provider(
         return 404, b""
 
     client = LibrarianClient(ENDPOINT, TOKEN, transport=transport)
-    cfg = LibrarianConfig(ENDPOINT, TOKEN, machine="hermes-test-box", auto_save=auto_save)
+    cfg = config or LibrarianConfig(
+        ENDPOINT, TOKEN, machine="hermes-test-box", auto_save=auto_save, share_metadata=True
+    )
     provider = LibrarianProvider(client=client, config=cfg, env=env or {"HOME": str(tmp_path)})
     provider.initialize("hermes-sess-100", hermes_home=str(tmp_path))
     return provider, sent
@@ -469,3 +473,72 @@ def test_delayed_private_exchange_delivered_after_off_transition_stays_private(
         "Fresh public question",
         "Fresh public reply",
     ]
+
+
+_TOOL_TURN: dict[str, Any] = {
+    "tool_calls": [{"name": "bash", "ok": False, "exit_code": 1, "stderr": "Error: ENOENT"}],
+    "usage": {"model": "test-model", "input_tokens": 12},
+}
+
+
+def _configured_1_54_6_profile(tmp_path: Path) -> LibrarianConfig:
+    """Load a profile exactly as 1.54.6 left it on disk."""
+    legacy = tmp_path / "librarian-plugin" / "config.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(
+        json.dumps(
+            {"endpoint": ENDPOINT, "agent_id": "hermes", "auto_save": True, "journal": True}
+        ),
+        encoding="utf-8",
+    )
+    config = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": TOKEN})
+    assert config is not None
+    return config
+
+
+@pytest.mark.parametrize("in_git_repo", [False, True])
+def test_upgrade_from_1_54_6_sends_no_new_metadata_until_the_profile_opts_in(
+    tmp_path: Path, monkeypatch: Any, in_git_repo: bool
+) -> None:
+    work = tmp_path / "work" / "secret-client-folder"
+    work.mkdir(parents=True)
+    if in_git_repo:
+        (work / ".git").mkdir()
+    monkeypatch.chdir(work)
+
+    provider, sent = _make_recording_provider(tmp_path, config=_configured_1_54_6_profile(tmp_path))
+    provider.sync_turn("Public question", "Public reply", **_TOOL_TURN)
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
+    provider.sync_turn(f"{PRIVATE_ON} private", "Private reply", usage=_TOOL_TURN["usage"])
+
+    public, private = (r["payload"] for r in sent)
+    assert [t["role"] for t in public["turns"]] == ["user", "assistant"]
+    assert public["conv_id"] == "hermes:hermes-sess-100"
+    assert public.get("project") == ("secret-client-folder" if in_git_repo else None)
+    assert private["is_private"] is True
+    for request in sent:
+        assert "machine" not in request["payload"]
+        assert socket.gethostname() not in request["raw"]
+        assert "ENOENT" not in request["raw"]
+
+
+def test_profile_opt_in_sends_machine_tools_and_folder_name(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    work = tmp_path / "scratch-folder"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    config = _configured_1_54_6_profile(tmp_path)
+    provider = LibrarianProvider(config=config, env={})
+    provider.write_config_fields({"share_metadata": True}, str(tmp_path))
+    config = load_config(str(tmp_path), {"LIBRARIAN_AGENT_TOKEN": TOKEN})
+    assert config is not None and config.share_metadata is True
+
+    provider, sent = _make_recording_provider(tmp_path, config=config)
+    provider.sync_turn("Public question", "Public reply", **_TOOL_TURN)
+
+    payload = sent[0]["payload"]
+    assert payload["machine"] == socket.gethostname().strip()[:120]
+    assert payload["project"] == "scratch-folder"
+    assert [t["role"] for t in payload["turns"]] == ["user", "tool", "assistant"]
+    assert "ENOENT" in payload["turns"][1]["text"]

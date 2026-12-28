@@ -51,13 +51,23 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             group="Scoping",
         ),
         ProviderField(
+            key="share_metadata",
+            label="Share Machine and Tool Details",
+            kind=KIND_BOOL,
+            default="false",
+            description=(
+                "Also send the machine label (hostname by default), tool names and outcomes, "
+                "and the folder name outside a git repo. Off until you turn it on for this profile."
+            ),
+            group="Scoping",
+        ),
+        ProviderField(
             key="auto_save",
             label="Auto-Capture Turns",
             kind=KIND_BOOL,
             default="true",
             description=(
-                "Automatically ship client-redacted turns, tool breadcrumbs, and token usage to "
-                "POST /transcript."
+                "Automatically ship client-redacted turns and token usage to POST /transcript."
             ),
             group="Behavior",
         ),
