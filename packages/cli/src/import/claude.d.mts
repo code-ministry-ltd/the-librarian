@@ -1,5 +1,8 @@
 import type { UsageEventInput } from "@the-librarian/core";
-export declare function extractClaudeTitle(rows: unknown[]): string | null;
+export declare function extractClaudeTitle(rows: unknown[]): {
+  text: string | null;
+  custom: boolean;
+};
 export declare function extractClaudeEvents(
   rows: unknown[],
   options: { sessionId: string },

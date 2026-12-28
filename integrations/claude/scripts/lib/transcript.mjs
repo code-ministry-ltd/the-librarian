@@ -57,14 +57,19 @@ function extractToolResultText(content) {
     .join("\n");
 }
 
-/** The session's title: the user's own name for it if there is one, else the one Claude Code wrote. */
-export function extractClaudeTitle(entries) {
-  let custom, generated;
+/**
+ * The session's title so far: the user's own name for it if there is one, else the latest one
+ * Claude Code wrote. Pass the previous result to carry on from an earlier capture window.
+ */
+export function extractClaudeTitle(entries, previous = { text: null, custom: false }) {
+  let title = previous;
   for (const e of entries) {
-    if (e?.type === "custom-title" && typeof e.customTitle === "string") custom = e.customTitle;
-    else if (e?.type === "ai-title" && typeof e.aiTitle === "string") generated = e.aiTitle;
+    const custom = e?.type === "custom-title";
+    const raw = custom ? e.customTitle : e?.type === "ai-title" && !title.custom ? e.aiTitle : null;
+    const text = typeof raw === "string" ? redactSecrets(raw).redacted.trim() : "";
+    if (text) title = { text, custom };
   }
-  return redactSecrets((custom?.trim() || generated?.trim()) ?? "").redacted || null;
+  return title;
 }
 
 /**

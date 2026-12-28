@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +9,6 @@ import { startLibrarianServer, type RunningLibrarianServer } from "../src/index.
 describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () => {
   const tempDirs: string[] = [];
   const servers: RunningLibrarianServer[] = [];
-  const rawHttpServers: http.Server[] = [];
 
   function makeTempDir(prefix: string): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -21,10 +19,6 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
   afterEach(async () => {
     while (servers.length > 0) {
       await servers.pop()!.close();
-    }
-    while (rawHttpServers.length > 0) {
-      const s = rawHttpServers.pop()!;
-      await new Promise<void>((resolve) => s.close(() => resolve()));
     }
     while (tempDirs.length > 0) {
       fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });

@@ -145,8 +145,8 @@ export async function runCapture(hook, env, deps = {}) {
         privateUsage,
       });
       // A title can describe any part of the session, so one that was ever private sends none.
-      const title = history.length ? null : extractClaudeTitle(entries);
-      if (publicPayload && title) publicPayload.title = title;
+      const title = extractClaudeTitle(entries, cursor.title);
+      if (publicPayload && title.text && !history.length) publicPayload.title = title.text;
 
       if (!publicPayload && !privateUsagePayload) {
         cursor = {
@@ -155,6 +155,7 @@ export async function runCapture(hook, env, deps = {}) {
           turnSeq: endTurnSeq,
           pendingTools: endPrivate ? {} : extracted.pendingTools,
           seenUsageIds: extracted.seenUsageIds,
+          title,
         };
         writeCursor(dataDir, sessionId, cursor);
         if (drainedToEof || consumed === 0) {
@@ -194,6 +195,7 @@ export async function runCapture(hook, env, deps = {}) {
         turnSeq: endTurnSeq,
         pendingTools: endPrivate ? {} : extracted.pendingTools,
         seenUsageIds: extracted.seenUsageIds,
+        title,
       };
       writeCursor(dataDir, sessionId, cursor);
       return { posted: true, ack: lastAck };

@@ -78,7 +78,7 @@ If a personal subscription lapses, the shelf stops accepting new sessions and is
 
 - We never read, analyse, use or share uploaded memories. Our servers process them only to run the service for you: storing them, searching them when you or your agents ask, and adding up your token use. Cloudflare hosts them for us.
 - Shelves are isolated per account or team and stored in the EU.
-- No AI model reads your sessions. A session is named by the title in its transcript, if your harness writes one, or by the start of its first message.
+- We don't run any AI model on your sessions. A session is named by the title in its transcript, if your harness writes one, or by the start of its first message.
 - Secrets are redacted on your machine before upload, and again on the server.
 - **Account → Export** downloads your shelf as SQLite or JSONL; **Account → Delete** removes your account and shelf.
 - See the Cloud's [privacy policy](https://the-librarian.codeministry.net/privacy) and [subprocessors](https://the-librarian.codeministry.net/subprocessors).
