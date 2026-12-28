@@ -177,15 +177,6 @@ export function SessionsView({
     },
   });
 
-  const titleMutation = useMutation({
-    mutationFn: (id: string) => api.titleSession(id),
-    onSuccess: (_res, titledId) => {
-      void qc.invalidateQueries({ queryKey: ["sessions"] });
-      void qc.invalidateQueries({ queryKey: ["sessions-search"] });
-      void qc.invalidateQueries({ queryKey: ["session-read", titledId] });
-    },
-  });
-
   const visibleSessionIds = useMemo(
     () =>
       isSearching
@@ -480,14 +471,6 @@ export function SessionsView({
         </div>
       ) : null}
 
-      {titleMutation.isError ? (
-        <div className="rr-notice rr-notice-danger" role="alert">
-          {titleMutation.error instanceof Error
-            ? titleMutation.error.message
-            : "Failed to refresh title."}
-        </div>
-      ) : null}
-
       {!isSearching &&
       !listQuery.isLoading &&
       !listQuery.isError &&
@@ -679,14 +662,6 @@ export function SessionsView({
                       onClick={() => setReadMode("resume")}
                     >
                       Resume Context
-                    </button>
-                    <button
-                      type="button"
-                      className="rr-btn rr-btn-sm"
-                      disabled={titleMutation.isPending}
-                      onClick={() => titleMutation.mutate(selectedId)}
-                    >
-                      {titleMutation.isPending ? "Titling…" : "Refresh Title"}
                     </button>
                     <button
                       type="button"

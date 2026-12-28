@@ -13,14 +13,12 @@ import {
   MAX_VAULT_ZIP_BYTES,
   readBoundedText,
   type AuthContext,
-  type LlmClient,
 } from "@the-librarian/core";
-import { openConfigStore, type ConfigStore, type ServerLlmConfig } from "./config.js";
+import { openConfigStore, type ConfigStore } from "./config.js";
 import { buildJsonlExport, buildSqliteBackupBuffer } from "./export.js";
 import { startMaintenanceScheduler, type MaintenanceScheduler } from "./scheduler.js";
 import { openNodeSqliteDb, type NodeSqliteHandle } from "./sqlite-db.js";
 import { serveStaticAsset } from "./static.js";
-import { createOpenAiCompatibleLlmClient } from "./titler-client.js";
 
 /** This package's released version (src/ and dist/ both sit one level below package.json). */
 const PACKAGE_VERSION = (createRequire(import.meta.url)("../package.json") as { version: string })
@@ -37,11 +35,8 @@ export interface StartServerOptions {
   staticDir?: string | null | undefined;
   /** Optional explicit initial admin token (useful in tests / deterministic provisioning). */
   initialAdminToken?: string | undefined;
-  /** Optional injected LLM client override for tests (otherwise built from `config.json`). */
-  llmClientOverride?: LlmClient | null | undefined;
   /** Optional override for maintenance interval (`0` disables background interval timer). */
   maintenanceIntervalMs?: number | undefined;
-  settleIdleMs?: number | undefined;
   serverVersion?: string | undefined;
 }
 
@@ -141,14 +136,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function sameUrlOrigin(a: string, b: string): boolean {
-  try {
-    return new URL(a).origin === new URL(b).origin;
-  } catch {
-    return false;
-  }
-}
-
 function isProtectedPath(pathname: string): boolean {
   return (
     pathname === "/healthz" ||
@@ -204,23 +191,6 @@ export async function startLibrarianServer(
   });
   const sqlite = openNodeSqliteDb(`${options.dataDir}/librarian.sqlite`);
 
-  const resolveLlmClient = (): LlmClient | null => {
-    if (options.llmClientOverride !== undefined) return options.llmClientOverride;
-    const llmCfg = configStore.getConfig().titlerLlm;
-    return llmCfg ? createOpenAiCompatibleLlmClient(llmCfg) : null;
-  };
-
-  // Dynamic LlmClient so live config updates via `/api/config/titler` take effect immediately.
-  const dynamicLlmClient: LlmClient = {
-    complete(req) {
-      const active = resolveLlmClient();
-      if (!active) {
-        return Promise.reject(new Error("Session titler LLM is not configured."));
-      }
-      return active.complete(req);
-    },
-  };
-
   // Admin token receives `role: "owner"`; paired remote machine tokens receive `role: "member"`
   // so a leaked client token can capture & search via MCP without gaining server-admin privileges.
   const authenticate = (request: Request): AuthContext | null => {
@@ -241,7 +211,6 @@ export async function startLibrarianServer(
   const coreApp = createLibrarianApp({
     db: sqlite.db,
     authenticate,
-    llmClient: dynamicLlmClient,
     serverVersion: options.serverVersion ?? PACKAGE_VERSION,
     extendApp(app) {
       app.get("/api/auth/me", (c) =>
@@ -249,7 +218,6 @@ export async function startLibrarianServer(
           authenticated: true,
           mode: "self-hosted",
           role: c.get("auth").role ?? "owner",
-          titler_configured: resolveLlmClient() !== null,
         }),
       );
 
@@ -287,59 +255,6 @@ export async function startLibrarianServer(
           return c.json({ error: "NOT_FOUND", message: "Device not found." }, 404);
         }
         return c.json({ revoked: true });
-      });
-
-      app.get("/api/config/titler", (c) => {
-        if (!requireOwner(c.get("auth"))) {
-          return c.json({ error: "FORBIDDEN", message: "Admin token required." }, 403);
-        }
-        return c.json(configStore.getPublicTitlerConfig());
-      });
-
-      app.put("/api/config/titler", async (c) => {
-        if (!requireOwner(c.get("auth"))) {
-          return c.json({ error: "FORBIDDEN", message: "Admin token required." }, 403);
-        }
-        const parsed = await readBoundedJsonBody(c.req.raw, MAX_JSON_BODY_BYTES);
-        if (!parsed.ok) {
-          return c.json({ error: parsed.error, message: parsed.message }, parsed.status);
-        }
-        if (parsed.value === null) {
-          return c.json(configStore.setTitlerLlm(null));
-        }
-        if (!isPlainObject(parsed.value)) {
-          return c.json(
-            { error: "INVALID_INPUT", message: "Body must be an object or null." },
-            400,
-          );
-        }
-        const obj = parsed.value;
-        if (obj.clear === true) {
-          return c.json(configStore.setTitlerLlm(null));
-        }
-        const existing = configStore.getConfig().titlerLlm;
-        const nextBaseUrl = typeof obj.base_url === "string" ? obj.base_url.trim() : "";
-        const nextModel = typeof obj.model === "string" ? obj.model.trim() : "";
-
-        // Never forward a previously stored API key to a different origin if `base_url` changed.
-        let resolvedApiKey: string | undefined;
-        if (typeof obj.api_key === "string") {
-          resolvedApiKey = obj.api_key.trim().length > 0 ? obj.api_key.trim() : undefined;
-        } else if (existing?.apiKey && sameUrlOrigin(nextBaseUrl, existing.baseUrl)) {
-          resolvedApiKey = existing.apiKey;
-        }
-
-        const nextConfig: ServerLlmConfig = {
-          baseUrl: nextBaseUrl,
-          model: nextModel,
-          ...(resolvedApiKey !== undefined ? { apiKey: resolvedApiKey } : {}),
-        };
-        try {
-          return c.json(configStore.setTitlerLlm(nextConfig));
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : "Invalid titler configuration.";
-          return c.json({ error: "INVALID_CONFIG", message: msg }, 400);
-        }
       });
 
       app.get("/api/export/jsonl", (c) => {
@@ -454,9 +369,7 @@ export async function startLibrarianServer(
 
   const scheduler = startMaintenanceScheduler({
     db: sqlite.db,
-    getLlmClient: resolveLlmClient,
     intervalMs: options.maintenanceIntervalMs,
-    settleIdleMs: options.settleIdleMs,
   });
 
   const server = http.createServer(async (req, res) => {

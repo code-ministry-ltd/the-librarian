@@ -33,7 +33,7 @@ Inspect content-free MCP telemetry from `mcp_events`: calls per tool, caller har
 
 ## Settings & Connect
 
-Edit your ≤2 KB Global `AGENTS.md` primer addendum with a live `/primer.md` preview, configure optional bounded session titling, control retention and tool breadcrumbs, download SQLite or NDJSON exports, and generate single-use Tailscale pairing codes for additional machines, each shown with a ready-to-copy `install --remote … --pair-code …` command.
+Edit your ≤2 KB Global `AGENTS.md` primer addendum with a live `/primer.md` preview, control retention and tool breadcrumbs, download SQLite or NDJSON exports, and generate single-use Tailscale pairing codes for additional machines, each shown with a ready-to-copy `install --remote … --pair-code …` command.
 
 ![Reading Room Settings and Connect view](../../../assets/screenshots/v2/settings-light.png)
 

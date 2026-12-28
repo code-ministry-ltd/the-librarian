@@ -323,6 +323,45 @@ export function runIngestContract(createDb: () => SqlDb): void {
     { memberId: "real-member" },
   );
 
+  // A title the harness wrote is redacted, kept when a later delta has none, and updated when it changes.
+  const titleOf = (id: string) =>
+    db.exec<{ title: string | null; first_prompt: string | null }>(
+      "SELECT title, first_prompt FROM sessions WHERE id = ?",
+      [id],
+    ).rows[0]!;
+  const titled = (seq: number, text: string, title?: string) =>
+    ingestTranscriptDelta(
+      db,
+      { conv_id: "conv-title", harness: "claude", title, turns: [{ seq, role: "user", text }] },
+      { memberId: "real-member" },
+    );
+  titled(1, "<command-name>/clear</command-name>\n<command-args></command-args>");
+  expect(titleOf("conv-title")).toEqual({ title: null, first_prompt: null });
+  titled(2, "Why do we hold a slot?", `Booking   holds ${secretToken}`);
+  titled(3, "Thanks");
+  expect(titleOf("conv-title")).toEqual({
+    title: "Booking holds [REDACTED:github-token]",
+    first_prompt: "Why do we hold a slot?",
+  });
+  titled(4, "One more thing", "Slot rules");
+  expect(titleOf("conv-title").title).toBe("Slot rules");
+  ingestTranscriptDelta(
+    db,
+    {
+      conv_id: "conv-command",
+      harness: "claude",
+      turns: [
+        {
+          seq: 1,
+          role: "user",
+          text: "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the booking form</command-args>",
+        },
+      ],
+    },
+    { memberId: "real-member" },
+  );
+  expect(titleOf("conv-command").first_prompt).toBe("/review the booking form");
+
   const conv2Prompt = db.exec<{ first_prompt: string }>(
     `SELECT first_prompt FROM sessions WHERE id = 'conv-2'`,
   ).rows[0]!.first_prompt;

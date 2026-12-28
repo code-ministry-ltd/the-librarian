@@ -18,7 +18,7 @@ describe("createLibrarianApiClient against live server-node + node:sqlite (Layer
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
 
-  it("exercises cookie auth, sessions (list/failed-tools/search/window/resume/title/delete), analytics, primer, pricing, settings, titler, pairing & URL-encoded IDs", async () => {
+  it("exercises cookie auth, sessions (list/failed-tools/search/window/resume/delete), analytics, primer, pricing, settings, titler, pairing & URL-encoded IDs", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-web-api-"));
     tempDirs.push(dataDir);
 
@@ -154,10 +154,6 @@ describe("createLibrarianApiClient against live server-node + node:sqlite (Layer
     expect(resume.resumed_from).toBe("compaction");
     expect(resume.opening_prompts?.[0]?.text).toContain("Fix flaky migration test.");
 
-    // titleSession (fallback since zero-AI default).
-    const titled = await api.titleSession(encodedId);
-    expect(titled.source).toBe("fallback");
-
     // Usage & MCP analytics.
     const usage = await api.getUsageAnalytics({ month: "2026-12" });
     expect(usage.overview.calls).toBe(1);
@@ -180,21 +176,7 @@ describe("createLibrarianApiClient against live server-node + node:sqlite (Layer
 
     // Shelf settings get/save.
     expect((await api.getSettings()).retention_days).toBeNull();
-    expect(
-      (await api.saveSettings({ summaries_enabled: true, retention_days: 90 })).retention_days,
-    ).toBe(90);
-
-    // Titler config get/save/clear.
-    expect((await api.getTitlerConfig()).configured).toBe(false);
-    expect(
-      (
-        await api.saveTitlerConfig({
-          base_url: "http://marvin:8080/v1",
-          model: "qwen3.8-flash-next",
-        })
-      ).configured,
-    ).toBe(true);
-    expect((await api.saveTitlerConfig({ clear: true })).configured).toBe(false);
+    expect((await api.saveSettings({ retention_days: 90 })).retention_days).toBe(90);
 
     // Pairing code + device list + revoke.
     const pairCode = await api.createPairingCode();

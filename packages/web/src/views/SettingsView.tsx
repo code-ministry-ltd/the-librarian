@@ -1,7 +1,6 @@
 // Settings & Connect View:
 // - <=2 KB Global Primer (`AGENTS.md`) addendum editor with live byte bar + non-duplication warning
-// - Optional Session Summaries toggle, tool-breadcrumbs toggle, and retention window
-// - Self-hosted OpenAI-compatible / local Marvin titler LLM configuration (zero secrets in SQLite)
+// - Tool-breadcrumbs toggle, and retention window
 // - Full SQLite & JSONL export downloads
 // - Connected machines & 10-minute Tailscale/remote pairing codes.
 
@@ -100,11 +99,6 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
 
   const primerQuery = useQuery({ queryKey: ["primer"], queryFn: () => api.getPrimer() });
   const settingsQuery = useQuery({ queryKey: ["settings"], queryFn: () => api.getSettings() });
-  const titlerQuery = useQuery({
-    queryKey: ["titler-config"],
-    queryFn: () => api.getTitlerConfig(),
-    enabled: mode === "self-hosted",
-  });
   const devicesQuery = useQuery({
     queryKey: ["devices"],
     queryFn: () => api.getDevices(),
@@ -117,23 +111,14 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
   const [showComposed, setShowComposed] = useState(false);
   const addendum = addendumDraft ?? primerQuery.data?.addendum ?? "";
 
-  const [summariesDraft, setSummariesDraft] = useState<boolean | null>(null);
   const [breadcrumbsDraft, setBreadcrumbsDraft] = useState<boolean | null>(null);
   const [retentionDraft, setRetentionDraft] = useState<string | null>(null);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
-  const summariesEnabled = summariesDraft ?? settingsQuery.data?.summaries_enabled ?? false;
   const breadcrumbsEnabled =
     breadcrumbsDraft ?? settingsQuery.data?.tool_breadcrumbs_enabled ?? true;
   const retentionDays =
     retentionDraft ??
     (settingsQuery.data?.retention_days == null ? "" : String(settingsQuery.data.retention_days));
-
-  const [llmBaseUrlDraft, setLlmBaseUrlDraft] = useState<string | null>(null);
-  const [llmModelDraft, setLlmModelDraft] = useState<string | null>(null);
-  const [llmApiKey, setLlmApiKey] = useState("");
-  const [llmMsg, setLlmMsg] = useState<string | null>(null);
-  const llmBaseUrl = llmBaseUrlDraft ?? titlerQuery.data?.base_url ?? "";
-  const llmModel = llmModelDraft ?? titlerQuery.data?.model ?? "";
 
   // Pairing code state
   const [latestPairing, setLatestPairing] = useState<{ code: string; expires_at: string } | null>(
@@ -153,12 +138,10 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
   const settingsSave = useMutation({
     mutationFn: () =>
       api.saveSettings({
-        summaries_enabled: summariesEnabled,
         tool_breadcrumbs_enabled: breadcrumbsEnabled,
         retention_days: retentionDays ? Number(retentionDays) : null,
       }),
     onSuccess: () => {
-      setSummariesDraft(null);
       setBreadcrumbsDraft(null);
       setRetentionDraft(null);
       setSettingsMsg("Shelf settings saved.");
@@ -166,29 +149,6 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
     },
     onError: (err) =>
       setSettingsMsg(err instanceof Error ? err.message : "Failed to save settings."),
-  });
-
-  const titlerSave = useMutation({
-    mutationFn: (clear: boolean) =>
-      clear
-        ? api.saveTitlerConfig({ clear: true })
-        : api.saveTitlerConfig({
-            base_url: llmBaseUrl.trim(),
-            model: llmModel.trim(),
-            ...(llmApiKey.trim() ? { api_key: llmApiKey.trim() } : {}),
-          }),
-    onSuccess: (res) => {
-      setLlmBaseUrlDraft(null);
-      setLlmModelDraft(null);
-      setLlmApiKey("");
-      setLlmMsg(
-        res.configured
-          ? `Titler configured (${res.model} @ ${res.base_url}).`
-          : "Titler cleared (zero-AI mode).",
-      );
-      void qc.invalidateQueries({ queryKey: ["titler-config"] });
-    },
-    onError: (err) => setLlmMsg(err instanceof Error ? err.message : "Failed to update titler."),
   });
 
   const [pairingErr, setPairingErr] = useState<string | null>(null);
@@ -232,8 +192,7 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
         <div>
           <h1 className="rr-page-title">Settings &amp; Connect</h1>
           <span className="rr-muted">
-            Global Primer (AGENTS.md), optional session summaries, retention, exports, and paired
-            machines.
+            Global Primer (AGENTS.md), retention, exports, and paired machines.
           </span>
         </div>
         <DocumentationLink path="/guides/dashboard/#settings--connect" />
@@ -314,22 +273,11 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
         <section className="rr-section" aria-labelledby="shelf-settings-heading">
           <div className="rr-section-head">
             <h2 id="shelf-settings-heading" style={{ fontSize: "1.05rem" }}>
-              Archive, Summaries &amp; Retention
+              Archive &amp; Retention
             </h2>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <label className="rr-checkbox-label">
-              <input
-                type="checkbox"
-                checked={summariesEnabled}
-                onChange={(e) => setSummariesDraft(e.target.checked)}
-              />
-              <span>
-                Enable optional session title &amp; 2-line summary (bounded ≤2K-token skeleton)
-              </span>
-            </label>
-
             <label className="rr-checkbox-label">
               <input
                 type="checkbox"
@@ -372,94 +320,6 @@ export function SettingsView({ api, mode, role }: SettingsViewProps) {
             </div>
           </div>
         </section>
-
-        {mode === "self-hosted" ? (
-          <section className="rr-section" aria-labelledby="titler-llm-heading">
-            <div className="rr-section-head">
-              <div>
-                <h2 id="titler-llm-heading" style={{ fontSize: "1.05rem" }}>
-                  Optional Session Titler Model
-                </h2>
-                <span className="rr-muted">
-                  Stored in <span className="rr-mono">config.json</span> (0600), never in SQLite.
-                </span>
-              </div>
-              <span className="rr-pill rr-pill-copper">
-                {titlerQuery.data?.configured ? "configured" : "zero-AI"}
-              </span>
-            </div>
-
-            <form
-              style={{ display: "flex", flexDirection: "column", gap: 10 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                titlerSave.mutate(false);
-              }}
-            >
-              <label className="rr-field">
-                <span className="rr-label">OpenAI-Compatible Base URL</span>
-                <input
-                  type="url"
-                  className="rr-input rr-mono"
-                  value={llmBaseUrl}
-                  onChange={(e) => setLlmBaseUrlDraft(e.target.value)}
-                  placeholder="http://marvin:8080/v1"
-                  required
-                />
-              </label>
-
-              <label className="rr-field">
-                <span className="rr-label">Model Name</span>
-                <input
-                  type="text"
-                  className="rr-input rr-mono"
-                  value={llmModel}
-                  onChange={(e) => setLlmModelDraft(e.target.value)}
-                  placeholder="qwen3.8-flash-next"
-                  required
-                />
-              </label>
-
-              <label className="rr-field">
-                <span className="rr-label">
-                  API Key (optional for local models
-                  {titlerQuery.data?.has_api_key ? " · key stored" : ""})
-                </span>
-                <input
-                  type="password"
-                  className="rr-input rr-mono"
-                  value={llmApiKey}
-                  onChange={(e) => setLlmApiKey(e.target.value)}
-                  placeholder={
-                    titlerQuery.data?.has_api_key ? "Leave blank to keep existing" : "Optional"
-                  }
-                />
-              </label>
-
-              {llmMsg ? (
-                <p className="rr-muted" style={{ margin: 0 }}>
-                  {llmMsg}
-                </p>
-              ) : null}
-
-              <div className="rr-meta-row">
-                <button type="submit" className="rr-btn" disabled={titlerSave.isPending}>
-                  Save Model
-                </button>
-                {titlerQuery.data?.configured ? (
-                  <button
-                    type="button"
-                    className="rr-btn rr-btn-danger"
-                    disabled={titlerSave.isPending}
-                    onClick={() => titlerSave.mutate(true)}
-                  >
-                    Disable (Zero-AI)
-                  </button>
-                ) : null}
-              </div>
-            </form>
-          </section>
-        ) : null}
       </div>
 
       {mode === "self-hosted" ? (

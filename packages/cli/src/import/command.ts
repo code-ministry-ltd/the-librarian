@@ -53,6 +53,7 @@ function buildConversationDeltas(conv: ImportedConversation): TranscriptDeltaInp
       turns: conv.publicTurns,
       usage: conv.publicUsage,
       ...(conv.project ? { project: conv.project } : {}),
+      ...(conv.title ? { title: conv.title } : {}),
       machine: conv.machine,
       ended: true,
     });

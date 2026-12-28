@@ -1,8 +1,7 @@
 // Self-hosted server configuration & credential store (`<data-dir>/config.json`).
 //
-// Zero secrets ever live in SQLite: the local admin bearer token, hashed paired
-// remote-device tokens, and optional OpenAI-compatible titler LLM credentials
-// live exclusively in `<data-dir>/config.json` with `0o600` file permissions.
+// Zero secrets ever live in SQLite: the local admin bearer token and hashed paired
+// remote-device tokens live exclusively in `<data-dir>/config.json` with `0o600` file permissions.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -12,12 +11,6 @@ import { assertNotV1DataDir } from "./v1-data-dir.js";
 export const CONFIG_FILENAME = "config.json";
 export const PAIRING_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export const MAX_ACTIVE_PAIRING_CODES = 5;
-
-export interface ServerLlmConfig {
-  baseUrl: string;
-  model: string;
-  apiKey?: string | undefined;
-}
 
 export interface PairedDevice {
   id: string;
@@ -31,7 +24,6 @@ export interface ServerConfig {
   version: 1;
   adminToken: string;
   devices: PairedDevice[];
-  titlerLlm: ServerLlmConfig | null;
 }
 
 export interface PublicDeviceSummary {
@@ -39,13 +31,6 @@ export interface PublicDeviceSummary {
   label: string;
   created_at: string;
   last_used_at: string | null;
-}
-
-export interface PublicTitlerConfig {
-  configured: boolean;
-  base_url: string | null;
-  model: string | null;
-  has_api_key: boolean;
 }
 
 export interface PairingCodeRecord {
@@ -85,38 +70,6 @@ function normalizePairingCode(input: string): string {
   return `${cleaned.slice(0, 4)}-${cleaned.slice(4, 8)}`;
 }
 
-function validateLlmConfig(input: unknown): ServerLlmConfig | null {
-  if (input === null || input === undefined) return null;
-  if (typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("titlerLlm must be an object or null.");
-  }
-  const obj = input as Record<string, unknown>;
-  const baseUrl = typeof obj.baseUrl === "string" ? obj.baseUrl.trim() : "";
-  const model = typeof obj.model === "string" ? obj.model.trim() : "";
-  if (!baseUrl || !model) {
-    throw new Error("titlerLlm requires non-empty baseUrl and model.");
-  }
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(baseUrl);
-  } catch {
-    throw new Error("titlerLlm.baseUrl must be a valid http(s) URL.");
-  }
-  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-    throw new Error("titlerLlm.baseUrl must use http:// or https://.");
-  }
-  if (parsedUrl.username || parsedUrl.password) {
-    throw new Error("titlerLlm.baseUrl must not include embedded credentials.");
-  }
-  const apiKey =
-    typeof obj.apiKey === "string" && obj.apiKey.trim().length > 0 ? obj.apiKey.trim() : undefined;
-  return {
-    baseUrl: baseUrl.replace(/(^|[^/])\/+$/, "$1"),
-    model,
-    ...(apiKey !== undefined ? { apiKey } : {}),
-  };
-}
-
 function atomicWriteJson(filePath: string, data: unknown): void {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -151,8 +104,6 @@ export interface ConfigStore {
     | { ok: false; code: "RATE_LIMITED" | "INVALID_CODE" | "INVALID_LABEL"; message: string };
   /** A device token for a machine set up directly on the server (no pairing code). */
   createDevice: (label: string, nowMs?: number) => { device: PublicDeviceSummary; token: string };
-  getPublicTitlerConfig: () => PublicTitlerConfig;
-  setTitlerLlm: (input: ServerLlmConfig | null) => PublicTitlerConfig;
 }
 
 /**
@@ -185,13 +136,9 @@ export function openConfigStore(
             typeof d.createdAt === "string",
         )
       : [];
-    let titlerLlm: ServerLlmConfig | null;
-    try {
-      titlerLlm = validateLlmConfig(raw.titlerLlm ?? null);
-    } catch {
-      titlerLlm = null;
-    }
-    config = { version: 1, adminToken, devices, titlerLlm };
+    config = { version: 1, adminToken, devices };
+    // 2.1 and earlier kept a titling model here, possibly with its API key. Nothing uses it now.
+    if ("titlerLlm" in raw) atomicWriteJson(configPath, config);
     // Ensure tight permissions even if pre-existing file was looser.
     try {
       fs.chmodSync(configPath, 0o600);
@@ -203,7 +150,6 @@ export function openConfigStore(
       version: 1,
       adminToken: options.initialAdminToken ?? generateBearerToken("lib"),
       devices: [],
-      titlerLlm: null,
     };
     atomicWriteJson(configPath, config);
   }
@@ -367,27 +313,6 @@ export function openConfigStore(
       const cleanLabel = label.trim().slice(0, 80);
       if (!cleanLabel) throw new Error("Device label is required.");
       return addDevice(cleanLabel, nowMs);
-    },
-
-    getPublicTitlerConfig(): PublicTitlerConfig {
-      const llm = config.titlerLlm;
-      return {
-        configured: llm !== null,
-        base_url: llm?.baseUrl ?? null,
-        model: llm?.model ?? null,
-        has_api_key: Boolean(llm?.apiKey),
-      };
-    },
-
-    setTitlerLlm(input: ServerLlmConfig | null): PublicTitlerConfig {
-      config.titlerLlm = validateLlmConfig(input);
-      persist();
-      return {
-        configured: config.titlerLlm !== null,
-        base_url: config.titlerLlm?.baseUrl ?? null,
-        model: config.titlerLlm?.model ?? null,
-        has_api_key: Boolean(config.titlerLlm?.apiKey),
-      };
     },
   };
 }
