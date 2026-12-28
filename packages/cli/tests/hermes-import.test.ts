@@ -122,7 +122,7 @@ it("imports the Hermes v1 exchange with active tool pairs and a single session t
       ('markers','user','public legacy text');`);
   db.close();
   const markerImport = (await readResult(false))?.conversations.find(
-    (conv) => conv.convId === "hermes:desk:markers",
+    (conv) => conv.convId === "hermes:markers",
   );
   expect(markerImport?.publicTurns.map((turn) => turn.text)).toEqual(["public legacy text"]);
   expect(markerImport?.publicUsage).toEqual([]);

@@ -86,7 +86,7 @@ def test_sync_turn_redacts_secrets_captures_tools_and_strips_private_spans_on_wi
     )
     assert len(sent) == 1
     p1 = sent[0]["payload"]
-    assert p1["conv_id"] == "hermes:hermes-test-box:hermes-sess-100"
+    assert p1["conv_id"] == "hermes:hermes-sess-100"
     assert p1["harness"] == "hermes"
     assert p1["project"] == "demo-repo"
     assert p1["machine"] == "hermes-test-box"
@@ -513,6 +513,7 @@ def test_upgrade_from_1_54_6_sends_no_new_metadata_until_the_profile_opts_in(
 
     public, private = (r["payload"] for r in sent)
     assert [t["role"] for t in public["turns"]] == ["user", "assistant"]
+    # Matches the CLI importer's Hermes ID (packages/cli/tests/hermes-import.test.ts).
     assert public["conv_id"] == "hermes:hermes-sess-100"
     assert public.get("project") == ("secret-client-folder" if in_git_repo else None)
     assert private["is_private"] is True
@@ -536,8 +537,13 @@ def test_profile_opt_in_sends_machine_tools_and_folder_name(
 
     provider, sent = _make_recording_provider(tmp_path, config=config)
     provider.sync_turn("Public question", "Public reply", **_TOOL_TURN)
+    toggle_privacy("hermes-sess-100", {"HOME": str(tmp_path)})
+    provider.sync_turn(f"{PRIVATE_ON} private", "Private reply", usage=_TOOL_TURN["usage"])
 
-    payload = sent[0]["payload"]
+    payload, private = (r["payload"] for r in sent)
+    assert payload["conv_id"] == "hermes:hermes-sess-100"  # unchanged by the opt-in
+    assert private["is_private"] is True
+    assert private["machine"] == payload["machine"]
     assert payload["machine"] == socket.gethostname().strip()[:120]
     assert payload["project"] == "scratch-folder"
     assert [t["role"] for t in payload["turns"]] == ["user", "tool", "assistant"]

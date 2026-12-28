@@ -46,7 +46,10 @@ CONFIG_SCHEMA = ProviderConfigSchema(
             key="machine",
             label="Machine Label",
             kind=KIND_TEXT,
-            description="Optional machine hostname/label override (defaults to local hostname).",
+            description=(
+                "Optional machine label override (defaults to local hostname). Sent only when "
+                "Share Machine and Tool Details is on."
+            ),
             placeholder="workstation",
             group="Scoping",
         ),
