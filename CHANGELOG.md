@@ -9,6 +9,18 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.2.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.1.0...v2.2.0) (2026-12-28)
+
+
+### Features
+
+* name sessions from the transcript, and remove AI titling ([06df269](https://github.com/code-ministry-ltd/the-librarian/commit/06df2697b0f47d2433f6855ea2e902eccb0acdd1))
+
+
+### Bug Fixes
+
+* keep a chosen title, and withhold titles from marked private sessions ([ea8e4ca](https://github.com/code-ministry-ltd/the-librarian/commit/ea8e4cab86b38c4fcc0f6568c522638d6a346a5d))
+
 ## [2.1.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.0.1...v2.1.0) (2026-12-27)
 
 
