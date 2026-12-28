@@ -9,6 +9,14 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.2.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.2.0...v2.2.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **hermes:** keep the hostname out of Hermes session IDs ([4eba651](https://github.com/code-ministry-ltd/the-librarian/commit/4eba651a8f9aaea31870de36878a4c7482249c8d))
+* **hermes:** send machine and tool details only after a profile opts in ([d2b42d2](https://github.com/code-ministry-ltd/the-librarian/commit/d2b42d24f67a25738939a1b983a0c07fae3ab581))
+
 ## [2.2.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.1.0...v2.2.0) (2026-12-28)
 
 
