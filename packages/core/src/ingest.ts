@@ -676,6 +676,7 @@ export function ingestTranscriptDelta(
     );
   }
   const project = deltaIsPrivate ? null : normalizeOptionalString(delta.project);
+  const title = toHeadline(redactSecrets(normalizeOptionalString(delta.title) ?? "").redacted);
 
   const { preparedTurns, droppedPrivateTurns, redactedSecrets } = prepareTurns(
     rawTurns,
@@ -768,6 +769,7 @@ export function ingestTranscriptDelta(
           sessionTouched = true;
           turnsDeduplicated = preparedTurns.length;
           usageDeduplicated = preparedUsage.length;
+          if (title) db.exec("UPDATE sessions SET title = ? WHERE id = ?", [title, sessionId]);
           return;
         }
         if (undated)
@@ -785,7 +787,7 @@ export function ingestTranscriptDelta(
         harness,
         project,
         machine,
-        title: toHeadline(redactSecrets(normalizeOptionalString(delta.title) ?? "").redacted),
+        title,
         source,
         ended: delta.ended === true,
         deltaSeq,

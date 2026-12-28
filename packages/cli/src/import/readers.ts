@@ -138,6 +138,7 @@ function finishConversation(opts: {
   readonly machine: string;
   readonly cwd?: string | undefined;
   readonly projectOverride?: string | undefined;
+  readonly title?: string | undefined;
   readonly events: readonly RawImportEvent[];
   readonly allowPrivateMode: boolean;
   readonly sinceIso?: string | undefined;
@@ -198,12 +199,16 @@ function finishConversation(opts: {
   }
   const endedAt = maxTs || new Date().toISOString();
   if (opts.sinceIso && endedAt < opts.sinceIso) return null;
+  // A title can describe any part of the session, so one that was ever private sends none.
+  const everPrivate =
+    history.length > 0 || opts.events.some((ev) => ev.turn?.text.includes(PRIVATE_ON));
 
   return {
     harness: opts.harness,
     convId,
     machine: opts.machine,
     ...(project ? { project } : {}),
+    ...(opts.title && !everPrivate ? { title: opts.title } : {}),
     endedAt,
     publicTurns,
     publicUsage,
@@ -257,11 +262,7 @@ function readHookSnapshot(
     events,
     cwd,
     explicit,
-    // A title can describe any part of the session, so one that was ever private has none.
-    title:
-      harness === "claude" && !privacyHistory(env, harness, id).length
-        ? (extractClaudeTitle(records) ?? undefined)
-        : undefined,
+    title: harness === "claude" ? (extractClaudeTitle(records).text ?? undefined) : undefined,
     authoritative:
       !truncated &&
       Date.now() - before.mtimeMs > 300000 &&
@@ -303,6 +304,7 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           rawConvId,
           machine,
           cwd,
+          title: source.title,
           events,
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
@@ -310,7 +312,6 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
         if (conv)
           conversations.push({
             ...conv,
-            title: source.title,
             authoritative: source.authoritative,
           });
       } catch (err) {

@@ -336,14 +336,16 @@ export function runIngestContract(createDb: () => SqlDb): void {
       { memberId: "real-member" },
     );
   titled(1, "<command-name>/clear</command-name>\n<command-args></command-args>");
+  titled(5, "<local-command-stdout>Cleared</local-command-stdout>");
+  titled(6, "<bash-input>npm test</bash-input>");
   expect(titleOf("conv-title")).toEqual({ title: null, first_prompt: null });
-  titled(2, "Why do we hold a slot?", `Booking   holds ${secretToken}`);
-  titled(3, "Thanks");
+  titled(7, "Why do we hold a slot?", `Booking   holds ${secretToken}`);
+  titled(8, "Thanks");
   expect(titleOf("conv-title")).toEqual({
     title: "Booking holds [REDACTED:github-token]",
     first_prompt: "Why do we hold a slot?",
   });
-  titled(4, "One more thing", "Slot rules");
+  titled(9, "One more thing", "Slot rules");
   expect(titleOf("conv-title").title).toBe("Slot rules");
   ingestTranscriptDelta(
     db,
@@ -736,6 +738,8 @@ function checkSnapshot(db: SqlDb): void {
   const snapshot = { ...delta, source: "import" as const };
   ingestTranscriptDelta(db, snapshot, { snapshot: "replace" });
   expect(db.exec("SELECT title FROM sessions WHERE id='sample'").rows[0]?.title).toBe("keep");
+  ingestTranscriptDelta(db, { ...snapshot, title: "from file" }, { snapshot: "replace" });
+  expect(db.exec("SELECT title FROM sessions WHERE id='sample'").rows[0]?.title).toBe("from file");
   const changed = {
     ...snapshot,
     turns: [{ ...delta.turns[0]!, text: "newneedle" }],

@@ -18,11 +18,13 @@ A session's name is, in order:
 1. The title in its transcript, if the harness writes one. A name the user chose beats one the harness generated.
 2. The start of the first user message. A slash command counts only if it carries a request.
 
-A session that has ever been private never sends a title, because a title can describe any part of it. The client enforces this.
+A session that has ever been private never sends a title, because a title can describe any part of it. The client enforces this, and import honours the older `[librarian:private=on]` markers too.
 
 ## Consequences
 
 - No Librarian server calls an AI model.
 - Only Claude Code's titles are read so far. Other harnesses use the first message until their adapters send `title`.
-- Titles and summaries already stored stay, and stay searchable. The `summary` and `settled_at` columns stay in the schema, so nothing needs migrating.
+- Titles and summaries already stored stay, and stay searchable, until a session is re-imported with changes, which replaces it.
+- `librarian import` adds transcript titles to sessions captured before this change.
+- The `summary` and `settled_at` columns stay in the schema, so nothing needs migrating.
 - An old titling model in `config.json`, which may include an API key, is deleted when the server starts.

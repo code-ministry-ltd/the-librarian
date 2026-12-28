@@ -18,7 +18,7 @@ describe("createLibrarianApiClient against live server-node + node:sqlite (Layer
     while (tempDirs.length > 0) fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
 
-  it("exercises cookie auth, sessions (list/failed-tools/search/window/resume/delete), analytics, primer, pricing, settings, titler, pairing & URL-encoded IDs", async () => {
+  it("exercises cookie auth, sessions (list/failed-tools/search/window/resume/delete), analytics, primer, pricing, settings, pairing & URL-encoded IDs", async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "librarian-web-api-"));
     tempDirs.push(dataDir);
 

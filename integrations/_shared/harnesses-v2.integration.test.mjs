@@ -393,9 +393,9 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     const dir = path.join(workDir, ".claude", "projects", "app");
     fs.mkdirSync(dir, { recursive: true });
     const fakeKey = ["sk", "ant", "titletestsecret1234567890"].join("-");
-    const capture = async (id) => {
+    const capture = async (id, more) => {
       const file = path.join(dir, `${id}.jsonl`);
-      const rows = [
+      const rows = more ?? [
         {
           type: "user",
           timestamp: "2026-12-10T09:00:00.000Z",
@@ -404,7 +404,7 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
         { type: "custom-title", customTitle: `Booking holds ${fakeKey}`, sessionId: id },
         { type: "ai-title", aiTitle: "Explain slot holds", sessionId: id },
       ];
-      fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
+      fs.appendFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
       const spy = makeWireSpy();
       const res = await runClaudeCapture(
         { session_id: id, transcript_path: file, cwd: workDir, hook_event_name: "Stop" },
@@ -416,6 +416,21 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     };
 
     expect((await capture("title-public"))[0].title).toBe("Booking holds [REDACTED:api-key]");
+
+    // A later automatic title never replaces the user's own.
+    const later = (content, ts) => ({
+      type: "user",
+      timestamp: ts,
+      message: { role: "user", content },
+    });
+    await capture("title-public", [
+      later("Thanks", "2026-12-10T09:01:00.000Z"),
+      { type: "ai-title", aiTitle: "Say thanks", sessionId: "title-public" },
+    ]);
+    const stored = srv.sqlite.db.queryReadOnly("SELECT title FROM sessions WHERE id = ?", [
+      "title-public",
+    ]).rows[0];
+    expect(stored.title).toBe("Booking holds [REDACTED:api-key]");
 
     // The turn above is from before privacy was on, but the title may describe what came after.
     boundaries(
@@ -430,13 +445,23 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     expect(sent).not.toContain("Booking holds");
     expect(sent).not.toContain("Explain slot holds");
 
-    // Importing past sessions follows the same rules.
+    // Importing past sessions follows the same rules, and honours 1.x's in-chat privacy marker.
+    const marked = [
+      later("Why do we hold a slot?", "2026-12-10T09:00:00.000Z"),
+      later(`${PRIVATE_ON} private notes`, "2026-12-10T09:01:00.000Z"),
+      { type: "ai-title", aiTitle: "Discuss private notes", sessionId: "title-marker" },
+    ];
+    fs.writeFileSync(
+      path.join(dir, "title-marker.jsonl"),
+      `${marked.map((r) => JSON.stringify(r)).join("\n")}\n`,
+    );
     const [history] = await readAllHarnesses(["claude"], { env, home: workDir });
     expect(
       Object.fromEntries(history.conversations.map((c) => [c.convId.split(":").pop(), c.title])),
     ).toEqual({
       "title-public": "Booking holds [REDACTED:api-key]",
       "title-private": undefined,
+      "title-marker": undefined,
     });
   });
 

@@ -31,8 +31,20 @@ function trimSeenUsageIds(raw) {
   return raw.filter((v) => typeof v === "string" && v.length > 0).slice(-MAX_SEEN_USAGE_IDS);
 }
 
+function sanitizeTitle(raw) {
+  const text = typeof raw?.text === "string" && raw.text ? raw.text : null;
+  return { text, custom: text !== null && raw.custom === true };
+}
+
 export function freshCursor() {
-  return { offset: 0, seq: 0, turnSeq: 0, pendingTools: {}, seenUsageIds: [] };
+  return {
+    offset: 0,
+    seq: 0,
+    turnSeq: 0,
+    pendingTools: {},
+    seenUsageIds: [],
+    title: sanitizeTitle(null),
+  };
 }
 
 export function readCursor(dataDir, sessionId) {
@@ -46,6 +58,7 @@ export function readCursor(dataDir, sessionId) {
       turnSeq: Number.isInteger(parsed.turnSeq) && parsed.turnSeq >= 0 ? parsed.turnSeq : 0,
       pendingTools: trimPendingTools(parsed.pendingTools),
       seenUsageIds: trimSeenUsageIds(parsed.seenUsageIds),
+      title: sanitizeTitle(parsed.title),
     };
   } catch {
     return freshCursor();
@@ -66,6 +79,7 @@ export function writeCursor(dataDir, sessionId, state) {
         turnSeq: state.turnSeq ?? 0,
         pendingTools: trimPendingTools(state.pendingTools),
         seenUsageIds: trimSeenUsageIds(state.seenUsageIds),
+        title: sanitizeTitle(state.title),
       }),
       { encoding: "utf8", mode: 0o600 },
     );
