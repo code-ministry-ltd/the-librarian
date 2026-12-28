@@ -20,7 +20,7 @@ from tests._helpers import ENDPOINT, TOKEN
 
 def test_config_schema_omits_v1_journal_and_handoff_keys() -> None:
     keys = [field["key"] for field in config_schema()]
-    assert keys == ["endpoint", "token", "machine", "auto_save", "timeout_ms"]
+    assert keys == ["endpoint", "token", "machine", "share_metadata", "auto_save", "timeout_ms"]
     assert "journal" not in keys
     assert "project_key" not in keys
 

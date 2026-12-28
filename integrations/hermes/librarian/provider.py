@@ -91,6 +91,7 @@ class LibrarianConfig:
     timeout_ms: int = 15000
     auto_save: bool = True
     allow_private_mode: bool = True
+    share_metadata: bool = False
 
 
 def config_schema() -> list[dict[str, Any]]:
@@ -114,6 +115,16 @@ def config_schema() -> list[dict[str, Any]]:
             "description": "Optional machine label override (defaults to hostname)",
             "required": False,
             "secret": False,
+        },
+        {
+            "key": "share_metadata",
+            "description": (
+                "Also send the machine label (hostname by default), tool names and outcomes, "
+                "and the folder name outside a git repo"
+            ),
+            "required": False,
+            "secret": False,
+            "default": False,
         },
         {
             "key": "auto_save",
@@ -271,6 +282,7 @@ def load_config(
         and _read_client_json(env).get("autoSave") is not False
         and not _secret_is_false("LIBRARIAN_AUTO_SAVE", secrets),
         allow_private_mode=not _secret_is_false("LIBRARIAN_ALLOW_PRIVATE_MODE", secrets),
+        share_metadata=values.get("share_metadata") is True,
     )
 
 
@@ -651,7 +663,7 @@ class LibrarianProvider(_Base):
     def read_config_fields(self, hermes_home: str) -> dict[str, Any]:
         raw = _read_raw_config(hermes_home)
         values: dict[str, Any] = {}
-        for key in ("endpoint", "machine", "timeout_ms", "auto_save"):
+        for key in ("endpoint", "machine", "share_metadata", "timeout_ms", "auto_save"):
             if key in raw and raw[key] is not None:
                 values[key] = raw[key]
         return {"values": values, "placeholders": {}}
@@ -674,14 +686,16 @@ class LibrarianProvider(_Base):
                 merged.pop("machine", None)
             else:
                 merged["machine"] = str(val).strip()
-        if "auto_save" in values:
-            val = values["auto_save"]
+        for key in ("auto_save", "share_metadata"):
+            if key not in values:
+                continue
+            val = values[key]
             if val is None:
-                merged.pop("auto_save", None)
+                merged.pop(key, None)
             else:
                 if not isinstance(val, bool):
-                    raise ValueError("auto_save must be a boolean")
-                merged["auto_save"] = val
+                    raise ValueError(f"{key} must be a boolean")
+                merged[key] = val
         if "timeout_ms" in values:
             timeout = values["timeout_ms"]
             if timeout is None:
@@ -987,6 +1001,7 @@ class LibrarianProvider(_Base):
         prior_has_public = bool(prior.get("has_public"))
 
         allow_private = self._allow_private_mode()
+        share = bool(self._config and self._config.share_metadata)
         next_seq = prior_seq + 1
 
         turns = (
@@ -999,6 +1014,8 @@ class LibrarianProvider(_Base):
                 tool_calls=tool_calls if isinstance(tool_calls, list) else None,
             )
         )
+        if not share:
+            turns = [t for t in turns if t.get("role") != "tool"]
         history = _privacy.privacy_history(conv_id, self._env, hermes_home=home)
         if ended and not turns and usage_raw is None:
             active = bool(len(history) % 2)
@@ -1038,16 +1055,26 @@ class LibrarianProvider(_Base):
 
         # Do not ship `ended: true` while inside a private span (or on never-public sessions).
         emit_ended = ended and not (allow_private and end_private)
-        project = _privacy.derive_project(cwd)
-        machine = _privacy.derive_machine(override=self._config.machine if self._config else None)
+        # Without the profile's opt-in, send only what 1.54.6 sent: no machine label,
+        # no tool breadcrumbs, and a project only inside a git repo.
+        project = _privacy.derive_project(cwd, git_only=not share)
+        machine = (
+            _privacy.derive_machine(override=self._config.machine if self._config else None)
+            if share
+            else None
+        )
 
         try:
             canonical = str(UUID(conv_id)).lower() == conv_id.lower()
         except ValueError:
             canonical = False
-        label = re.sub(r"[^a-zA-Z0-9._-]", "_", machine) or "unknown"
+        prefix = (
+            "hermes:" + (re.sub(r"[^a-zA-Z0-9._-]", "_", machine) or "unknown") + ":"
+            if machine
+            else "hermes:"
+        )
         deltas = _capture.build_v2_deltas(
-            conv_id=conv_id if canonical else f"hermes:{label}:{conv_id}"[:180],
+            conv_id=conv_id if canonical else f"{prefix}{conv_id}"[:180],
             seq=next_seq,
             public_turns=filtered["public_turns"],
             public_usage=filtered["public_usage"],

@@ -334,13 +334,15 @@ def _find_git_root(cwd: Path) -> Path | None:
     return None
 
 
-def derive_project(cwd: str | None) -> str | None:
-    """Return the git repo basename (or cwd basename) for project attribution."""
+def derive_project(cwd: str | None, *, git_only: bool = False) -> str | None:
+    """Return the git repo basename (or, unless ``git_only``, the cwd basename)."""
     if not cwd or not isinstance(cwd, str) or not cwd.strip():
         return None
     try:
         resolved = Path(cwd.strip()).resolve()
         git_root = _find_git_root(resolved)
+        if git_only and git_root is None:
+            return None
         label = (git_root or resolved).name.strip()[:200]
         return label or None
     except OSError:
