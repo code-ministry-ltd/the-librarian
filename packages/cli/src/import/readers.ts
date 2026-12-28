@@ -108,6 +108,8 @@ function toIso(value: unknown): string | null {
 function namespaceConvId(harness: HarnessId, machine: string, rawId: string): string {
   const cleaned = rawId.trim();
   if (UUID_RE.test(cleaned)) return cleaned;
+  // Hermes matches its live plugin, which keeps the hostname out of the ID.
+  if (harness === "hermes") return `hermes:${cleaned}`.slice(0, 180);
   const safeMachine = machine.replace(/[^a-zA-Z0-9._-]/g, "_") || "unknown";
   return `${harness}:${safeMachine}:${cleaned}`.slice(0, 180);
 }

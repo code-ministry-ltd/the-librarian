@@ -34,7 +34,7 @@ If your shell exports `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MO
 
 Some places still use variables of their own:
 
-- **Hermes:** Run `hermes memory setup` in each profile to select its Librarian URL and agent token. Set the optional machine label there. The Hermes plugin only reads `autoSave: false` from this file to stop automatic capture. It also honors the profile’s *Auto-Capture Turns* setting and `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in its `.env`.
+- **Hermes:** Run `hermes memory setup` in each profile to select its Librarian URL and agent token. Set the optional machine label there; the profile sends it only after you turn on *Share Machine and Tool Details*. `librarian import --harness hermes` doesn't read that setting: it sends the machine label, folder-name projects and tool breadcrumbs for imported sessions. The Hermes plugin only reads `autoSave: false` from this file to stop automatic capture. It also honors the profile’s *Auto-Capture Turns* setting and `LIBRARIAN_AUTO_SAVE=false` or `LIBRARIAN_ALLOW_PRIVATE_MODE=false` in its `.env`.
 - **Plugin manifests:** the Claude Code plugin's `.mcp.json` and the Antigravity plugin's `mcp_config.json` can only fill in values from environment variables. Use `librarian install` instead, which writes the address and token directly.
 
 ## What else is where

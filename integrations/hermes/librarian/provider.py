@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 import urllib.parse
@@ -112,7 +111,10 @@ def config_schema() -> list[dict[str, Any]]:
         },
         {
             "key": "machine",
-            "description": "Optional machine label override (defaults to hostname)",
+            "description": (
+                "Optional machine label override (defaults to hostname; "
+                "sent only with share_metadata)"
+            ),
             "required": False,
             "secret": False,
         },
@@ -1068,13 +1070,9 @@ class LibrarianProvider(_Base):
             canonical = str(UUID(conv_id)).lower() == conv_id.lower()
         except ValueError:
             canonical = False
-        prefix = (
-            "hermes:" + (re.sub(r"[^a-zA-Z0-9._-]", "_", machine) or "unknown") + ":"
-            if machine
-            else "hermes:"
-        )
         deltas = _capture.build_v2_deltas(
-            conv_id=conv_id if canonical else f"{prefix}{conv_id}"[:180],
+            # The same ID with or without share_metadata, and the same as the CLI importer.
+            conv_id=conv_id if canonical else f"hermes:{conv_id}"[:180],
             seq=next_seq,
             public_turns=filtered["public_turns"],
             public_usage=filtered["public_usage"],
