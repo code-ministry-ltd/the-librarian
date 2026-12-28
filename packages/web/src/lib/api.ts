@@ -27,7 +27,6 @@ export interface AuthMeResponse {
   authenticated: boolean;
   mode: "self-hosted" | "cloud";
   role?: "owner" | "admin" | "member";
-  titler_configured?: boolean;
   email?: string;
 }
 
@@ -42,13 +41,6 @@ export interface PricingResponse {
   version: string;
   defaults: Record<string, ModelPrice>;
   overrides: Record<string, ModelPrice>;
-}
-
-export interface PublicTitlerConfigResponse {
-  configured: boolean;
-  base_url: string | null;
-  model: string | null;
-  has_api_key: boolean;
 }
 
 export interface DevicesResponse {
@@ -133,9 +125,6 @@ export interface LibrarianApiClient {
     opts?: { mode?: "window" | "resume"; from_seq?: number; to_seq?: number },
   ) => Promise<ReadSessionItemResult>;
   deleteSession: (sessionId: string) => Promise<{ deleted: boolean }>;
-  titleSession: (
-    sessionId: string,
-  ) => Promise<{ title: string; summary: string | null; source: "llm" | "fallback" }>;
   getUsageAnalytics: (params?: UsageParams) => Promise<UsageAnalyticsResult>;
   getMcpAnalytics: (params?: McpParams) => Promise<McpAnalyticsResult>;
   getPrimer: () => Promise<PrimerResponse>;
@@ -144,13 +133,6 @@ export interface LibrarianApiClient {
   savePricing: (overrides: Record<string, ModelPrice>) => Promise<PricingResponse>;
   getSettings: () => Promise<ShelfSettings>;
   saveSettings: (patch: Partial<ShelfSettings>) => Promise<ShelfSettings>;
-  getTitlerConfig: () => Promise<PublicTitlerConfigResponse>;
-  saveTitlerConfig: (payload: {
-    base_url?: string;
-    model?: string;
-    api_key?: string;
-    clear?: boolean;
-  }) => Promise<PublicTitlerConfigResponse>;
   getDevices: () => Promise<DevicesResponse>;
   createPairingCode: () => Promise<PairingCodeResponse>;
   revokeDevice: (deviceId: string) => Promise<{ revoked: boolean }>;
@@ -254,10 +236,6 @@ export function createLibrarianApiClient(
       requestJson<{ deleted: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}`, {
         method: "DELETE",
       }),
-    titleSession: (sessionId) =>
-      requestJson(`/api/sessions/${encodeURIComponent(sessionId)}/title`, {
-        method: "POST",
-      }),
     getUsageAnalytics: (params = {}) =>
       requestJson<UsageAnalyticsResult>(
         `/api/analytics/usage${buildQuery({
@@ -293,12 +271,6 @@ export function createLibrarianApiClient(
       requestJson<ShelfSettings>("/api/settings", {
         method: "PUT",
         body: JSON.stringify(patch),
-      }),
-    getTitlerConfig: () => requestJson<PublicTitlerConfigResponse>("/api/config/titler"),
-    saveTitlerConfig: (payload) =>
-      requestJson<PublicTitlerConfigResponse>("/api/config/titler", {
-        method: "PUT",
-        body: JSON.stringify(payload),
       }),
     getDevices: () => requestJson<DevicesResponse>("/api/devices"),
     createPairingCode: () =>

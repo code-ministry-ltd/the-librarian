@@ -9,164 +9,25 @@ import { migrate, LATEST_SCHEMA_VERSION } from "../src/db/migrate.js";
 import type { SqlDb } from "../src/db/types.js";
 import { createLibrarianApp, MAX_TRANSCRIPT_BODY_BYTES } from "../src/http-app.js";
 import { MAX_JSON_BODY_BYTES } from "../src/http-body.js";
-import { deleteSession, ingestTranscriptDelta } from "../src/ingest.js";
+import { deleteSession } from "../src/ingest.js";
 import { createCoreToolRegistry, MCP_PROTOCOL_VERSION } from "../src/mcp-server.js";
 import { DEFAULT_PRIMER } from "../src/primer.js";
 import { HourlyRowsReadBudget } from "../src/sql-guard.js";
-import {
-  buildSessionSkeleton,
-  parseTitlerResponse,
-  TITLER_MAX_OUTPUT_TOKENS,
-  TITLER_MAX_SKELETON_CHARS,
-  TITLER_MAX_SUMMARY_CHARS,
-  TITLER_MAX_TITLE_CHARS,
-  titleSession,
-  type LlmClient,
-} from "../src/titler.js";
 
 /**
  * Shared real-SQLite + real Hono `app.fetch()` contract for:
- * - Bounded session titler (`buildSessionSkeleton`, `parseTitlerResponse`, `titleSession`)
  * - Fast analytics over `usage_daily` & `mcp_events`
  * - Streamable HTTP MCP handler + pluggable `ToolRegistry`
  * - Hono HTTP router with `AuthContext` seam (`/healthz`, `/primer.md`, `/mcp`, `/transcript`, `/api/*`).
  *
  * Executed on BOTH Node (`node:sqlite` with `readOnly: true`) and Cloudflare `workerd` DO SQLite.
  */
-export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Promise<void> {
+export async function runAnalyticsHttpContract(createDb: () => SqlDb): Promise<void> {
   const db = createDb();
   migrate(db);
 
   // -------------------------------------------------------------------------
-  // 1. Bounded session titler (<=8,000-char skeleton + 120-token LLM + zero-AI fallback)
-  // -------------------------------------------------------------------------
-  const hugeTurns = [
-    {
-      seq: 1,
-      role: "user" as const,
-      ts: "2026-12-10T09:00:00.000Z",
-      text: `Opening goal: migrate auth to magic links. ${"a".repeat(2000)}`,
-    },
-    {
-      seq: 2,
-      role: "assistant" as const,
-      ts: "2026-12-10T09:01:00.000Z",
-      text: `Initial plan drafted. ${"b".repeat(2000)}`,
-    },
-    {
-      seq: 3,
-      role: "tool" as const,
-      ts: "2026-12-10T09:02:00.000Z",
-      text: "read_file(/repo/src/auth.ts, 120 lines) -> ok",
-      tool_name: "read_file",
-      tool_ok: true,
-    },
-    ...Array.from({ length: 24 }, (_, idx) => ({
-      seq: 4 + idx,
-      role: "user" as const,
-      ts: `2026-12-10T09:${String(3 + idx).padStart(2, "0")}:00.000Z`,
-      text: `Middle iteration ${idx + 1}: refine passkey verification ${"m".repeat(400)}`,
-    })),
-    {
-      seq: 28,
-      role: "assistant" as const,
-      ts: "2026-12-10T09:40:00.000Z",
-      text: `Final verification: all passkey and magic-link tests pass. ${"z".repeat(2000)}`,
-    },
-  ];
-
-  ingestTranscriptDelta(db, {
-    conv_id: "sess-huge",
-    harness: "claude",
-    project: "the-librarian-cloud",
-    machine: "workstation",
-    turns: hugeTurns,
-    ended: true,
-  });
-
-  const skeleton = buildSessionSkeleton(db, "sess-huge");
-  expect(skeleton).not.toBeNull();
-  expect(skeleton!.length).toBeLessThanOrEqual(TITLER_MAX_SKELETON_CHARS);
-  // Preserves markdown structure & newlines in metadata block.
-  expect(skeleton).toContain("# Session Metadata\nharness=claude project=the-librarian-cloud");
-  expect(skeleton).toContain("\ntouched: read_file(/repo/src/auth.ts");
-  expect(skeleton).toContain("Opening goal: migrate auth to magic links.");
-  expect(skeleton).toContain("Final verification: all passkey and magic-link tests pass.");
-  expect(buildSessionSkeleton(db, "does-not-exist")).toBeNull();
-  expect(await titleSession(db, "does-not-exist", { llmClient: null })).toBeNull();
-
-  // Parse fenced JSON + clamp oversized title/summary.
-  const parsedFence = parseTitlerResponse(
-    `\`\`\`json\n{"title": "${"T".repeat(120)}", "summary": "${"S".repeat(320)}"}\n\`\`\``,
-  );
-  expect(parsedFence?.title.length).toBeLessThanOrEqual(TITLER_MAX_TITLE_CHARS);
-  expect(parsedFence?.summary.length).toBeLessThanOrEqual(TITLER_MAX_SUMMARY_CHARS);
-  expect(parseTitlerResponse("not valid json")).toBeNull();
-
-  // Zero-AI fallback returns first_prompt without calling any LLM.
-  const zeroAi = await titleSession(db, "sess-huge", {
-    llmClient: null,
-    nowIso: "2026-12-10T10:00:00.000Z",
-  });
-  expect(zeroAi?.source).toBe("fallback");
-  expect(zeroAi?.title).toContain("Opening goal: migrate auth");
-  expect(zeroAi?.summary).toBeNull();
-
-  // Single bounded LLM call (maxTokens === 120, prompt <= 8,000 chars) persists title + summary.
-  const capturedCalls: { maxTokens: number; promptLen: number }[] = [];
-  const fakeLlm: LlmClient = {
-    async complete(req) {
-      capturedCalls.push({ maxTokens: req.maxTokens, promptLen: req.prompt.length });
-      return {
-        text: JSON.stringify({
-          title: "Migrate Cloud auth to magic links & passkeys",
-          summary:
-            "Replaced Google OAuth with Cloudflare native email magic links and WebAuthn passkeys. All auth tests pass.",
-        }),
-      };
-    },
-  };
-
-  const titled = await titleSession(db, "sess-huge", {
-    llmClient: fakeLlm,
-    nowIso: "2026-12-10T10:05:00.000Z",
-  });
-  expect(capturedCalls).toHaveLength(1);
-  expect(capturedCalls[0]?.maxTokens).toBe(TITLER_MAX_OUTPUT_TOKENS);
-  expect(capturedCalls[0]?.promptLen).toBeLessThanOrEqual(TITLER_MAX_SKELETON_CHARS);
-  expect(titled?.source).toBe("llm");
-  expect(titled?.title).toBe("Migrate Cloud auth to magic links & passkeys");
-  expect(titled?.summary).toContain("WebAuthn passkeys");
-
-  // Verify title, summary, and settled_at were actually persisted in SQLite.
-  const persisted = db.queryReadOnly<{
-    title: string | null;
-    summary: string | null;
-    settled_at: string | null;
-  }>(`SELECT title, summary, settled_at FROM sessions WHERE id = ?`, ["sess-huge"]).rows[0];
-  expect(persisted?.title).toBe("Migrate Cloud auth to magic links & passkeys");
-  expect(persisted?.summary).toContain("WebAuthn passkeys");
-  expect(persisted?.settled_at).toBe("2026-12-10T10:00:00.000Z");
-
-  // Throwing or malformed LLM degrades gracefully to fallback without crashing.
-  const brokenLlm: LlmClient = {
-    async complete() {
-      throw new Error("provider down");
-    },
-  };
-  const graceful = await titleSession(db, "sess-huge", { llmClient: brokenLlm });
-  expect(graceful?.source).toBe("fallback");
-
-  const malformedLlm: LlmClient = {
-    async complete() {
-      return { text: "sorry, I cannot output JSON right now" };
-    },
-  };
-  const gracefulMalformed = await titleSession(db, "sess-huge", { llmClient: malformedLlm });
-  expect(gracefulMalformed?.source).toBe("fallback");
-
-  // -------------------------------------------------------------------------
-  // 2. Shared Hono HTTP router + AuthContext seam + Streamable HTTP MCP + Pluggable ToolRegistry
+  // 1. Shared Hono HTTP router + AuthContext seam + Streamable HTTP MCP + Pluggable ToolRegistry
   // -------------------------------------------------------------------------
   const registry = createCoreToolRegistry(db);
   // Prove Cloud/extensions can plug in an extra tool cleanly without forking core.
@@ -207,7 +68,6 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   const app = createLibrarianApp({
     db,
     toolRegistry: registry,
-    llmClient: fakeLlm,
     extendApp(extra) {
       extra.get("/api/ext-ping", (c) => c.json({ ok: true, member: c.get("auth").memberId }));
     },
@@ -345,7 +205,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   for (const [path, payload] of [
     ["/api/primer", { addendum: "hacked" }],
     ["/api/pricing", { overrides: {} }],
-    ["/api/settings", { summaries_enabled: true }],
+    ["/api/settings", { retention_days: 30 }],
   ] as const) {
     const memberMut = await app.fetch(
       new Request(`http://librarian.local${path}`, {
@@ -731,7 +591,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   expect(JSON.parse(callExtJson.result.content[0]!.text)).toEqual({ pong: true });
 
   // -------------------------------------------------------------------------
-  // 3. Analytics over `usage_daily` & `mcp_events` + Pricing Overrides + Settings API
+  // 2. Analytics over `usage_daily` & `mcp_events` + Pricing Overrides + Settings API
   // -------------------------------------------------------------------------
   const usageStats = getUsageAnalytics(db, { month: "2026-12" });
   expect(usageStats.month).toBe("2026-12");
@@ -863,7 +723,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   expect(await mcpHttpRes.json()).toMatchObject({ overview: { total_calls: 5 } });
 
   // Dashboard session routes: `/api/sessions`, `/api/sessions/search` (FTS, exact, 400, 429),
-  // `/api/sessions/:id` (window + resume), `POST /api/sessions/:id/title` (200 + 404 + RBAC 403),
+  // `/api/sessions/:id` (window + resume),
   // `GET/PUT /api/settings`, `DELETE /api/sessions/:id` (RBAC 403 + 200 + 404).
   const listHttpRes = await app.fetch(
     new Request("http://librarian.local/api/sessions?project=the-librarian&sort=newest", {
@@ -924,15 +784,7 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   expect(readResumeRes.status).toBe(200);
   expect(await readResumeRes.json()).toMatchObject({ found: true, mode: "resume" });
 
-  // RBAC: `role: "member"` (bob) cannot title or delete alice's session.
-  const memberTitleRes = await app.fetch(
-    new Request("http://librarian.local/api/sessions/http-pi-1/title", {
-      method: "POST",
-      headers: memberHeaders,
-    }),
-  );
-  expect(memberTitleRes.status).toBe(403);
-
+  // RBAC: `role: "member"` (bob) cannot delete alice's session.
   const memberDelRes = await app.fetch(
     new Request("http://librarian.local/api/sessions/http-pi-1", {
       method: "DELETE",
@@ -941,29 +793,11 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
   );
   expect(memberDelRes.status).toBe(403);
 
-  const ownerTitleRes = await app.fetch(
-    new Request("http://librarian.local/api/sessions/http-pi-1/title", {
-      method: "POST",
-      headers: authedHeaders,
-    }),
-  );
-  expect(ownerTitleRes.status).toBe(200);
-  expect(await ownerTitleRes.json()).toMatchObject({ source: "llm" });
-
-  const missingTitleRes = await app.fetch(
-    new Request("http://librarian.local/api/sessions/no-such-session/title", {
-      method: "POST",
-      headers: authedHeaders,
-    }),
-  );
-  expect(missingTitleRes.status).toBe(404);
-
   const settingsGetBefore = await app.fetch(
     new Request("http://librarian.local/api/settings", { headers: authedHeaders }),
   );
   expect(settingsGetBefore.status).toBe(200);
   expect(await settingsGetBefore.json()).toEqual({
-    summaries_enabled: false,
     tool_breadcrumbs_enabled: true,
     retention_days: null,
   });
@@ -972,12 +806,11 @@ export async function runTitlerAnalyticsHttpContract(createDb: () => SqlDb): Pro
     new Request("http://librarian.local/api/settings", {
       method: "PUT",
       headers: authedHeaders,
-      body: JSON.stringify({ summaries_enabled: true, retention_days: 90 }),
+      body: JSON.stringify({ retention_days: 90 }),
     }),
   );
   expect(settingsPut.status).toBe(200);
   expect(await settingsPut.json()).toEqual({
-    summaries_enabled: true,
     tool_breadcrumbs_enabled: true,
     retention_days: 90,
   });

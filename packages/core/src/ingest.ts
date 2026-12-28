@@ -63,6 +63,8 @@ export interface TranscriptDeltaInput {
   seq?: number | undefined;
   project?: string | null | undefined;
   machine?: string | null | undefined;
+  /** Title the harness's own transcript gives the session. Clients omit it once a session has been private. */
+  title?: string | null | undefined;
   member_id?: string | null | undefined;
   source?: SessionSource | undefined;
   is_private?: boolean | undefined;
@@ -186,11 +188,21 @@ function normalizeOptionalString(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function deriveFirstPrompt(redactedUserText: string): string | null {
-  const collapsed = redactedUserText.replace(/\s+/g, " ").trim();
+function toHeadline(redactedText: string): string | null {
+  const collapsed = redactedText.replace(/\s+/g, " ").trim();
   if (!collapsed) return null;
   if (collapsed.length <= MAX_FIRST_PROMPT_CHARS) return collapsed;
   return `${collapsed.slice(0, MAX_FIRST_PROMPT_CHARS - 1).trimEnd()}…`;
+}
+
+/** Claude Code records slash and shell commands as tagged user turns. They only name a session if they carry a request. */
+function deriveFirstPrompt(redactedUserText: string): string | null {
+  if (!/^\s*<(?:command-|local-command-|bash-)/.test(redactedUserText)) {
+    return toHeadline(redactedUserText);
+  }
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(redactedUserText)?.[1]?.trim();
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(redactedUserText)?.[1]?.trim();
+  return args ? toHeadline(`${name ?? ""} ${args}`) : null;
 }
 
 function normalizeToolOk(value: unknown, role: TurnRole): number | null {
@@ -316,6 +328,7 @@ function upsertSessionAndTurns(
     harness: string;
     project: string | null;
     machine: string | null;
+    title: string | null;
     source: SessionSource;
     ended: boolean;
     deltaSeq: number | null;
@@ -432,7 +445,8 @@ function upsertSessionAndTurns(
        last_seq            = MAX(last_seq, ?),
        last_compaction_seq = COALESCE(?, last_compaction_seq),
        turn_count          = ?,
-       first_prompt        = COALESCE(first_prompt, ?)
+       first_prompt        = COALESCE(first_prompt, ?),
+       title               = COALESCE(?, title)
      WHERE id = ?`,
     [
       params.memberId,
@@ -444,6 +458,7 @@ function upsertSessionAndTurns(
       lastCompactionSeq,
       turnCount,
       firstPrompt,
+      params.title,
       params.sessionId,
     ],
   );
@@ -770,6 +785,7 @@ export function ingestTranscriptDelta(
         harness,
         project,
         machine,
+        title: toHeadline(redactSecrets(normalizeOptionalString(delta.title) ?? "").redacted),
         source,
         ended: delta.ended === true,
         deltaSeq,

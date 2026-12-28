@@ -1,6 +1,6 @@
 import { createCordisDecoder } from "./cordis-events.mjs";
 import { extractAntigravityEvents } from "./antigravity.mjs";
-import { extractClaudeEvents } from "./claude.mjs";
+import { extractClaudeEvents, extractClaudeTitle } from "./claude.mjs";
 // Historical v2 transcript + tool-breadcrumb + token-usage readers for `librarian import`.
 // Supports all 8 harnesses: Claude Code, Codex, OpenCode, Pi, Hermes, Antigravity,
 // Aeven, and DeepSeek Harness.
@@ -64,6 +64,7 @@ export interface ImportedConversation {
   readonly convId: string;
   readonly machine: string;
   readonly project?: string | undefined;
+  readonly title?: string | undefined;
   readonly endedAt: string;
   readonly publicTurns: readonly TranscriptTurnInput[];
   readonly publicUsage: readonly UsageEventInput[];
@@ -256,6 +257,11 @@ function readHookSnapshot(
     events,
     cwd,
     explicit,
+    // A title can describe any part of the session, so one that was ever private has none.
+    title:
+      harness === "claude" && !privacyHistory(env, harness, id).length
+        ? (extractClaudeTitle(records) ?? undefined)
+        : undefined,
     authoritative:
       !truncated &&
       Date.now() - before.mtimeMs > 300000 &&
@@ -301,7 +307,12 @@ function readClaudeHistory(opts: ReadHarnessOptions = {}): HarnessReadResult {
           allowPrivateMode: allowPrivate,
           sinceIso: opts.since,
         });
-        if (conv) conversations.push({ ...conv, authoritative: source.authoritative });
+        if (conv)
+          conversations.push({
+            ...conv,
+            title: source.title,
+            authoritative: source.authoritative,
+          });
       } catch (err) {
         problems.push(`${file}: ${(err as Error).message}`);
       }

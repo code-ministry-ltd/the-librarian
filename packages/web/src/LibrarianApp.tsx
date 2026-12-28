@@ -32,7 +32,7 @@ export interface LibrarianAppProps {
   apiBaseUrl?: string | undefined;
   /** Optional custom API client override (useful in Cloud or tests). */
   apiClient?: LibrarianApiClient | undefined;
-  /** Runtime product mode (`self-hosted` default, `cloud` hides self-hosted pairing/titler panels). */
+  /** Runtime product mode (`self-hosted` default, `cloud` hides self-hosted pairing panels). */
   mode?: "self-hosted" | "cloud" | undefined;
   /** Optional pluggable Cloud extension tabs (e.g. Security/Passkeys, Billing, Org Teams). */
   extensions?: readonly WebExtensionTab[] | undefined;

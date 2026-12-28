@@ -19,7 +19,6 @@ export {
   type PairingCodeResponse,
   type PricingResponse,
   type PrimerResponse,
-  type PublicTitlerConfigResponse,
   type SessionListParams,
   type SessionSearchParams,
   type UsageParams,

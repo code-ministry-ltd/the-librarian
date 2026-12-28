@@ -18,7 +18,7 @@ import {
   resolveAllowPrivateMode,
 } from "./capture-helpers.mjs";
 import { cursorPath, freshCursor, readCursor, writeCursor } from "./cursor.mjs";
-import { extractClaudeEvents } from "./transcript.mjs";
+import { extractClaudeEvents, extractClaudeTitle } from "./transcript.mjs";
 
 const PRUNE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SHIP_BYTES = 256 * 1024;
@@ -119,8 +119,9 @@ export async function runCapture(hook, env, deps = {}) {
         seenUsageIds: cursor.seenUsageIds,
       });
 
+      const history = privacyHistory(env, "claude", sessionId);
       const tracker = createPrivateTracker({
-        history: privacyHistory(env, "claude", sessionId),
+        history,
         startTurnSeq: cursor.turnSeq,
         allowPrivateMode,
       });
@@ -143,6 +144,9 @@ export async function runCapture(hook, env, deps = {}) {
         publicUsage,
         privateUsage,
       });
+      // A title can describe any part of the session, so one that was ever private sends none.
+      const title = history.length ? null : extractClaudeTitle(entries);
+      if (publicPayload && title) publicPayload.title = title;
 
       if (!publicPayload && !privateUsagePayload) {
         cursor = {

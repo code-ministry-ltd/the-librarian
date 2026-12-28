@@ -34,20 +34,16 @@ describe("config.ts & static.ts invariants (Layer 1 unit tests)", () => {
     expect(paired.ok).toBe(true);
     if (!paired.ok) return;
 
-    store1.setTitlerLlm({ baseUrl: "http://marvin:8080/v1/", model: "qwen3.8-flash-next" });
-
-    // Loosen permissions to simulate a manually edited file, then reload.
+    // Leave behind a 2.1 titling model and loosen permissions, then reload.
+    const saved = JSON.parse(fs.readFileSync(store1.configPath, "utf8")) as object;
+    const titlerLlm = { baseUrl: "http://127.0.0.1/v1", model: "old", apiKey: "leftover-key" };
+    fs.writeFileSync(store1.configPath, JSON.stringify({ ...saved, titlerLlm }));
     fs.chmodSync(store1.configPath, 0o644);
     const store2 = openConfigStore(dir);
     expect(fs.statSync(store2.configPath).mode & 0o777).toBe(0o600);
     expect(store2.getConfig().adminToken).toBe(firstToken);
     expect(store2.verifyToken(paired.token)).toMatchObject({ valid: true, kind: "device" });
-    expect(store2.getPublicTitlerConfig()).toEqual({
-      configured: true,
-      base_url: "http://marvin:8080/v1",
-      model: "qwen3.8-flash-next",
-      has_api_key: false,
-    });
+    expect(fs.readFileSync(store2.configPath, "utf8")).not.toContain("titlerLlm");
   });
 
   it("createDevice mints a persisted member token (never admin), trims labels and refuses blank ones", () => {
@@ -99,17 +95,6 @@ describe("config.ts & static.ts invariants (Layer 1 unit tests)", () => {
       ok: false,
       code: "INVALID_CODE",
     });
-  });
-
-  it("rejects invalid titler baseUrl schemes and embedded credentials", () => {
-    const dir = makeTempDir("librarian-cfg-llm-");
-    const store = openConfigStore(dir);
-    expect(() => store.setTitlerLlm({ baseUrl: "file:///etc/passwd", model: "x" })).toThrow(
-      /http/i,
-    );
-    expect(() =>
-      store.setTitlerLlm({ baseUrl: "https://user:pass@example.com/v1", model: "x" }),
-    ).toThrow(/credentials/i);
   });
 
   it("blocks extensionless traversal, null bytes, and symlinks pointing outside staticDir", () => {

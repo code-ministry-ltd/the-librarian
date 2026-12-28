@@ -2,7 +2,7 @@
 //
 // Identical routes serve BOTH self-hosted Node (`@the-librarian/server-node`)
 // and Cloudflare Workers / Durable Objects (`the-librarian-cloud`), separated
-// cleanly by the injected `AuthContext` seam and optional `ToolRegistry` / `LlmClient`.
+// cleanly by the injected `AuthContext` seam and optional `ToolRegistry`.
 
 import { createTranscriptReceiver } from "./transcript-upload.js";
 import { Hono } from "hono";
@@ -33,20 +33,17 @@ import {
 } from "./primer.js";
 import { listSessions, readSession, RetrievalError, searchSessions } from "./retrieval.js";
 import { HourlyRowsReadBudget, SqlGuardError, type RowsReadBudget } from "./sql-guard.js";
-import { titleSession, type LlmClient } from "./titler.js";
 
 export const MAX_TRANSCRIPT_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB
 
 export const SETTINGS_META_KEY = "shelf_settings";
 
 export interface ShelfSettings {
-  summaries_enabled: boolean;
   tool_breadcrumbs_enabled: boolean;
   retention_days: number | null;
 }
 
 export const DEFAULT_SHELF_SETTINGS: Readonly<ShelfSettings> = {
-  summaries_enabled: false,
   tool_breadcrumbs_enabled: true,
   retention_days: null,
 };
@@ -72,8 +69,6 @@ export interface LibrarianAppDeps {
   toolRegistry?: ToolRegistry | undefined;
   /** Optional hourly SQL rowsRead budget (defaults to a fresh `HourlyRowsReadBudget`). */
   sqlBudget?: RowsReadBudget | undefined;
-  /** Optional bounded LLM client for manual/on-demand session titling (`POST /api/sessions/:id/title`). */
-  llmClient?: LlmClient | null | undefined;
   /** Optional hook to mount extra runtime-specific routes (e.g. Cloud billing/teams, self-hosted pairing/export). */
   extendApp?: ((app: Hono<{ Variables: { auth: AuthContext } }>) => void) | undefined;
   serverVersion?: string | undefined;
@@ -94,10 +89,6 @@ export function readShelfSettings(db: SqlDb): ShelfSettings {
         ? parsed.retention_days
         : null;
     return {
-      summaries_enabled:
-        typeof parsed.summaries_enabled === "boolean"
-          ? parsed.summaries_enabled
-          : DEFAULT_SHELF_SETTINGS.summaries_enabled,
       tool_breadcrumbs_enabled:
         typeof parsed.tool_breadcrumbs_enabled === "boolean"
           ? parsed.tool_breadcrumbs_enabled
@@ -127,10 +118,6 @@ export function writeShelfSettings(db: SqlDb, patch: Partial<ShelfSettings>): Sh
     }
   }
   const next: ShelfSettings = {
-    summaries_enabled:
-      typeof patch.summaries_enabled === "boolean"
-        ? patch.summaries_enabled
-        : current.summaries_enabled,
     tool_breadcrumbs_enabled:
       typeof patch.tool_breadcrumbs_enabled === "boolean"
         ? patch.tool_breadcrumbs_enabled
@@ -430,25 +417,6 @@ export function createLibrarianApp(
     }
     const res = deleteSession(deps.db, sessionId);
     if (!res.deleted) {
-      return c.json({ error: "NOT_FOUND", message: "Session not found." }, 404);
-    }
-    return c.json(res);
-  });
-
-  app.post("/api/sessions/:id/title", async (c) => {
-    const sessionId = c.req.param("id");
-    const access = canMutateSession(deps.db, sessionId, c.get("auth"));
-    if (access === "not_found") {
-      return c.json({ error: "NOT_FOUND", message: "Session not found." }, 404);
-    }
-    if (access === "forbidden") {
-      return c.json(
-        { error: "FORBIDDEN", message: "Members can only title their own sessions." },
-        403,
-      );
-    }
-    const res = await titleSession(deps.db, sessionId, { llmClient: deps.llmClient });
-    if (!res) {
       return c.json({ error: "NOT_FOUND", message: "Session not found." }, 404);
     }
     return c.json(res);

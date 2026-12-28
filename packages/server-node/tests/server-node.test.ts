@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -129,7 +128,6 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
       authenticated: true,
       mode: "self-hosted",
       role: "owner",
-      titler_configured: false,
     });
 
     const logoutRes = await fetch(`${srv.url}/api/auth/logout`, { method: "POST" });
@@ -246,8 +244,6 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
     for (const [method, endpoint] of [
       ["GET", "/api/devices"],
       ["POST", "/api/pairing/code"],
-      ["GET", "/api/config/titler"],
-      ["PUT", "/api/config/titler"],
       ["GET", "/api/export/sqlite"],
       ["GET", "/api/export/jsonl"],
       ["PUT", "/api/primer"],
@@ -304,56 +300,8 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
     expect(sawRateLimit).toBe(true);
   });
 
-  it("wires live titler config (origin-isolated API key), retention-first scheduler, and full JSONL/SQLite exports", async () => {
+  it("prunes past the retention period and serves full JSONL/SQLite exports", async () => {
     const dataDir = makeTempDir("librarian-srv-maint-");
-
-    // Two real local OpenAI-compatible mock endpoints to verify API-key origin isolation.
-    const llmRequests: {
-      server: "A" | "B";
-      auth: string | undefined;
-      model: string;
-      maxTokens: number;
-    }[] = [];
-    const makeMockLlm = (tag: "A" | "B") =>
-      http.createServer(async (req, res) => {
-        const chunks: Buffer[] = [];
-        for await (const c of req) chunks.push(c as Buffer);
-        const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
-          model: string;
-          max_tokens: number;
-        };
-        llmRequests.push({
-          server: tag,
-          auth: req.headers.authorization,
-          model: parsed.model,
-          maxTokens: parsed.max_tokens,
-        });
-        res.statusCode = 200;
-        res.setHeader("content-type", "application/json");
-        res.end(
-          JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: JSON.stringify({
-                    title: "Fix WAL checkpoint race on shutdown",
-                    summary:
-                      "Added explicit TRUNCATE WAL checkpoint before closing SQLite handles.",
-                  }),
-                },
-              },
-            ],
-          }),
-        );
-      });
-
-    const llmServerA = makeMockLlm("A");
-    const llmServerB = makeMockLlm("B");
-    rawHttpServers.push(llmServerA, llmServerB);
-    await new Promise<void>((resolve) => llmServerA.listen(0, "127.0.0.1", resolve));
-    await new Promise<void>((resolve) => llmServerB.listen(0, "127.0.0.1", resolve));
-    const portA = (llmServerA.address() as AddressInfo).port;
-    const portB = (llmServerB.address() as AddressInfo).port;
 
     const srv = await startLibrarianServer({
       dataDir,
@@ -369,7 +317,7 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
       "content-type": "application/json",
     };
 
-    // Ingest an expired unsettled session (45d old) and a recent idle session (2h old).
+    // Ingest an expired session (45d old) and a recent one (2h old).
     await fetch(`${srv.url}/transcript`, {
       method: "POST",
       headers,
@@ -382,7 +330,7 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
             seq: 1,
             role: "user",
             ts: "2026-10-20T10:00:00.000Z",
-            text: "Very old unsettled session to be pruned BEFORE titling.",
+            text: "Very old session to be pruned.",
           },
         ],
         usage: [
@@ -404,6 +352,7 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
       body: JSON.stringify({
         conv_id: "sess-recent",
         harness: "claude",
+        title: "Fix WAL checkpoint race on shutdown",
         project: "the-librarian",
         turns: [
           {
@@ -416,100 +365,20 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
       }),
     });
 
-    // Configure titler pointing at server A with an API key; verify GET hides raw key.
-    const apiKey = ["sk", "-local-", "marvin99"].join("");
-    const putA = await fetch(`${srv.url}/api/config/titler`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        base_url: `http://127.0.0.1:${portA}/v1`,
-        model: "qwen3.8-flash-next",
-        api_key: apiKey,
-      }),
-    });
-    expect(putA.status).toBe(200);
-    const getTitler = await fetch(`${srv.url}/api/config/titler`, { headers });
-    expect(await getTitler.json()).toEqual({
-      configured: true,
-      base_url: `http://127.0.0.1:${portA}/v1`,
-      model: "qwen3.8-flash-next",
-      has_api_key: true,
-    });
-
-    // Updating model on the SAME origin preserves the stored API key.
-    const putSameOrigin = await fetch(`${srv.url}/api/config/titler`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        base_url: `http://127.0.0.1:${portA}/v1`,
-        model: "qwen3.8-flash-next-v2",
-      }),
-    });
-    expect(await putSameOrigin.json()).toMatchObject({ has_api_key: true });
-
-    // Enable summaries + 30-day retention and run the live `srv.scheduler.runNow()`!
+    // Set 30-day retention and run the live `srv.scheduler.runNow()`!
     await fetch(`${srv.url}/api/settings`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ summaries_enabled: true, retention_days: 30 }),
+      body: JSON.stringify({ retention_days: 30 }),
     });
 
     const pass = await srv.scheduler.runNow(Date.parse("2026-12-14T08:00:00.000Z"));
-    // Retention pruned `sess-old` FIRST, so LLM was called ONLY once (for `sess-recent`, never `sess-old`).
-    expect(pass.prunedSessions).toBe(1);
-    expect(pass.settledCount).toBe(1);
-    expect(pass.llmTitledCount).toBe(1);
-    expect(llmRequests).toHaveLength(1);
-    expect(llmRequests[0]).toEqual({
-      server: "A",
-      auth: `Bearer ${apiKey}`,
-      model: "qwen3.8-flash-next-v2",
-      maxTokens: 120,
-    });
-
-    // Changing `base_url` to a DIFFERENT origin (port B) without passing `api_key` DROPS the old key!
-    const putDiffOrigin = await fetch(`${srv.url}/api/config/titler`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({
-        base_url: `http://127.0.0.1:${portB}/v1`,
-        model: "local-no-key",
-      }),
-    });
-    expect(await putDiffOrigin.json()).toMatchObject({ configured: true, has_api_key: false });
-
-    // Manual `POST /api/sessions/:id/title` hits server B with NO Authorization header!
-    const manualTitle = await fetch(`${srv.url}/api/sessions/sess-recent/title`, {
-      method: "POST",
-      headers,
-    });
-    expect(manualTitle.status).toBe(200);
-    expect(llmRequests).toHaveLength(2);
-    expect(llmRequests[1]).toEqual({
-      server: "B",
-      auth: undefined,
-      model: "local-no-key",
-      maxTokens: 120,
-    });
-
-    // Clearing titler via `{ clear: true }` disables it cleanly.
-    const cleared = await fetch(`${srv.url}/api/config/titler`, {
-      method: "PUT",
-      headers,
-      body: JSON.stringify({ clear: true }),
-    });
-    expect(await cleared.json()).toEqual({
-      configured: false,
-      base_url: null,
-      model: null,
-      has_api_key: false,
-    });
+    expect(pass).toEqual({ prunedSessions: 1 });
 
     // JSONL export preserves historical `usage_daily` rollup even after `sess-old` was retention-pruned!
     const jsonlRes = await fetch(`${srv.url}/api/export/jsonl`, { headers });
     const jsonlText = await jsonlRes.text();
     expect(jsonlText).not.toContain(adminToken);
-    expect(jsonlText).not.toContain(apiKey);
     const types = jsonlText
       .trim()
       .split("\n")
@@ -523,7 +392,6 @@ describe("@the-librarian/server-node (real HTTP + real Node node:sqlite)", () =>
     const sqliteBytes = Buffer.from(await sqliteRes.arrayBuffer());
     expect(sqliteBytes.subarray(0, 16).toString("utf8")).toBe("SQLite format 3\0");
     expect(sqliteBytes.includes(Buffer.from(adminToken))).toBe(false);
-    expect(sqliteBytes.includes(Buffer.from(apiKey))).toBe(false);
 
     const verifyCopy = path.join(makeTempDir("librarian-backup-check-"), "backup.sqlite");
     fs.writeFileSync(verifyCopy, sqliteBytes);

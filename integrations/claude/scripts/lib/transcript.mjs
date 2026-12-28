@@ -1,6 +1,6 @@
 // Claude Code v2 transcript parser (pure, testable, Node stdlib only).
 
-import { formatToolBreadcrumb } from "./capture-helpers.mjs";
+import { formatToolBreadcrumb, redactSecrets } from "./capture-helpers.mjs";
 
 const LF = 0x0a;
 
@@ -55,6 +55,16 @@ function extractToolResultText(content) {
     })
     .filter(Boolean)
     .join("\n");
+}
+
+/** The session's title: the user's own name for it if there is one, else the one Claude Code wrote. */
+export function extractClaudeTitle(entries) {
+  let custom, generated;
+  for (const e of entries) {
+    if (e?.type === "custom-title" && typeof e.customTitle === "string") custom = e.customTitle;
+    else if (e?.type === "ai-title" && typeof e.aiTitle === "string") generated = e.aiTitle;
+  }
+  return redactSecrets((custom?.trim() || generated?.trim()) ?? "").redacted || null;
 }
 
 /**

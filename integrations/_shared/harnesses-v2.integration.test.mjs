@@ -378,6 +378,68 @@ describe("v2 JS/TS harness adapters — real server-node + wire-level privacy (L
     }
   });
 
+  it("Claude Code: sends the transcript's title, prefers the user's own, and never sends one for a session that was ever private", async () => {
+    const srv = await bootServer();
+    const workDir = makeTempDir("librarian-claude-title-");
+    const env = {
+      ...configEnv({
+        mcpUrl: `${srv.url}/mcp`,
+        token: srv.configStore.getConfig().adminToken,
+        machine: "dev-laptop",
+      }),
+      HOME: workDir,
+      CLAUDE_PLUGIN_DATA: path.join(workDir, "plugin-data"),
+    };
+    const dir = path.join(workDir, ".claude", "projects", "app");
+    fs.mkdirSync(dir, { recursive: true });
+    const fakeKey = ["sk", "ant", "titletestsecret1234567890"].join("-");
+    const capture = async (id) => {
+      const file = path.join(dir, `${id}.jsonl`);
+      const rows = [
+        {
+          type: "user",
+          timestamp: "2026-12-10T09:00:00.000Z",
+          message: { role: "user", content: "Why do we hold a slot?" },
+        },
+        { type: "custom-title", customTitle: `Booking holds ${fakeKey}`, sessionId: id },
+        { type: "ai-title", aiTitle: "Explain slot holds", sessionId: id },
+      ];
+      fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
+      const spy = makeWireSpy();
+      const res = await runClaudeCapture(
+        { session_id: id, transcript_path: file, cwd: workDir, hook_event_name: "Stop" },
+        env,
+        { post: spy.post },
+      );
+      expect(res.posted).toBe(true);
+      return spy.sent.map((r) => r.payload);
+    };
+
+    expect((await capture("title-public"))[0].title).toBe("Booking holds [REDACTED:api-key]");
+
+    // The turn above is from before privacy was on, but the title may describe what came after.
+    boundaries(
+      env,
+      "claude",
+      "title-private",
+      Date.UTC(2026, 11, 10, 9, 2),
+      Date.UTC(2026, 11, 10, 9, 3),
+    );
+    const sent = JSON.stringify(await capture("title-private"));
+    expect(sent).toContain("Why do we hold a slot?");
+    expect(sent).not.toContain("Booking holds");
+    expect(sent).not.toContain("Explain slot holds");
+
+    // Importing past sessions follows the same rules.
+    const [history] = await readAllHarnesses(["claude"], { env, home: workDir });
+    expect(
+      Object.fromEntries(history.conversations.map((c) => [c.convId.split(":").pop(), c.title])),
+    ).toEqual({
+      "title-public": "Booking holds [REDACTED:api-key]",
+      "title-private": undefined,
+    });
+  });
+
   it("Claude Code: multi-turn incremental tailing, >2KB Write args sanitized in cursor, cross-window tool pairing, partial-failure retry idempotency, and wire-level privacy", async () => {
     const srv = await bootServer();
     const adminToken = srv.configStore.getConfig().adminToken;

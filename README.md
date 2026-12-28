@@ -92,7 +92,7 @@ Full parameters: [MCP tools reference](apps/docs/src/content/docs/reference/mcp-
 | Path | What it is |
 |---|---|
 | `packages/core` | Runtime-pure core (no `node:*` imports): schema, ingestion, the four tools, SQL guard, analytics, HTTP and MCP app. Tested on Node and Cloudflare `workerd`. |
-| `packages/server-node` | The self-hosted server: `node:sqlite`, config and pairing, retention and titling scheduler, exports, the dashboard. |
+| `packages/server-node` | The self-hosted server: `node:sqlite`, config and pairing, retention scheduler, exports, the dashboard. |
 | `packages/web` | The Reading Room dashboard (Vite + React), shared with the Cloud. |
 | `packages/cli` | `@the-librarian/cli`: `install`, `update`, `server`, `import`, `status`, `doctor`. |
 | `integrations/` | One integration per harness, plus `_shared` capture helpers copied into each. |

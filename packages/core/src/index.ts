@@ -167,19 +167,6 @@ export {
   type ValidatedSql,
 } from "./sql-guard.js";
 export {
-  buildSessionSkeleton,
-  parseTitlerResponse,
-  TITLER_MAX_MIDDLE_PROMPTS,
-  TITLER_MAX_OUTPUT_TOKENS,
-  TITLER_MAX_SKELETON_CHARS,
-  TITLER_MAX_SUMMARY_CHARS,
-  TITLER_MAX_TITLE_CHARS,
-  TITLER_MAX_TOUCHED_ITEMS,
-  titleSession,
-  type LlmClient,
-  type SessionTitleOutput,
-} from "./titler.js";
-export {
   formatToolBreadcrumb,
   MAX_TOOL_ARGS_CHARS,
   MAX_TOOL_FAILURE_DETAIL_CHARS,
