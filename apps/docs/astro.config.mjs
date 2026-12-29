@@ -1,4 +1,5 @@
 // @ts-check
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
@@ -17,6 +18,7 @@ export default defineConfig({
       description:
         "Operating guide for The Librarian 2.0 — lossless transcript memory, read-only SQL search, and token analytics for AI agents.",
       components: {
+        Head: "./src/components/Head.astro",
         SiteTitle: "./src/components/SiteTitle.astro",
         ThemeProvider: "./src/components/ThemeProvider.astro",
         Footer: "./src/components/Footer.astro",
@@ -183,5 +185,7 @@ export default defineConfig({
         },
       ],
     }),
+    // The 1.x docs are noindex, so keep them out of the sitemap too.
+    sitemap({ filter: (page) => !new URL(page).pathname.startsWith("/v1/") }),
   ],
 });
