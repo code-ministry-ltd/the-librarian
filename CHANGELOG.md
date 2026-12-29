@@ -9,6 +9,18 @@ This changelog starts at v0.1.0 — the first version likely to see public
 adoption. The pre-v0.1.0 development history lives in the git log; only
 changes from this point forward are catalogued here.
 
+## [2.3.0](https://github.com/code-ministry-ltd/the-librarian/compare/v2.2.1...v2.3.0) (2026-12-29)
+
+
+### Features
+
+* **docs:** point visitors on a missing page to 2.0 ([7fd050b](https://github.com/code-ministry-ltd/the-librarian/commit/7fd050b3c65f22b46070365f72ceb97875916fe8))
+
+
+### Bug Fixes
+
+* **docs:** keep the 1.x docs out of search results ([bbccdcd](https://github.com/code-ministry-ltd/the-librarian/commit/bbccdcd872f88a5619f4db3cd74fda2446433221))
+
 ## [2.2.1](https://github.com/code-ministry-ltd/the-librarian/compare/v2.2.0...v2.2.1) (2026-12-28)
 
 
