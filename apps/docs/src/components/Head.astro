@@ -1,0 +1,9 @@
+---
+import Default from "@astrojs/starlight/components/Head.astro";
+
+// The 1.x docs stay readable but out of search results, so searchers land on 2.0.
+const isV1 = Astro.url.pathname === "/v1" || Astro.url.pathname.startsWith("/v1/");
+---
+
+<Default />
+{isV1 && <meta name="robots" content="noindex" />}
